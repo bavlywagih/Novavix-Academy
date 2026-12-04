@@ -1,6 +1,6 @@
 # Novavix Academy — البنية المعمارية
 
-> آخر تحديث: 2026-12-04 · الإصدار 0.2.2 · المرحلة 1 + تقوية الأمان
+> آخر تحديث: 2026-12-04 · الإصدار 0.3.0 · المرحلة 1 + Google OAuth (المرحلة 2)
 
 مرجع القرارات التقنية للمنصة، ومخطط قاعدة البيانات الكامل، وخطة النشر.
 
@@ -24,7 +24,7 @@
 |---|---|
 | PHP | **8.0+** (تم اختبار 8.0.30) — تجنّب صيغ 8.1+ |
 | قاعدة البيانات | MySQL 5.7+ / MariaDB 10.3+ (تم اختبار 10.4.32) |
-| امتدادات PHP | pdo_mysql, mbstring, gd, fileinfo, json, openssl |
+| امتدادات PHP | pdo_mysql, mbstring, gd, fileinfo, json, openssl, curl |
 | امتداد اختياري | intl (غير مطلوب)، ffmpeg CLI (اختياري لـWebM) |
 | الويب | Apache مع `AllowOverride All` (أو Nginx مع قواعد مكافئة) |
 | المتصفح | حديث — Pointer Events، CSS Variables، dialog |
@@ -40,7 +40,8 @@ app/Core/            إطار مصغّر: Request, Router, Response, View, Local
                      Csrf, Database, Config, Settings, Logger
 app/Controllers/     منسّقون رفيعون: يستقبلون الطلب ويعيدون Response
 app/Services/        منطق أعمال: Diagnostics, MediaTool, Auth, PasswordPolicy,
-                     LoginThrottle, PasswordReset, Mailer
+                     LoginThrottle, PasswordReset, Mailer, RateLimiter,
+                     GoogleOAuth, GoogleIdToken, GoogleAccount
 app/Http/Middleware/ حرّاس المسارات: Authenticate, Guest, Role, Permission, VerifyCsrf
 app/Views/           قوالب PHP + layout + partials (site/auth/account/admin/errors)
 bin/                 أدوات CLI فقط: migrate.php, create-admin.php (محجوبة ويبياً)
@@ -50,7 +51,8 @@ database/            migrations + seeds
 assets/              CSS/JS/خطوط/صور/vendor محلي
 uploads/             وسائط المستخدمين (لا تنفيذ)
 storage/             logs/cache/backups/private/temp (خارج الوصول المباشر)
-tests/               run.php (المرحلة 0), auth.php, http-auth.php (المرحلة 1)
+tests/               run.php (المرحلة 0), auth.php, http-auth.php (المرحلة 1),
+                     google-oauth.php (المرحلة 2)
 ```
 
 **قاعدة الاعتماد:** `Views → Controllers → Services → Core → PDO`. لا يتصل View بقاعدة البيانات، ولا يعرف Core شيئاً عن الكورسات.
@@ -126,20 +128,32 @@ HTTP Request
 - **RBAC:** `nv_roles → nv_role_permissions → nv_permissions`، 4 أدوار و11 صلاحية؛ `Auth::can()` يقرأ القاعدة على كل طلب (كاش لكل طلب فقط)، وsuper_admin يتجاوز الفحص. middleware `Role` و`Permission` يفرضان ذلك قبل المتحكم، والواجهة تعكس نفس النتيجة.
 - **حدود الإدخال:** البريد يُطبَّع lowercase، الاسم 2–60 حرفاً بلا رموز غريبة، الهاتف نمط محدود، النبذة ≤500، كلمة المرور 8–128 مع حرف ورقم.
 
-### 7.4 الملفات والرفع
+### 7.4 Google OAuth (المرحلة 2)
+
+- **التدفق:** Authorization Code + OpenID Connect. الواجهة تبدأ بـ`GET /{locale}/auth/google`، والـcallback يعيد `code` + `state` فقط (بلا رموز في الرابط).
+- **CSRF/Replay:** `state` و`nonce` عشوائيان 256-bit في الجلسة، و`state` استخدام واحد بصلاحية 15 دقيقة ومقارنة `hash_equals`.
+- **PKCE:** `code_verifier` عشوائي 64 بايت و`code_challenge` بطريقة `S256`؛ يُرسل الـverifier في تبادل الكود فقط.
+- **التحقق من الهوية:** `GoogleIdToken` يتحقق من توقيع **RS256** مقابل Google JWKS (`kid` إلزامي، رفض `none`/HS256)، ثم `iss`/`aud`/`azp`/`exp`/`iat`/`nonce`/`email_verified`/`sub`. لا يُقبل أي JWT بلا تحقق توقيع.
+- **عدم الثقة بـGoogle:** لا يُقرأ أي دور/صلاحية من المطالبات؛ الحساب الجديد `student` دائماً، وRBAC المحلي هو المصدر الوحيد.
+- **الرموز:** لا تُخزَّن Access/ID/Refresh Tokens في القاعدة أو الجلسة؛ تُهمل بعد استخراج الهوية، ولا تُسجَّل الأكواد/الرموز/الأسرار.
+- **الحسابات:** `nv_oauth_identities` تفصل الهوية الخارجية. `(provider, provider_subject)` فريد، و`(user_id, provider)` يمنع هويتين لنفس المزوّد. البريد المطابق **لا يربط تلقائياً**؛ الربط بعد دخول محلي من «حسابي» عبر POST+CSRF، والإلغاء يتطلب كلمة المرور.
+- **الشبكة:** طلبات cURL إلى HTTPS فقط، بلا متابعة redirects، مع مهلة، وكاش JWKS في `storage/cache` (6 ساعات) وتحديث مرة عند `kid` مجهول.
+- **الإعداد:** `google.client_id`, `google.client_secret`, `google.redirect_uri` من `config.local.php`؛ القيم الافتراضية فارغة والزر يعطي رسالة آمنة عند غيابها.
+
+### 7.5 الملفات والرفع
 
 - التحقق من MIME الفعلي + الامتداد + الحجم، وأسماء عشوائية، وتخزين خارج أسماء المستخدم.
 - `uploads/.htaccess`: منع تنفيذ PHP/CGI، منع الفهرسة.
 - الصور → WebP تلقائياً (GD) مع حذف الأصل.
 - فيديوهات → WebM عند توفر ffmpeg، وإلا يُحفظ MP4 كما هو.
 
-### 7.5 الأسرار
+### 7.6 الأسرار
 
 - `config/config.local.php` (0640) و`install.lock` مستثنيان من Git ومحميان بـ403.
 - لا مفاتيح أو كلمات مرور في أي ملف عام، ولا في المستودع، ولا تُطبع في الردود.
 - أخطاء الإنتاج لا تعرض تفاصيل (debug=false).
 
-### 7.6 النسخ الاحتياطي والتصدير (المرحلة 7)
+### 7.7 النسخ الاحتياطي والتصدير (المرحلة 7)
 
 - نسخ DB عبر PDO إلى ملفات SQL مضغوطة داخل `storage/backups` (خارج الويب).
 - استعادة تتطلب: مدير + CSRF + تأكيد صريح + نسخة أمان تلقائية قبل الاستعادة.
@@ -163,7 +177,7 @@ HTTP Request
 - المثبّت ينفّذ المعلّق فقط، ويمكن إعادة التشغيل بأمان.
 - بذور البيانات (`database/seeds/*.php`) idempotent.
 
-### 8.3 خريطة الجداول الكاملة (37 جدولاً)
+### 8.3 خريطة الجداول الكاملة (39 جدولاً)
 
 | # | الجدول | المرحلة | الغرض |
 |---|---|---|---|
@@ -174,38 +188,40 @@ HTTP Request
 | 5 | `nv_role_permissions` | 1 ✅ | 26 ربطاً (super_admin=11, admin=10, instructor=4, student=1) |
 | 6 | `nv_login_attempts` | 1 ✅ | محاولات الدخول للحد من التخمين |
 | 7 | `nv_password_resets` | 1 ✅ | رموز استعادة مُجزّأة SHA-256، TTL 60 دقيقة، استخدام واحد |
-| 8 | `nv_remember_tokens` | لاحقاً | "تذكرني" برموز مُجزّأة — غير منفّذ في المرحلة 1 |
-| 9 | `nv_pages` | 2 | صفحات الموقع (من نحن، سياسات…) |
-| 10 | `nv_page_blocks` | 2 | أقسام الصفحة القابلة للترتيب |
-| 11 | `nv_menus` | 2 | قوائم الموقع |
-| 12 | `nv_menu_items` | 2 | عناصر القوائم المتداخلة |
-| 13 | `nv_media` | 2 | مكتبة الوسائط (WebP/WebM/مرفقات) |
-| 14 | `nv_categories` | 3 | تصنيفات الكورسات |
-| 15 | `nv_courses` | 3 | الكورسات (سعر، حالة، صورة، مستوى) |
-| 16 | `nv_course_translations` | 3 | AR/EN لمحتوى الكورس |
-| 17 | `nv_modules` | 3 | وحدات الكورس وترتيبها |
-| 18 | `nv_lessons` | 3 | الدروس: مجاني/مدفوع، متاح/مغلق، ترتيب |
-| 19 | `nv_lesson_translations` | 3 | AR/EN لمحتوى الدرس |
-| 20 | `nv_lesson_videos` | 3 | عدة فيديوهات لكل درس (YouTube / MP4 / WebM) |
-| 21 | `nv_lesson_attachments` | 3 | مرفقات الدروس |
-| 22 | `nv_enrollment_requests` | 4 | طلبات تسجيل بالضيف بدون حساب |
-| 23 | `nv_enrollments` | 4 | التسجيلات الفعلية وحالتها |
-| 24 | `nv_lesson_progress` | 4 | تقدّم الطالب ونسبة الإكمال |
-| 25 | `nv_certificates` | 4 | شهادات برقم تسلسلي + صفحة تحقق |
-| 26 | `nv_orders` | 5 | طلبات الشراء (مدفوعات يدوية قابلة للتفعيل) |
-| 27 | `nv_payment_submissions` | 5 | إثباتات التحويل ومراجعتها |
-| 28 | `nv_quizzes` | 6 | اختبارات مرتبطة بدروس/كورسات |
-| 29 | `nv_quiz_questions` | 6 | الأسئلة وأنواعها |
-| 30 | `nv_quiz_options` | 6 | خيارات الإجابة |
-| 31 | `nv_quiz_attempts` | 6 | محاولات الطالب ونتائجها |
-| 32 | `nv_quiz_answers` | 6 | إجابات المحاولة |
-| 33 | `nv_assignments` | 6 | الواجبات |
-| 34 | `nv_assignment_submissions` | 6 | تسليمات الطلاب وتقييمها |
-| 35 | `nv_reviews` | 7 | تقييمات ومراجعات (قابلة للتعطيل من الإعدادات) |
-| 36 | `nv_activity_log` | 7 | سجل عمليات حساسة |
-| 37 | `nv_backups` | 7 | فهرس النسخ الاحتياطية وبياناتها |
+| 8 | `nv_rate_limits` | 1 ✅ | نوافذ الحد من المعدل (استعادة/تسجيل/إنشاء حساب Google) |
+| 9 | `nv_oauth_identities` | 2 ✅ | هويات Google الخارجية: `(provider, subject)` فريد، بلا رموز |
+| 10 | `nv_remember_tokens` | لاحقاً | "تذكرني" برموز مُجزّأة — غير منفّذ في المرحلة 1 |
+| 11 | `nv_pages` | 2-ب | صفحات الموقع (من نحن، سياسات…) |
+| 12 | `nv_page_blocks` | 2-ب | أقسام الصفحة القابلة للترتيب |
+| 13 | `nv_menus` | 2-ب | قوائم الموقع |
+| 14 | `nv_menu_items` | 2-ب | عناصر القوائم المتداخلة |
+| 15 | `nv_media` | 2-ب | مكتبة الوسائط (WebP/WebM/مرفقات) |
+| 16 | `nv_categories` | 3 | تصنيفات الكورسات |
+| 17 | `nv_courses` | 3 | الكورسات (سعر، حالة، صورة، مستوى) |
+| 18 | `nv_course_translations` | 3 | AR/EN لمحتوى الكورس |
+| 19 | `nv_modules` | 3 | وحدات الكورس وترتيبها |
+| 20 | `nv_lessons` | 3 | الدروس: مجاني/مدفوع، متاح/مغلق، ترتيب |
+| 21 | `nv_lesson_translations` | 3 | AR/EN لمحتوى الدرس |
+| 22 | `nv_lesson_videos` | 3 | عدة فيديوهات لكل درس (YouTube / MP4 / WebM) |
+| 23 | `nv_lesson_attachments` | 3 | مرفقات الدروس |
+| 24 | `nv_enrollment_requests` | 4 | طلبات تسجيل بالضيف بدون حساب |
+| 25 | `nv_enrollments` | 4 | التسجيلات الفعلية وحالتها |
+| 26 | `nv_lesson_progress` | 4 | تقدّم الطالب ونسبة الإكمال |
+| 27 | `nv_certificates` | 4 | شهادات برقم تسلسلي + صفحة تحقق |
+| 28 | `nv_orders` | 5 | طلبات الشراء (مدفوعات يدوية قابلة للتفعيل) |
+| 29 | `nv_payment_submissions` | 5 | إثباتات التحويل ومراجعتها |
+| 30 | `nv_quizzes` | 6 | اختبارات مرتبطة بدروس/كورسات |
+| 31 | `nv_quiz_questions` | 6 | الأسئلة وأنواعها |
+| 32 | `nv_quiz_options` | 6 | خيارات الإجابة |
+| 33 | `nv_quiz_attempts` | 6 | محاولات الطالب ونتائجها |
+| 34 | `nv_quiz_answers` | 6 | إجابات المحاولة |
+| 35 | `nv_assignments` | 6 | الواجبات |
+| 36 | `nv_assignment_submissions` | 6 | تسليمات الطلاب وتقييمها |
+| 37 | `nv_reviews` | 7 | تقييمات ومراجعات (قابلة للتعطيل من الإعدادات) |
+| 38 | `nv_activity_log` | 7 | سجل عمليات حساسة |
+| 39 | `nv_backups` | 7 | فهرس النسخ الاحتياطية وبياناتها |
 
-> `nv_schema_migrations` جدول بنية تحتية لا يُحتسب ضمن الـ37.
+> `nv_schema_migrations` جدول بنية تحتية لا يُحتسب ضمن الـ39.
 
 ---
 
@@ -239,8 +255,9 @@ HTTP Request
 
 | المرحلة | المخرجات الرئيسية | بوابة القبول |
 |---|---|---|
-| 1 ✅ | تسجيل/دخول/خروج، أدوار وصلاحيات، حماية محاولات، استعادة كلمة المرور، بروفايل | **منفّذة:** 14 اختبار CLI + 15 HTTP + عروض 320/390 AR/EN |
-| 2 | لوحة تحكم، صفحات/قوائم/وسائط، إعدادات كاملة، رفع WebP | تعديل صفحة يظهر فوراً + رفع صورة يتحول WebP |
+| 1 ✅ | تسجيل/دخول/خروج، أدوار وصلاحيات، حماية محاولات، استعادة كلمة المرور، بروفايل | **منفّذة:** 44 اختبار CLI + 22 HTTP + عروض 320/390 AR/EN |
+| 2 ✅ | Google OAuth: OpenID Connect + PKCE، ربط/فك ربط آمن، إنشاء طالب تلقائياً | **منفّذة:** 27 فحصاً محلياً بلا شبكة + واجهة AR/EN |
+| 2-ب | لوحة تحكم، صفحات/قوائم/وسائط، إعدادات كاملة، رفع WebP | تعديل صفحة يظهر فوراً + رفع صورة يتحول WebP |
 | 3 | تصنيفات/كورسات/وحدات/دروس/فيديوهات/مرفقات، ترجمة محتوى، ترتيب وسحب | إنشاء كورس كامل ومشاهدته كطالب |
 | 4 | طلب تسجيل ضيف، تسجيلات، تقدّم، شهادات + `/verify/{serial}` | إكمال درس + إصدار شهادة والتحقق منها |
 | 5 | طلبات دفع يدوية، مراجعة، تفعيل، CSV | تفعيل الدفع من الإعدادات يظهر الخيار للطالب |
@@ -256,7 +273,7 @@ HTTP Request
 2. تأكد من `AllowOverride All` وامتدادات PHP.
 3. صلاحيات: `storage/` و`uploads/` قابلة للكتابة (755/775)، و`config.local.php` 0640.
 4. شغّل `install.php` عبر HTTPS، ثم **احذفه**.
-5. اضبط في `config.local.php`: `app.env=production`، `app.debug=false`، `app.url=https://domain`.
+5. اضبط في `config.local.php`: `app.env=production`، `app.debug=false`، `app.url=https://domain`. ولتفعيل Google أضف `google.client_id` و`google.client_secret` و`google.redirect_uri` (القيمة الحرفية نفسها المسجّلة في Google Console، مع `%20` إن لزم). بدونها يبقى الدخول بالبريد فعّالاً وزر Google يعطي رسالة آمنة.
 6. فعّل HTTPS واختبر الرؤوس وCSP.
 7. cron (لاحقاً): نسخ احتياطي مجدول + مهام صيانة.
 
@@ -266,9 +283,10 @@ HTTP Request
 
 ## 13. الاختبار والجودة
 
-- `tests/run.php` أساس المرحلة 0 (20/20).
-- `tests/auth.php` خدمات المصادقة/RBAC/الاستعادة (14/14).
-- `tests/http-auth.php` تدفقات HTTP كاملة عبر الواجهة (15/15).
+- `tests/run.php` أساس المرحلة 0 (21/21).
+- `tests/auth.php` خدمات المصادقة/RBAC/الاستعادة (23/23).
+- `tests/http-auth.php` تدفقات HTTP كاملة عبر الواجهة (22/22).
+- `tests/google-oauth.php` OAuth وID Token والحسابات بلا اتصال Google (27/27).
 - فحص متصفح فعلي بـChrome/CDP عند 320/390px، AR/EN، Dark/Light، وقائمة الموبايل.
 - صفحة `/skeleton` تشخيص حي (تطوير فقط): بيئة، DB، i18n، أمان، صلاحيات مجلدات، ffmpeg.
 - مع كل مرحلة: اختبارات HTTP يدوية/آلية للمسارات الحرجة + اختبارات CLI جديدة.
@@ -315,7 +333,7 @@ HTTP Request
 
 ---
 
-## 17. قرارات تنفيذ المرحلة 1
+## 17. قرارات التنفيذ (المرحلة 1 + Google OAuth)
 
 ### 17.1 تدفق الدخول
 
@@ -351,7 +369,7 @@ POST /{locale}/login
 
 ### 17.4 إعدادات جديدة (`config/config.php`)
 
-`app.version=0.2.2`، وضمن `security`: `login_max_attempts=5`, `login_lockout_minutes=15`, `session_idle_minutes=120`, `session_absolute_minutes=720`, `reset_ttl_minutes=60`, `password_min_length=8`, `reset_request_max_attempts=3`, `reset_request_ip_max_attempts=10`, `reset_request_window_minutes=15`, `registration_max_attempts=10`, `registration_window_minutes=60`, `trusted_proxies=[]`.
+`app.version=0.3.0`، وضمن `security`: `login_max_attempts=5`, `login_lockout_minutes=15`, `session_idle_minutes=120`, `session_absolute_minutes=720`, `reset_ttl_minutes=60`, `password_min_length=8`, `reset_request_max_attempts=3`, `reset_request_ip_max_attempts=10`, `reset_request_window_minutes=15`, `registration_max_attempts=10`, `registration_window_minutes=60`, `trusted_proxies=[]`.
 
 ### 17.5 الخصوصية في استعادة كلمة المرور
 
@@ -395,19 +413,29 @@ POST /{locale}/login
 
 ### 17.8 اختبارات تقوية الأمان (0.2.1 و0.2.2)
 
-المجموع **63/63**: `tests/run.php` 21، `tests/auth.php` 23، `tests/http-auth.php` 19.
+المجموع وقتها **63/63**، ثم أصبح بعد المرحلة 2 **93/93**: `tests/run.php` 21، `tests/auth.php` 23، `tests/http-auth.php` 22، `tests/google-oauth.php` 27.
 
 أُضيف تحديداً: التحقق الزمني المتكافئ للبريد غير الموجود (7 عينات، 0.97x)، غياب الرمز من سجلي التطبيق والبريد، حد طلبات الاستعادة وإبطال الرمز السابق، انتهاء نافذة الحد، تجديد الجلسة ورفض الكوكي القديم، وصول كل دور لـ`/admin`، تجاهل/احترام رؤوس الـProxy، إبطال الجلسة بعد المهلة المطلقة، تقييد التسجيل، وحجب أدوات CLI الداخلية عبر الويب.
 
 في 0.2.2 أُضيف فحصان: استثناء داخل دالة تستقبل كلمة مرور، واستثناء آخر يستقبل رمز استعادة، مع تعطيل `zend.exception_ignore_args` مؤقتاً لمحاكاة الإعداد الخطر. يُقرأ السجل الفعلي ويُتحقق من خلوّه من القيمة الكاملة ومن أول 15 حرفاً، ومن خلوّ السياق من `trace`/`args`، مع بقاء `type`/`file`/`line`/`frames`. فحص ثانٍ يمرر كلمة مرور ورمزاً وسياقاً متداخلاً ورابط `token=` و`trace` خاماً، ويتحقق من تنقيحها جميعاً.
 
-### 17.9 تشغيل ما بعد 0.2.2
+### 17.9 تشغيل الاختبارات (حتى 0.3.0)
 
 ```bash
-php bin/migrate.php        # يطبّق 003_security_hardening.sql (nv_rate_limits)
+php bin/migrate.php        # يطبّق 003 (nv_rate_limits) و004 (nv_oauth_identities)
 php tests/run.php
 php tests/auth.php
 php tests/http-auth.php
+php tests/google-oauth.php
 ```
+
+### 17.10 قرارات تكامل Google (المرحلة 2)
+
+- الخدمات منفصلة: `GoogleOAuth` (التدفق والشبكة والكاش)، `GoogleIdToken` (تحقق JWT)، `GoogleAccount` (الربط/الإنشاء). المتحكم رفيع ويحقن الخدمة للاختبار.
+- `state` مربوط بالغرض (`login|link`) وبمعرّف المستخدم عند الربط؛ لا يُقبل `state` رابط في جلسة دخول ولا العكس.
+- الربط يبدأ بـ`POST /{locale}/account/google/link` مع CSRF، ويشترط تطابق `Auth::id()` مع صاحب `state` عند الـcallback.
+- المستخدم الجديد يُنشأ بكلمة مرور عشوائية غير معروفة (Argon2id) ولا تُسجَّل؛ يمكنه استخدام «نسيت كلمة المرور».
+- إعدادات Google الثلاثة من `config.local.php` فقط. Redirect URI المطلوب في Google Console يجب أن يطابق القيمة حرفياً، بما فيها ترميز `%20` في مسار XAMPP.
+- اختبارات المرحلة تستخدم HTTP/JWKS وهميين ومفاتيح RSA مؤقتة، وتنظّف كل بيانات `phase2.*` و`google_register` في `finally`.
 
 > **قبل الإنتاج:** ضع `zend.exception_ignore_args=On` في `php.ini`/FPM (طبقة إضافية فوق حماية `Logger`)، وصّل SMTP (لأن سجل البريد لم يعد يحوي الرابط)، دوّر سجل Apache القديم، واستخدم `%U` في `LogFormat`، وأضف عناوين الـProxy الحقيقية إلى `trusted_proxies` عند الحاجة.

@@ -1,8 +1,8 @@
 # Novavix Academy — حالة المشروع
 
 > آخر تحديث: 2026-12-04
-> الإصدار: **0.2.2** — المرحلة 1 (المصادقة والصلاحيات) + تقوية الأمان
-> الحالة: **مكتملة وظيفياً واختباراتها، بانتظار مراجعتك وموافقتك الصريحة قبل المرحلة 2**
+> الإصدار: **0.3.0** — المرحلة 1 + Google OAuth (المرحلة 2)
+> الحالة: **Google OAuth مكتمل ومُختبر، بانتظار مراجعتك وموافقتك الصريحة قبل أي مرحلة تالية**
 
 ---
 
@@ -23,8 +23,9 @@
 | المرحلة | النطاق | الحالة |
 |---|---|---|
 | **0** | التأسيس: البنية، التوجيه، i18n، الأمان، الثيمات، قاعدة البيانات، المثبّت، الاختبارات | ✅ **مكتملة** |
-| **1** | المصادقة والصلاحيات (تسجيل، دخول، أدوار، صلاحيات، استعادة كلمة المرور، حسابي) + تقوية أمان 0.2.1 و0.2.2 | ✅ **مكتملة — بانتظار مراجعتك** |
-| 2 | لوحة التحكم + إدارة المحتوى التعريفي (صفحات، قوائم، وسائط، إعدادات) | ⏸️ لم تبدأ |
+| **1** | المصادقة والصلاحيات (تسجيل، دخول، أدوار، صلاحيات، استعادة كلمة المرور، حسابي) + تقوية أمان 0.2.1 و0.2.2 | ✅ **مكتملة** |
+| **2** | Google OAuth: دخول/إنشاء حساب/ربط الحساب عبر OpenID Connect + PKCE | ✅ **مكتملة — بانتظار مراجعتك** |
+| 2-ب | لوحة التحكم + إدارة المحتوى التعريفي (صفحات، قوائم، وسائط، إعدادات) | ⏸️ لم تبدأ |
 | 3 | كتالوج الكورسات (تصنيفات، كورسات، وحدات، دروس، فيديوهات، مرفقات، ترجمة محتوى) | لم تبدأ |
 | 4 | التسجيل والتعلّم (طلبات تسجيل بالضيف، تسجيل، تقدّم، شهادات + صفحة تحقق) | لم تبدأ |
 | 5 | المدفوعات اليدوية (تفعيل من الإعدادات، طلبات دفع، مراجعة) | لم تبدأ |
@@ -136,11 +137,11 @@ tests/run.php + .htaccess
 ### 3.7 ملفات الوثائق
 
 - `PROJECT_STATUS.md` (هذا الملف)
-- `ARCHITECTURE.md` — القرارات المعمارية وخريطة الـ37 جدولاً وخطة النشر
+- `ARCHITECTURE.md` — القرارات المعمارية وخريطة الـ39 جدولاً وخطة النشر
 
 ---
 
-## 4. ما تم إنجازه في المرحلة 1
+## 4. ما تم إنجازه (المرحلة 1 + Google OAuth)
 
 ### 4.1 المايغريشن والبيانات
 
@@ -238,7 +239,7 @@ php bin/create-admin.php     # إنشاء أول حساب إداري تفاعل�
 | IP خلف Proxy | `Request::ip()`/`isHttps()` يثقان بـXFF/XFP فقط من `trusted_proxies` (فارغة افتراضياً، CIDR مدعوم) | رؤوس مزيفة متجاهلة، وسلسلة موثوقة تُحل للعميل |
 | Session GC | `session.gc_maxlifetime = max(idle, absolute) × 60` قبل `session_start` | 43200s ≥ 43200s |
 | إدخال كلمة المرور في Windows | فحص TTY و`stty` (بما فيه Git Bash)، تحذير صريح قبل الإدخال المرئي، ولا كلمة مرور في argv أو السجلات | تحذير ظاهر عند تعذّر الإخفاء |
-| اختبارات دائمة | أُضيفت 8 فحوص CLI و4 فحوص HTTP تغطي البنود أعلاه | 61/61 وقتها (الإجمالي الحالي 63/63 بعد 0.2.2) |
+| اختبارات دائمة | أُضيفت 8 فحوص CLI و4 فحوص HTTP تغطي البنود أعلاه | 61/61 وقتها (الإجمالي الحالي 93/93 بعد المرحلة 2) |
 
 **الملفات الجديدة:** `app/Services/RateLimiter.php`, `database/migrations/003_security_hardening.sql`.
 **الملفات المعدلة:** `app/Services/{Auth,Mailer,PasswordReset}.php`, `app/Core/{Logger,Request}.php`, `app/Controllers/AuthController.php`, `app/Views/auth/reset.php`, `app/bootstrap.php`, `bin/create-admin.php`, `config/config.php`, `tests/{run,auth,http-auth}.php`.
@@ -261,9 +262,87 @@ php bin/create-admin.php     # إنشاء أول حساب إداري تفاعل�
 - `Exception logs omit password and reset-token arguments`
 - `Exception context is scrubbed without losing diagnostics`
 
-كلاهما يستخدم قيماً اصطناعية فريدة، ويعطّل `zend.exception_ignore_args` مؤقتاً لمحاكاة الإعداد الخطر، ثم يتأكد أن السجل لا يحوي القيمة الكاملة ولا أول 15 حرفاً منها، وأن التشخيص (class/file/line/frames) باقٍ. النتيجة الإجمالية: **63/63**.
+كلاهما يستخدم قيماً اصطناعية فريدة، ويعطّل `zend.exception_ignore_args` مؤقتاً لمحاكاة الإعداد الخطر، ثم يتأكد أن السجل لا يحوي القيمة الكاملة ولا أول 15 حرفاً منها، وأن التشخيص (class/file/line/frames) باقٍ. النتيجة الإجمالية وقتها: **63/63**.
 
 ---
+
+### 4.9 المرحلة 2 — Google OAuth (0.3.0)
+
+أُضيف تسجيل الدخول وإنشاء الحساب عبر **Google OpenID Connect Authorization Code Flow** مع PKCE، مع الحفاظ الكامل على الدخول بالبريد وكلمة المرور.
+
+**التدفق:**
+
+```
+GET  /{locale}/auth/google                 (زائر فقط)
+  → GoogleOAuth::start: state + nonce + PKCE verifier في الجلسة (15 دقيقة)
+  → 302 إلى accounts.google.com
+
+GET  /{locale}/auth/google/callback?code&state
+  → consumeState: مطابقة hash_equals، استخدام واحد، رفض المنتهي
+  → POST token endpoint (code + verifier + client_secret)
+  → جلب/كاش Google JWKS ثم التحقق من توقيع RS256
+  → فحص iss / aud / azp / exp / iat / nonce / email_verified / sub
+  → GoogleAccount::signIn (دخول أو إنشاء طالب) أو link (بعد تسجيل دخول محلي)
+  → Auth::loginById ثم إعادة توجيه آمنة
+```
+
+**قواعد الحساب:**
+
+- مستخدم Google الجديد يُنشأ بدور `student` فقط، وبكلمة مرور عشوائية غير معروفة لا تُسجَّل؛ يستطيع تعيين كلمة مرور عبر «نسيت كلمة المرور».
+- الهوية تُربط بـ`(provider, provider_subject)`، أي أن `sub` هو المعرّف الثابت.
+- تكرار نفس `sub` يعيد نفس الحساب ولا ينشئ حساباً ثانياً؛ قاعدة البيانات تمنع التكرار حتى مع الطلبات المتزامنة.
+- إذا وُجد بريد محلي مسبقاً **لا يتم الربط التلقائي ولا إنشاء حساب ثانٍ**؛ تظهر رسالة آمنة تطلب الدخول بكلمة المرور ثم الربط من «حسابي».
+- الربط متاح فقط بعد تسجيل دخول محلي، ويبدأ بـ`POST` + CSRF + جلسة مطابقة، وليس برابط GET.
+- إلغاء الربط `POST` + CSRF + كلمة المرور الحالية؛ حساب Google فقط (بلا كلمة مرور معروفة) يستخدم الاستعادة أولاً.
+- لا تُخزَّن Access Tokens أو ID Tokens أو Refresh Tokens في قاعدة البيانات أو الجلسة بعد اكتمال الطلب.
+
+**قاعدة البيانات — `004_google_oauth.sql`:**
+
+| العمود | النوع | ملاحظات |
+|---|---|---|
+| `id` | BIGINT UNSIGNED | PK |
+| `user_id` | BIGINT UNSIGNED | FK → `nv_users.id`، `ON DELETE CASCADE` |
+| `provider` | VARCHAR(30) | `google` |
+| `provider_subject` | VARCHAR(191) | Google `sub` |
+| `email`, `email_verified` | — | بيانات وصفية للعرض، لا تُستخدم للربط التلقائي |
+| `linked_at`, `last_login_at` | DATETIME | تتبّع |
+
+قيود فريدة: `(provider, provider_subject)` و`(user_id, provider)`. لم تُعدَّل المايغريشنز القديمة.
+
+**الأمان:**
+
+| البند | التنفيذ |
+|---|---|
+| CSRF للتدفق | `state` عشوائي 256-bit، مرتبط بالجلسة، استخدام واحد، صلاحية 15 دقيقة، ومقارنة `hash_equals` |
+| Replay / Nonce | `nonce` عشوائي 256-bit يُفحص داخل ID Token؛ الجلسة تُحذف عند الاستهلاك |
+| PKCE | `code_verifier` عشوائي، `code_challenge` = SHA-256 Base64URL، `S256` |
+| التوقيع | RS256 فقط مقابل JWKS؛ رفض `none`/HS256، ورفض `kid` مجهول، وتحديث الكاش مرة عند تدوير المفتاح |
+| المطالبات | `iss` (Google فقط)، `aud`/`azp`، `exp`، `iat`، `nonce`، `email_verified=true`، `sub` |
+| الصلاحيات | لا يُقرأ أي دور من Google؛ الإنشاء `student` دائماً، و`Auth::can()` يبقى مصدر الحقيقة |
+| الأسرار | `client_id`/`client_secret`/`redirect_uri` في `config.local.php` فقط، والقيم الافتراضية فارغة |
+| السجلات | لا تُسجَّل الأكواد أو الرموز أو الأسرار أو `state`/`nonce`؛ فقط الحدث ومعرّف المستخدم وسبب آمن |
+| الحدود | إنشاء حسابات Google الجديدة محدود بنفس حد التسجيل (10/IP لكل 60 دقيقة) |
+
+**الملفات الجديدة:** `database/migrations/004_google_oauth.sql`, `app/Services/{GoogleOAuth,GoogleIdToken,GoogleAccount}.php`, `app/Controllers/GoogleAuthController.php`, `tests/google-oauth.php`.
+
+**الملفات المعدلة:** `app/routes.php`, `app/Controllers/AccountController.php`, `app/Views/auth/{login,register}.php`, `app/Views/account/show.php`, `assets/css/app.css`, `config/config.php`, `lang/{ar,en}.php`, `tests/http-auth.php`, `PROJECT_STATUS.md`, `ARCHITECTURE.md`.
+
+**إعدادات Google المطلوبة منك:**
+
+1. أنشئ OAuth Client ID من نوع **Web application** في Google Cloud Console.
+2. أضف **Authorized redirect URI** بالقيمة الحرفية نفسها المضبوطة في `redirect_uri`، بما فيها `%20` إن كان مسار XAMPP يحوي مسافة. مثال إنتاجي:
+   `https://example.com/ar/auth/google/callback`
+3. ضع القيم في `config/config.local.php` (خارج Git):
+
+```php
+'google' => [
+    'client_id'     => 'YOUR_CLIENT_ID.apps.googleusercontent.com',
+    'client_secret' => 'YOUR_CLIENT_SECRET',
+    'redirect_uri'  => 'https://example.com/ar/auth/google/callback',
+],
+```
+
+بدون هذه القيم يظل الزر ظاهراً ويعيد رسالة آمنة «غير مفعّل بعد» ولا يحاول أي اتصال. لا توجد أي بيانات تجريبية في الكود.
 
 ## 5. نتائج الاختبارات
 
@@ -302,7 +381,7 @@ Result: 21 passed, 0 failed, 21 total
 الأمر: `C:\xampp\php\php.exe tests\http-auth.php`
 
 ```
-19/19 HTTP checks passed
+22/22 HTTP checks passed
 ```
 
 | التدفق | النتيجة |
@@ -329,8 +408,35 @@ Result: 21 passed, 0 failed, 21 total
 | تسجيل مكرر بعد الحد | 10 محاولات 422 ثم **429** «محاولات كثيرة» |
 | أدوات داخلية عبر الويب | `/bin/create-admin.php` و`/config/config.local.php` و`/app/Services/Auth.php` → **403** |
 | سجل البريد بعد طلب استعادة | بيانات وصفية بلا جسم وبلا 64-hex |
+| زر Google في `/en/login` و`/ar/login` و`/en/register` | ظاهر بنص إنجليزي/عربي متوافق مع الاتجاه |
+| رابط/إلغاء ربط Google كزائر | **403/302** إلى الدخول؛ لا تغيير من طلب غير موثّق |
+| Callback بـ`state` مزوّر | 302 إلى الدخول برسالة آمنة AR/EN بلا كشف تفاصيل |
+| بطاقة Google في `/ar/account` بعد الدخول | 200؛ بدء الربط POST+CSRF؛ إلغاء بلا CSRF → **419** |
 
-### 5.4 عرض المتصفح والاستجابة (Chrome/CDP)
+### 5.4 المرحلة 2 — اختبارات Google OAuth
+
+الأمر: `C:\xampp\php\php.exe tests\google-oauth.php`
+
+```
+27/27 checks passed
+```
+
+كل الفحوص محلية بلا أي اتصال Google حقيقي (HTTP وJWKS مُحقنان):
+
+- توقيع صالح + ربط الهوية؛ رفض التوقيع المعدّل، `alg` غير RS256، `kid` مجهول.
+- رفض `nonce` خاطئ، رمز منتهٍ، `audience` خاطئ، `issuer` خاطئ، بريد غير موثّق، و`sub` مفقود.
+- الرابط يحوي `state` و`nonce` و`code_challenge` بطريقة S256 ونطاق `openid email profile`.
+- `state` خاطئ مرفوض، والاستخدام الثاني (replay) مرفوض، والتوزيع بلا جلسة مرفوض.
+- تبادل كود وهمي + JWKS وهمي → هوية صحيحة؛ فشل التبادل يعطي خطأً آمناً.
+- مستخدم Google جديد = `student`، وتكرار `sub` يعيد نفس الحساب، والبريد المحلي الموجود لا يُنشئ حساباً ولا يُربط تلقائياً.
+- الربط بعد دخول محلي ينجح؛ الهوية لا تُربط بمستخدمين اثنين؛ ولا هويتان لنفس المستخدم.
+- إلغاء الربط يتطلب كلمة المرور الصحيحة.
+- على مستوى المتحكم: callback وهمي ينشئ/يدخل ويعيد التوجيه؛ وربط من الحساب ينجح.
+- فحص السجل الفعلي: لا `code`/`access_token`/`client_secret`/`id_token`/`state`/`nonce`، ويوجد `auth.google_login`.
+
+**الإجمالي: 21 + 23 + 22 + 27 = 93/93.**
+
+### 5.5 عرض المتصفح والاستجابة (Chrome/CDP)
 
 بقياسات viewport فعلية 320px و390px (وليس تصغير نافذة):
 
@@ -345,7 +451,7 @@ Result: 21 passed, 0 failed, 21 total
 | قائمة الموبايل 320px | تُفتح وتُظهر «حسابي» فقط (بدون «الإدارة») |
 | `/ar/reset-password#token=…` (Chrome headless) | JS ينقل الرمز لحقل مخفي ويزيله من العنوان؛ السجل يعرض المسار فقط بلا رمز |
 
-### 5.5 المرحلة 0 — فحوص HTTP (مرجعية)
+### 5.6 المرحلة 0 — فحوص HTTP (مرجعية)
 
 | الطلب | النتيجة |
 |---|---|
@@ -365,7 +471,7 @@ Result: 21 passed, 0 failed, 21 total
 | رؤوس الأمان | CSP+nonce، XFO، nosniff، Referrer-Policy، Permissions-Policy، COOP |
 | عرض 320 / 360 / 390px (AR وEN) | `scrollWidth == innerWidth`، صفر عناصر خارجة، حتى مع فتح قائمة الموبايل |
 
-### 5.6 تنبيهات التشخيص الخمسة (مقصودة)
+### 5.7 تنبيهات التشخيص الخمسة (مقصودة)
 
 | التنبيه | السبب | الإجراء |
 |---|---|---|
@@ -375,7 +481,7 @@ Result: 21 passed, 0 failed, 21 total
 | Environment: local | بيئة التطوير | يتحوّل إلى production عند النشر |
 | Debug mode: on | للتطوير | يُطفأ عند النشر |
 
-### 5.7 إصلاحات ما بعد تدقيق المرحلة 0
+### 5.8 إصلاحات ما بعد تدقيق المرحلة 0
 
 | الإصلاح | الملف | نتيجة التحقق |
 |---|---|---|
@@ -424,8 +530,8 @@ Result: 21 passed, 0 failed, 21 total
 
 ## 8. الخطوة التالية
 
-**بانتظار مراجعتك لنتيجة المرحلة 1 وتقوية الأمان 0.2.2.**
-لم تبدأ أي أعمال من **المرحلة 2** (لوحة التحكم، إدارة المحتوى، أو أي وظائف كورسات/مدفوعات/بوابة طالب) — وسألتزم بعدم البدء قبل موافقتك الصريحة.
+**بانتظار مراجعتك لنتيجة المرحلة 2 — Google OAuth.**
+لم تبدأ أعمال لوحة التحكم أو إدارة الكورسات أو بوابة الطالب أو المدفوعات — وسألتزم بعدم البدء قبل موافقتك الصريحة.
 
 ---
 
@@ -436,5 +542,5 @@ Result: 21 passed, 0 failed, 21 total
 3. بعد التثبيت: `http://localhost/Novavix%20Academy/` يحوّلك إلى `/ar`.
 4. طبّق المايغريشنز: `C:\xampp\php\php.exe bin\migrate.php`.
 5. أنشئ حساباً إدارياً: `C:\xampp\php\php.exe bin\create-admin.php`.
-6. اختبارات: `tests\run.php` ثم `tests\auth.php` ثم `tests\http-auth.php`.
+6. اختبارات: `tests\run.php` ثم `tests\auth.php` ثم `tests\http-auth.php` ثم `tests\google-oauth.php` (الإجمالي 93/93).
 7. التشخيص (تطوير فقط): `/ar/skeleton`.
