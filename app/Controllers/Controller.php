@@ -31,4 +31,19 @@ abstract class Controller
     {
         return Response::view($view, $data, $status);
     }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function seo(string $title, string $description, string $robots = 'noindex,nofollow'): array
+    {
+        $brand = (string) setting('brand.name', 'Novavix Academy');
+
+        return [
+            'title'       => $title . ' — ' . $brand,
+            'description' => $description,
+            'canonical'   => page_url(),
+            'robots'      => $robots,
+        ];
+    }
 }

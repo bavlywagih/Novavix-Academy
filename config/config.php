@@ -14,7 +14,7 @@ return [
         'name'      => 'Novavix Academy',
         'short'     => 'Novavix',
         'tagline'   => 'Learn. Build. Create.',
-        'version'   => '0.1.2',
+        'version'   => '0.2.0',
         'env'       => 'local',             // local | production
         'debug'     => true,
         'url'       => null,                // null = auto-detect (XAMPP subfolder safe)
@@ -41,10 +41,14 @@ return [
 
     'security' => [
         'session_name'          => 'nv_session',
-        'login_max_attempts'    => 5,
-        'login_lockout_minutes' => 15,
-        'csrf_field'            => '_token',
-        'csrf_header'           => 'X-CSRF-Token',
+        'login_max_attempts'          => 5,
+        'login_lockout_minutes'       => 15,
+        'session_idle_minutes'        => 120,
+        'session_absolute_minutes'    => 720,
+        'reset_ttl_minutes'           => 60,
+        'password_min_length'         => 8,
+        'csrf_field'                  => '_token',
+        'csrf_header'                 => 'X-CSRF-Token',
     ],
 
     'uploads' => [

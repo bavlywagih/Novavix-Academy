@@ -127,6 +127,74 @@ if (!function_exists('switch_locale_url')) {
     }
 }
 
+if (!function_exists('flash_set')) {
+    /**
+     * Store a one-request flash message (translation key + replacements).
+     *
+     * @param array<string, string|int> $replace
+     */
+    function flash_set(string $type, string $key, array $replace = []): void
+    {
+        $_SESSION['_flash'] = [
+            'type'    => $type,
+            'key'     => $key,
+            'replace' => $replace,
+        ];
+    }
+}
+
+if (!function_exists('flash_get')) {
+    /**
+     * @return array{type: string, key: string, replace: array<string, string|int>}|null
+     */
+    function flash_get(): ?array
+    {
+        $flash = $_SESSION['_flash'] ?? null;
+        unset($_SESSION['_flash']);
+
+        if (!is_array($flash) || !isset($flash['type'], $flash['key'])) {
+            return null;
+        }
+
+        return [
+            'type'    => (string) $flash['type'],
+            'key'     => (string) $flash['key'],
+            'replace' => is_array($flash['replace'] ?? null) ? $flash['replace'] : [],
+        ];
+    }
+}
+
+if (!function_exists('safe_next_path')) {
+    /**
+     * Accept only same-site, locale-prefixed paths for post-login redirects.
+     */
+    function safe_next_path(?string $path): ?string
+    {
+        $path = trim((string) $path);
+
+        if ($path === '' || strlen($path) > 2048) {
+            return null;
+        }
+
+        if ($path[0] !== '/' || substr($path, 0, 2) === '//') {
+            return null;
+        }
+
+        if (preg_match('/[\x00-\x1F\x7F\\\\]/', $path) === 1 || stripos($path, '%5c') !== false) {
+            return null;
+        }
+
+        $pathOnly = parse_url($path, PHP_URL_PATH);
+        if (!is_string($pathOnly)) {
+            return null;
+        }
+
+        [$locale] = Locale::split($pathOnly);
+
+        return $locale === null ? null : $path;
+    }
+}
+
 if (!function_exists('asset')) {
     /**
      * Versioned asset URL (cache busting on every release).

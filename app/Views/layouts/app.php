@@ -77,6 +77,16 @@ $bootstrap  = is_rtl()
 
     <?php require __DIR__ . '/../partials/header.php'; ?>
 
+    <?php $flash = flash_get(); ?>
+    <?php if ($flash !== null): ?>
+        <div class="nv-container flash-wrap">
+            <div class="alert-nv <?= e($flash['type'] === 'error' ? 'error' : 'ok') ?>" role="status">
+                <?= icon($flash['type'] === 'error' ? 'shield' : 'check') ?>
+                <span><?= e(__($flash['key'], $flash['replace'])) ?></span>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <main id="main">
         <?= $content ?>
     </main>

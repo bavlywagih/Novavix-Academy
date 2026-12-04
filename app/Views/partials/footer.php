@@ -13,7 +13,7 @@ require_once __DIR__ . '/brand.php';
         </div>
 
         <div class="footer-meta">
-            <span class="phase-chip"><?= e(__('common.phase')) ?> 0</span>
+            <span class="phase-chip"><?= e(__('common.phase')) ?> 1</span>
             <p class="footer-line"><?= e(__('footer.status', ['version' => version()])) ?></p>
             <p class="footer-line"><?= e(__('footer.copyright', ['year' => date('Y')])) ?></p>
             <?php if (is_dev()): ?>

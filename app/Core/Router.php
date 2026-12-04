@@ -14,31 +14,41 @@ use App\Controllers\Controller;
  */
 final class Router
 {
-    /** @var array<int, array{method: string, regex: string, handler: mixed}> */
+    /** @var array<int, array{method: string, regex: string, handler: mixed, middleware: array<int, callable>}> */
     private array $routes = [];
 
     /** @var mixed */
     private $fallback = null;
 
-    public function get(string $pattern, $handler): void
+    /**
+     * @param mixed $handler
+     * @param array<int, callable> $middleware
+     */
+    public function get(string $pattern, $handler, array $middleware = []): void
     {
-        $this->add('GET', $pattern, $handler);
-    }
-
-    public function post(string $pattern, $handler): void
-    {
-        $this->add('POST', $pattern, $handler);
+        $this->add('GET', $pattern, $handler, $middleware);
     }
 
     /**
      * @param mixed $handler
+     * @param array<int, callable> $middleware
      */
-    public function add(string $method, string $pattern, $handler): void
+    public function post(string $pattern, $handler, array $middleware = []): void
+    {
+        $this->add('POST', $pattern, $handler, $middleware);
+    }
+
+    /**
+     * @param mixed $handler
+     * @param array<int, callable> $middleware
+     */
+    public function add(string $method, string $pattern, $handler, array $middleware = []): void
     {
         $this->routes[] = [
-            'method'  => strtoupper($method),
-            'regex'   => $this->compile($pattern),
-            'handler' => $handler,
+            'method'     => strtoupper($method),
+            'regex'      => $this->compile($pattern),
+            'handler'    => $handler,
+            'middleware' => array_values($middleware),
         ];
     }
 
@@ -69,7 +79,7 @@ final class Router
                     ARRAY_FILTER_USE_KEY
                 );
 
-                return $this->run($route['handler'], $params);
+                return $this->run($route['handler'], $params, $route['middleware']);
             }
         }
 
@@ -79,8 +89,33 @@ final class Router
     /**
      * @param mixed $handler
      * @param array<string, string> $params
+     * @param array<int, callable> $middleware
      */
-    private function run($handler, array $params)
+    private function run($handler, array $params, array $middleware = [])
+    {
+        $core = function () use ($handler, $params) {
+            return $this->invoke($handler, $params);
+        };
+
+        foreach (array_reverse($middleware) as $layer) {
+            if (!is_callable($layer)) {
+                throw new \RuntimeException('Route middleware is not callable.');
+            }
+
+            $next = $core;
+            $core = static function () use ($layer, $next, $params) {
+                return $layer($params, $next);
+            };
+        }
+
+        return $core();
+    }
+
+    /**
+     * @param mixed $handler
+     * @param array<string, string> $params
+     */
+    private function invoke($handler, array $params)
     {
         if (is_string($handler) && strpos($handler, '@') !== false) {
             [$class, $method] = explode('@', $handler, 2);

@@ -1,6 +1,6 @@
 # Novavix Academy — البنية المعمارية
 
-> آخر تحديث: 2026-12-04 · الإصدار 0.1.1 · المرحلة 0
+> آخر تحديث: 2026-12-04 · الإصدار 0.2.0 · المرحلة 1
 
 مرجع القرارات التقنية للمنصة، ومخطط قاعدة البيانات الكامل، وخطة النشر.
 
@@ -39,15 +39,18 @@ app/bootstrap.php    التهيئة: autoloader, config, timezone, errors, sessi
 app/Core/            إطار مصغّر: Request, Router, Response, View, Locale, Lang,
                      Csrf, Database, Config, Settings, Logger
 app/Controllers/     منسّقون رفيعون: يستقبلون الطلب ويعيدون Response
-app/Services/        منطق أعمال قابل لإعادة الاستخدام (Diagnostics, MediaTool، لاحقاً Auth/Media/…)
-app/Views/           قوالب PHP + layout + partials
+app/Services/        منطق أعمال: Diagnostics, MediaTool, Auth, PasswordPolicy,
+                     LoginThrottle, PasswordReset, Mailer
+app/Http/Middleware/ حرّاس المسارات: Authenticate, Guest, Role, Permission, VerifyCsrf
+app/Views/           قوالب PHP + layout + partials (site/auth/account/admin/errors)
+bin/                 أدوات CLI فقط: migrate.php, create-admin.php (محجوبة ويبياً)
 lang/{ar,en}.php     نصوص الواجهة (dot notation)
 config/              config.php عام + config.local.php سري
 database/            migrations + seeds
 assets/              CSS/JS/خطوط/صور/vendor محلي
 uploads/             وسائط المستخدمين (لا تنفيذ)
 storage/             logs/cache/backups/private/temp (خارج الوصول المباشر)
-tests/               اختبارات CLI
+tests/               run.php (المرحلة 0), auth.php, http-auth.php (المرحلة 1)
 ```
 
 **قاعدة الاعتماد:** `Views → Controllers → Services → Core → PDO`. لا يتصل View بقاعدة البيانات، ولا يعرف Core شيئاً عن الكورسات.
@@ -71,6 +74,7 @@ HTTP Request
       • شرطة أخيرة → 301 إلى canonical
   → Locale::set + remember + Lang::load
   → Router::dispatch (regex، معاملات)
+  → Middleware chain (خارج → داخل): Auth → Guest/Role/Permission → CSRF
   → Controller → Response (view/json/redirect)
   → Response::send (status + headers + body)
 ```
@@ -113,12 +117,14 @@ HTTP Request
 - رمز CSRF لكل جلسة، يُتحقق منه في كل POST/PUT/DELETE (نموذج `_token` أو رأس `X-CSRF-Token` لطلبات AJAX).
 - فشل التحقق = **419** بصفحة مخصصة.
 
-### 7.3 المصادقة (المرحلة 1)
+### 7.3 المصادقة (المرحلة 1 — منفّذة)
 
-- `password_hash` بـ**argon2id** (متاح) مع `password_needs_rehash` عند الدخول.
-- حد محاولات الدخول + قفل مؤقت (إعدادات `security.login_max_attempts`, `security.lockout`).
-- استعادة كلمة المرور برمز عشوائي مُجزّأ، صلاحية محدودة، واستخدام مرة واحدة.
-- RBAC: `roles → permissions` عبر جدول ربط، والتحقق **دائماً على السيرفر**، والواجهة تعكس نفس الصلاحيات (رسم بياني متماثل، وليس اتجاهاً واحداً).
+- **التجزئة:** argon2id عبر `PasswordPolicy`، مع `password_needs_rehash` عند الدخول، وhash وهمي ثابت لموازنة زمن الرد عند بريد غير موجود.
+- **الجلسة:** مفاتيح `auth_user_id`, `auth_session_version`, `auth_started_at`, `auth_last_seen`؛ تجديد `session_id` عند الدخول/الخروج؛ خمول 120 دقيقة ومهلة مطلقة 720 دقيقة؛ `session_version` يبطل كل الجلسات عند تغيير/استعادة كلمة المرور.
+- **الحد من المحاولات:** `nv_login_attempts` — 5 فشل لكل بريد+IP خلال 15 دقيقة، وسقف أوسع لكل IP (15)، ومسح عند النجاح؛ النتيجة 429.
+- **استعادة كلمة المرور:** رمز `random_bytes(32)` (64 hex)، يُخزَّن SHA-256 فقط، صلاحية 60 دقيقة، استخدام واحد داخل معاملة بـ`FOR UPDATE`، وإبطال كل الرموز السابقة للمستخدم. التسليم عبر `Mailer` (driver=log محلياً إلى `storage/logs` المحمي).
+- **RBAC:** `nv_roles → nv_role_permissions → nv_permissions`، 4 أدوار و11 صلاحية؛ `Auth::can()` يقرأ القاعدة على كل طلب (كاش لكل طلب فقط)، وsuper_admin يتجاوز الفحص. middleware `Role` و`Permission` يفرضان ذلك قبل المتحكم، والواجهة تعكس نفس النتيجة.
+- **حدود الإدخال:** البريد يُطبَّع lowercase، الاسم 2–60 حرفاً بلا رموز غريبة، الهاتف نمط محدود، النبذة ≤500، كلمة المرور 8–128 مع حرف ورقم.
 
 ### 7.4 الملفات والرفع
 
@@ -162,13 +168,13 @@ HTTP Request
 | # | الجدول | المرحلة | الغرض |
 |---|---|---|---|
 | 1 | `nv_settings` | 0 ✅ | إعدادات key/value بأنواع |
-| 2 | `nv_users` | 1 | الحسابات (مدير/مدرّس/طالب)، حالة، آخر دخول |
-| 3 | `nv_roles` | 1 | الأدوار (admin, instructor, student, …) |
-| 4 | `nv_permissions` | 1 | الصلاحيات الذرّية (`courses.edit`, `orders.review` …) |
-| 5 | `nv_role_permissions` | 1 | ربط الأدوار بالصلاحيات |
-| 6 | `nv_login_attempts` | 1 | محاولات الدخول للحد من التخمين |
-| 7 | `nv_password_resets` | 1 | رموز استعادة كلمة المرور |
-| 8 | `nv_remember_tokens` | 1 | "تذكرني" برموز مُجزّأة |
+| 2 | `nv_users` | 1 ✅ | الحسابات (مدير/مدرّس/طالب)، حالة، `session_version`، آخر دخول |
+| 3 | `nv_roles` | 1 ✅ | الأدوار الأربعة: super_admin, admin, instructor, student |
+| 4 | `nv_permissions` | 1 ✅ | 11 صلاحية ذرّية (`admin.access`, `orders.review` …) |
+| 5 | `nv_role_permissions` | 1 ✅ | 26 ربطاً (super_admin=11, admin=10, instructor=4, student=1) |
+| 6 | `nv_login_attempts` | 1 ✅ | محاولات الدخول للحد من التخمين |
+| 7 | `nv_password_resets` | 1 ✅ | رموز استعادة مُجزّأة SHA-256، TTL 60 دقيقة، استخدام واحد |
+| 8 | `nv_remember_tokens` | لاحقاً | "تذكرني" برموز مُجزّأة — غير منفّذ في المرحلة 1 |
 | 9 | `nv_pages` | 2 | صفحات الموقع (من نحن، سياسات…) |
 | 10 | `nv_page_blocks` | 2 | أقسام الصفحة القابلة للترتيب |
 | 11 | `nv_menus` | 2 | قوائم الموقع |
@@ -233,7 +239,7 @@ HTTP Request
 
 | المرحلة | المخرجات الرئيسية | بوابة القبول |
 |---|---|---|
-| 1 | تسجيل/دخول/خروج، أدوار وصلاحيات، حماية محاولات، استعادة كلمة المرور، بروفايل | اختبار دخول لكل دور + منع الوصول غير المصرح |
+| 1 ✅ | تسجيل/دخول/خروج، أدوار وصلاحيات، حماية محاولات، استعادة كلمة المرور، بروفايل | **منفّذة:** 14 اختبار CLI + 15 HTTP + عروض 320/390 AR/EN |
 | 2 | لوحة تحكم، صفحات/قوائم/وسائط، إعدادات كاملة، رفع WebP | تعديل صفحة يظهر فوراً + رفع صورة يتحول WebP |
 | 3 | تصنيفات/كورسات/وحدات/دروس/فيديوهات/مرفقات، ترجمة محتوى، ترتيب وسحب | إنشاء كورس كامل ومشاهدته كطالب |
 | 4 | طلب تسجيل ضيف، تسجيلات، تقدّم، شهادات + `/verify/{serial}` | إكمال درس + إصدار شهادة والتحقق منها |
@@ -260,7 +266,10 @@ HTTP Request
 
 ## 13. الاختبار والجودة
 
-- `tests/run.php` اختبارات CLI سريعة (حالياً 20/20).
+- `tests/run.php` أساس المرحلة 0 (20/20).
+- `tests/auth.php` خدمات المصادقة/RBAC/الاستعادة (14/14).
+- `tests/http-auth.php` تدفقات HTTP كاملة عبر الواجهة (15/15).
+- فحص متصفح فعلي بـChrome/CDP عند 320/390px، AR/EN، Dark/Light، وقائمة الموبايل.
 - صفحة `/skeleton` تشخيص حي (تطوير فقط): بيئة، DB، i18n، أمان، صلاحيات مجلدات، ffmpeg.
 - مع كل مرحلة: اختبارات HTTP يدوية/آلية للمسارات الحرجة + اختبارات CLI جديدة.
 - لا تُعتبر المرحلة مكتملة قبل اجتياز بوابتها في الجدول أعلاه.
@@ -301,4 +310,63 @@ HTTP Request
 - **YouTube Terms:** لا إزالة لشعار YouTube؛ التحكمات مخصّصة لكن الشعار يبقى.
 - **الدفع الإلكتروني:** مؤجل؛ البنية جاهزة لإضافة بوابة لاحقاً دون تغيير النموذج.
 - **الترجمة الآلية:** غير مفعّلة افتراضياً؛ لا اعتماد خارجي.
-- **البريد:** حالياً driver=log؛ سيُضاف SMTP في مرحلة لاحقة عند الحاجة.
+- **البريد:** حالياً driver=log (يكتب إلى `storage/logs` المحمي)؛ يجب توصيل SMTP قبل الإنتاج كي تصل روابط الاستعادة للمستخدمين.
+- **حساب Super Admin:** لا يُزرع تلقائياً؛ يُنشأ تفاعلياً عبر `bin/create-admin.php` لتجنّب أي كلمة مرور ثابتة.
+
+---
+
+## 17. قرارات تنفيذ المرحلة 1
+
+### 17.1 تدفق الدخول
+
+```
+POST /{locale}/login
+  → Guest middleware (المسجّل يُحوَّل لحسابي)
+  → VerifyCsrf (419 عند الفشل)
+  → AuthController::login
+      → LoginThrottle::tooMany (429)
+      → Auth::attempt: استعلام مستخدم + password_verify + dummy hash
+          → فشل: record + رسالة موحّدة 422
+          → حساب موقوف: 422 برسالة مستقلة
+          → نجاح: LoginThrottle::clearFailures + establishSession
+      → flash + redirect إلى next الآمن أو /account
+```
+
+`next` يُقبل فقط إن كان مساراً محلياً يبدأ بـ`/`، لا `//` ولا `\`، وبعد تقسيم اللغة يكون locale صالحاً (`safe_next_path`).
+
+### 17.2 ترتيب middleware
+
+المصفوفة تُبنى من الداخل للخارج، لذا `[$auth, $csrf]` تُنفَّذ Auth ثم CSRF. لا يمكن الوصول إلى متحكم محمي قبل اجتياز الدور/الصلاحية، ولا تنفيذ POST قبل التحقق من الرمز.
+
+### 17.3 الجلسة
+
+| المفتاح | الغرض |
+|---|---|
+| `auth_user_id` | هوية المستخدم |
+| `auth_session_version` | مطابقة `nv_users.session_version` |
+| `auth_started_at` | المهلة المطلقة (720 د) |
+| `auth_last_seen` | مهلة الخمول (120 د) |
+
+أي عدم تطابق أو انتهاء ⇒ `logout()` (مسح الجلسة + تجديد المعرف + تدوير CSRF) ثم معاملة الزائر كغير مسجّل.
+
+### 17.4 إعدادات جديدة (`config/config.php`)
+
+`app.version=0.2.0`، وضمن `security`: `login_max_attempts=5`, `login_lockout_minutes=15`, `session_idle_minutes=120`, `session_absolute_minutes=720`, `reset_ttl_minutes=60`, `password_min_length=8`.
+
+### 17.5 الخصوصية في استعادة كلمة المرور
+
+- الرمز الخام لا يُخزَّن ولا يُسجَّل في سجل التطبيق؛ يُكتب فقط في جسم رسالة البريد.
+- محلياً يذهب البريد إلى `storage/logs/mail-*.log`، والمجلد محمي بـ403 (تم التحقق).
+- الاستعلام عن بريد غير موجود يعيد نفس الاستجابة الظاهرية ويُسجّل حدثاً داخلياً فقط.
+
+### 17.6 أدوات CLI
+
+- `bin/migrate.php`: ينشئ `nv_schema_migrations` إن لزم، وينفّذ الملفات غير المسجلة بالترتيب، ويطبع النتيجة. آمن للتكرار.
+- `bin/create-admin.php`: تفاعلي فقط، يختار super_admin/admin، يخفي كلمة المرور عند دعم `stty`، ويرفض البريد الموجود.
+- `bin/` مضاف لقائمة الحظر في `.htaccess` (403)، والملفان يرفضان العمل خارج CLI.
+
+### 17.7 اختبارات المرحلة 1
+
+- `tests/auth.php` يغطي الخدمات مباشرة ويعمل cleanup لبيانات `phase1.qa.*` في `finally`.
+- `tests/http-auth.php` يغطي التدفقات عبر HTTP ويعمل cleanup لبيانات `phase1.http.*` ويحذف ملف الكوكيز.
+- فحوص المتصفح تستخدم viewport حقيقياً عبر CDP (لا تصغير نافذة)، وتنشئ حساب `phase1.ui.*` ثم يُحذف.

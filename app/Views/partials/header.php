@@ -7,6 +7,8 @@ require __DIR__ . '/brand.php';
 $supported = App\Core\Locale::supported();
 $active    = locale();
 $isDev     = is_dev();
+$isIn      = App\Services\Auth::check();
+$canAdmin  = $isIn && App\Services\Auth::can('admin.access');
 ?>
 <header class="site-header" id="top">
     <div class="nv-container header-inner">
@@ -18,6 +20,16 @@ $isDev     = is_dev();
             <a class="nav-link-nv" href="#values"><?= e(__('nav.values')) ?></a>
             <?php if ($isDev): ?>
                 <a class="nav-link-nv nav-link-dev" href="<?= e(url('skeleton')) ?>"><?= e(__('nav.status')) ?></a>
+            <?php endif; ?>
+
+            <?php if ($isIn): ?>
+                <?php if ($canAdmin): ?>
+                    <a class="nav-link-nv" href="<?= e(url('admin')) ?>"><?= e(__('nav.admin')) ?></a>
+                <?php endif; ?>
+                <a class="nav-link-nv nav-link-strong" href="<?= e(url('account')) ?>"><?= e(__('nav.account')) ?></a>
+            <?php else: ?>
+                <a class="nav-link-nv" href="<?= e(url('login')) ?>"><?= e(__('nav.login')) ?></a>
+                <a class="nav-link-nv nav-link-strong" href="<?= e(url('register')) ?>"><?= e(__('nav.register')) ?></a>
             <?php endif; ?>
         </nav>
 
@@ -57,6 +69,18 @@ $isDev     = is_dev();
             <?php if ($isDev): ?>
                 <a class="mobile-link" href="<?= e(url('skeleton')) ?>"><?= e(__('nav.status')) ?></a>
             <?php endif; ?>
+
+            <div class="mobile-auth">
+                <?php if ($isIn): ?>
+                    <?php if ($canAdmin): ?>
+                        <a class="mobile-link" href="<?= e(url('admin')) ?>"><?= e(__('nav.admin')) ?></a>
+                    <?php endif; ?>
+                    <a class="mobile-link mobile-link-strong" href="<?= e(url('account')) ?>"><?= e(__('nav.account')) ?></a>
+                <?php else: ?>
+                    <a class="mobile-link" href="<?= e(url('login')) ?>"><?= e(__('nav.login')) ?></a>
+                    <a class="mobile-link mobile-link-strong" href="<?= e(url('register')) ?>"><?= e(__('nav.register')) ?></a>
+                <?php endif; ?>
+            </div>
         </nav>
     </div>
 </header>
