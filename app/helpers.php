@@ -1,0 +1,265 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Core\Config;
+use App\Core\Csrf;
+use App\Core\Lang;
+use App\Core\Locale;
+use App\Core\Request;
+use App\Core\Settings;
+
+if (!function_exists('config')) {
+    /**
+     * @param mixed $default
+     * @return mixed
+     */
+    function config(string $key, $default = null)
+    {
+        return Config::get($key, $default);
+    }
+}
+
+if (!function_exists('e')) {
+    /**
+     * Escape any value for HTML output.
+     *
+     * @param mixed $value
+     */
+    function e($value): string
+    {
+        return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
+if (!function_exists('__')) {
+    /**
+     * Translate a dot-notation key for the active locale.
+     *
+     * @param array<string, string|int> $replace
+     */
+    function __(string $key, array $replace = []): string
+    {
+        return Lang::line($key, $replace);
+    }
+}
+
+if (!function_exists('lang_array')) {
+    /**
+     * @return array<int|string, mixed>
+     */
+    function lang_array(string $key): array
+    {
+        return Lang::array($key);
+    }
+}
+
+if (!function_exists('setting')) {
+    /**
+     * @param mixed $default
+     * @return mixed
+     */
+    function setting(string $key, $default = null)
+    {
+        return Settings::get($key, $default);
+    }
+}
+
+if (!function_exists('locale')) {
+    function locale(): string
+    {
+        return Locale::current();
+    }
+}
+
+if (!function_exists('text_dir')) {
+    function text_dir(): string
+    {
+        return Locale::dir();
+    }
+}
+
+if (!function_exists('is_rtl')) {
+    function is_rtl(): bool
+    {
+        return Locale::isRtl();
+    }
+}
+
+if (!function_exists('base_url')) {
+    function base_url(): string
+    {
+        return Request::baseUrl();
+    }
+}
+
+if (!function_exists('url')) {
+    /**
+     * Locale-aware URL builder: url('courses') => /base/ar/courses
+     */
+    function url(string $path = '', ?string $locale = null): string
+    {
+        $locale = $locale ?? Locale::current();
+        $path   = ltrim($path, '/');
+
+        return base_url() . '/' . $locale . ($path === '' ? '' : '/' . $path);
+    }
+}
+
+if (!function_exists('switch_locale_url')) {
+    /**
+     * URL of the current page in another locale, preserving the query string.
+     */
+    function switch_locale_url(string $locale): string
+    {
+        [, $rest] = Locale::split(Request::path());
+        $rest     = '/' . ltrim($rest, '/');
+        $target   = $rest === '/' ? '/' . $locale : '/' . $locale . $rest;
+        $query    = (string) ($_SERVER['QUERY_STRING'] ?? '');
+
+        return base_url() . $target . ($query !== '' ? '?' . $query : '');
+    }
+}
+
+if (!function_exists('asset')) {
+    /**
+     * Versioned asset URL (cache busting on every release).
+     */
+    function asset(string $path): string
+    {
+        $version = (string) config('app.version', '1');
+
+        return base_url() . '/' . ltrim($path, '/') . '?v=' . rawurlencode($version);
+    }
+}
+
+if (!function_exists('page_url')) {
+    function page_url(): string
+    {
+        return base_url() . Request::path();
+    }
+}
+
+if (!function_exists('csrf_token')) {
+    function csrf_token(): string
+    {
+        return Csrf::token();
+    }
+}
+
+if (!function_exists('csrf_field')) {
+    function csrf_field(): string
+    {
+        return '<input type="hidden" name="' . e((string) config('security.csrf_field', '_token'))
+            . '" value="' . e(csrf_token()) . '">';
+    }
+}
+
+if (!function_exists('csp_nonce')) {
+    /**
+     * Per-request CSP nonce, generated once and reused in headers and markup.
+     */
+    function csp_nonce(): string
+    {
+        static $nonce = null;
+
+        if ($nonce === null) {
+            $nonce = base64_encode(random_bytes(18));
+        }
+
+        return $nonce;
+    }
+}
+
+if (!function_exists('is_dev')) {
+    function is_dev(): bool
+    {
+        return config('app.env') === 'local' || (bool) config('app.debug');
+    }
+}
+
+if (!function_exists('is_installed')) {
+    function is_installed(): bool
+    {
+        return is_file(NV_BASE_PATH . '/config/config.local.php')
+            && is_file(NV_BASE_PATH . '/install.lock');
+    }
+}
+
+if (!function_exists('version')) {
+    function version(): string
+    {
+        return (string) config('app.version', '0.0.0');
+    }
+}
+
+if (!function_exists('format_bytes')) {
+    function format_bytes(int $bytes): string
+    {
+        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        $power = $bytes > 0 ? (int) floor(log($bytes, 1024)) : 0;
+        $power = min($power, count($units) - 1);
+
+        return round($bytes / (1024 ** $power), 2) . ' ' . $units[$power];
+    }
+}
+
+if (!function_exists('ini_bytes')) {
+    function ini_bytes(string $value): int
+    {
+        $value = trim($value);
+        if ($value === '' || $value === '-1') {
+            return -1;
+        }
+
+        $unit = strtolower((string) substr($value, -1));
+        $number = (int) $value;
+
+        switch ($unit) {
+            case 'g':
+                $number *= 1024;
+                // no break
+            case 'm':
+                $number *= 1024;
+                // no break
+            case 'k':
+                $number *= 1024;
+        }
+
+        return $number;
+    }
+}
+
+if (!function_exists('icon')) {
+    /**
+     * Inline SVG icon set (stroke = currentColor, no external icon font).
+     */
+    function icon(string $name, string $class = ''): string
+    {
+        $paths = [
+            'sun'        => '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>',
+            'moon'       => '<path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z"/>',
+            'globe'      => '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>',
+            'check'      => '<path d="M20 6 9 17l-5-5"/>',
+            'arrow-down' => '<path d="M12 5v14M6 13l6 6 6-6"/>',
+            'arrow-up-right' => '<path d="M7 17 17 7M8 7h9v9"/>',
+            'code'       => '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+            'layers'     => '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
+            'spark'      => '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>',
+            'shield'     => '<path d="M12 3 4.5 6v6c0 4.2 3.2 7.6 7.5 9 4.3-1.4 7.5-4.8 7.5-9V6L12 3Z"/><path d="m9 12 2 2 4-4"/>',
+            'award'      => '<circle cx="12" cy="9" r="5.5"/><path d="m8.5 13.5-1.5 7 5-3 5 3-1.5-7"/>',
+            'users'      => '<path d="M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20"/><circle cx="9.5" cy="7.5" r="3.5"/><path d="M21 20v-1.5a4 4 0 0 0-3-3.87M16.5 4.13a4 4 0 0 1 0 7.75"/>',
+            'terminal'   => '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M13 15h4"/>',
+            'database'   => '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/><path d="M4 11.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/>',
+            'lock'       => '<rect x="4.5" y="10" width="15" height="10.5" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+            'home'       => '<path d="m3 10.5 9-7 9 7V20a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20v-9.5Z"/><path d="M9.5 21.5v-7h5v7"/>',
+        ];
+
+        $body = $paths[$name] ?? $paths['spark'];
+        $classes = trim('nv-icon ' . $class);
+
+        return '<svg class="' . e($classes) . '" width="24" height="24" viewBox="0 0 24 24" fill="none" '
+            . 'stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" '
+            . 'aria-hidden="true" focusable="false">' . $body . '</svg>';
+    }
+}

@@ -1,0 +1,304 @@
+# Novavix Academy — البنية المعمارية
+
+> آخر تحديث: 2026-12-04 · الإصدار 0.1.1 · المرحلة 0
+
+مرجع القرارات التقنية للمنصة، ومخطط قاعدة البيانات الكامل، وخطة النشر.
+
+---
+
+## 1. المبادئ الحاكمة
+
+1. **PHP أصلي فقط** — لا Laravel/React/Vue/Node/Composer/npm. كل شيء يعمل برفع الملفات على cPanel أو XAMPP.
+2. **الأمان أولاً** — Prepared statements، CSRF، XSS escaping، رؤوس CSP، أسرار خارج الويب وخارج Git.
+3. **العربية أولاً** — RTL هو الافتراضي، والإنجليزية موازية بالكامل، ومحتوى الكورسات قابل للترجمة.
+4. **توسّع تدريجي** — لا إعادة كتابة للمشروع مع كل مرحلة؛ كل مرحلة تضيف طبقات فوق أساس ثابت.
+5. **لا أزرار وهمية** — كل زر ظاهر ينفّذ وظيفة حقيقية أو يُخفى.
+6. **الحركة بأقل قدر** — بلا smooth scroll أو hover lifts أو حركات زخرفية.
+7. **كل نص قابل للتحكم** — نصوص الواجهة في `lang/`، والنصوص التشغيلية/التجارية في `nv_settings`.
+
+---
+
+## 2. بيئة التشغيل
+
+| العنصر | المتطلب |
+|---|---|
+| PHP | **8.0+** (تم اختبار 8.0.30) — تجنّب صيغ 8.1+ |
+| قاعدة البيانات | MySQL 5.7+ / MariaDB 10.3+ (تم اختبار 10.4.32) |
+| امتدادات PHP | pdo_mysql, mbstring, gd, fileinfo, json, openssl |
+| امتداد اختياري | intl (غير مطلوب)، ffmpeg CLI (اختياري لـWebM) |
+| الويب | Apache مع `AllowOverride All` (أو Nginx مع قواعد مكافئة) |
+| المتصفح | حديث — Pointer Events، CSS Variables، dialog |
+
+---
+
+## 3. الطبقات والمسؤوليات
+
+```
+index.php            Front Controller: install guard → locale → canonical → dispatch → send
+app/bootstrap.php    التهيئة: autoloader, config, timezone, errors, session, security headers
+app/Core/            إطار مصغّر: Request, Router, Response, View, Locale, Lang,
+                     Csrf, Database, Config, Settings, Logger
+app/Controllers/     منسّقون رفيعون: يستقبلون الطلب ويعيدون Response
+app/Services/        منطق أعمال قابل لإعادة الاستخدام (Diagnostics, MediaTool، لاحقاً Auth/Media/…)
+app/Views/           قوالب PHP + layout + partials
+lang/{ar,en}.php     نصوص الواجهة (dot notation)
+config/              config.php عام + config.local.php سري
+database/            migrations + seeds
+assets/              CSS/JS/خطوط/صور/vendor محلي
+uploads/             وسائط المستخدمين (لا تنفيذ)
+storage/             logs/cache/backups/private/temp (خارج الوصول المباشر)
+tests/               اختبارات CLI
+```
+
+**قاعدة الاعتماد:** `Views → Controllers → Services → Core → PDO`. لا يتصل View بقاعدة البيانات، ولا يعرف Core شيئاً عن الكورسات.
+
+---
+
+## 4. دورة الطلب
+
+```
+HTTP Request
+  → .htaccess (ملف موجود؟ قدّمه : rewrite إلى index.php)
+  → bootstrap.php
+      • تحميل config + config.local (دمج عميق)
+      • autoloader App\
+      • timezone, mbstring, error handler (warnings → exceptions)
+      • session hardened + رؤوس أمان + CSP nonce
+  → install guard (إن لم يوجد install.lock → install.php)
+  → Request::path() (إزالة Base URL بترميزيه)
+  → Locale::split → /ar|/en + المسار الداخلي
+      • بلا لغة → 302 إلى اللغة المفضلة
+      • شرطة أخيرة → 301 إلى canonical
+  → Locale::set + remember + Lang::load
+  → Router::dispatch (regex، معاملات)
+  → Controller → Response (view/json/redirect)
+  → Response::send (status + headers + body)
+```
+
+---
+
+## 5. التوجيه والروابط
+
+- كل صفحة عامة لها رابط واحد فقط: `/ar/...` أو `/en/...`، بلا شرطة أخيرة.
+- الجذر `/` يحوّل 302 إلى اللغة المفضلة (كوكي `nv_locale` ثم الافتراضية `ar`).
+- `hreflang` + `canonical` تُولّد في الـlayout من `page_url()` و`switch_locale_url()`.
+- دعم مجلد بمسافة: `Request::basePath()` يرمّز المقاطع، و`path()` يجرّب النسخة المرمزة والمفكوكة.
+- المسارات ستُقسّم لملفات: `routes/site.php`, `routes/auth.php`, `routes/student.php`, `routes/admin.php` عند نموها.
+
+---
+
+## 6. التدويل (i18n)
+
+| النوع | الآلية |
+|---|---|
+| نصوص الواجهة | `lang/ar.php` و`lang/en.php` عبر `__('group.key')` + `Lang::line()` بتبديل `:placeholders` |
+| محتوى الكورسات | جداول ترجمة (`nv_course_translations`, `nv_lesson_translations`) بمفتاح `(entity_id, locale)` |
+| اتجاه الصفحة | `dir="rtl|ltr"` + Bootstrap RTL/LTR حسب اللغة |
+| الأرقام/التواريخ | تنسيق داخلي (dd/mm/yyyy) دون الاعتماد على intl |
+| الترجمة الآلية | **اختيارية بالكامل** — تُترك للمدير لاحقاً؛ لا اعتماد على أي API خارجي في التشغيل |
+
+---
+
+## 7. الأمان
+
+### 7.1 النقل والرؤوس
+
+- HTTPS إلزامي في الإنتاج + HSTS.
+- CSP: `default-src 'self'`، سكربتات بـnonce، أنماط `'unsafe-inline'` فقط، إطارات YouTube المسموحة فقط (`youtube.com`, `youtube-nocookie.com`).
+- XFO `SAMEORIGIN`، nosniff، Referrer-Policy، Permissions-Policy، COOP.
+
+### 7.2 الجلسات وCSRF
+
+- كوكي `nv_session`: HttpOnly + SameSite=Lax + Secure على HTTPS، وتجديد المعرّف عند الدخول/الخروج.
+- رمز CSRF لكل جلسة، يُتحقق منه في كل POST/PUT/DELETE (نموذج `_token` أو رأس `X-CSRF-Token` لطلبات AJAX).
+- فشل التحقق = **419** بصفحة مخصصة.
+
+### 7.3 المصادقة (المرحلة 1)
+
+- `password_hash` بـ**argon2id** (متاح) مع `password_needs_rehash` عند الدخول.
+- حد محاولات الدخول + قفل مؤقت (إعدادات `security.login_max_attempts`, `security.lockout`).
+- استعادة كلمة المرور برمز عشوائي مُجزّأ، صلاحية محدودة، واستخدام مرة واحدة.
+- RBAC: `roles → permissions` عبر جدول ربط، والتحقق **دائماً على السيرفر**، والواجهة تعكس نفس الصلاحيات (رسم بياني متماثل، وليس اتجاهاً واحداً).
+
+### 7.4 الملفات والرفع
+
+- التحقق من MIME الفعلي + الامتداد + الحجم، وأسماء عشوائية، وتخزين خارج أسماء المستخدم.
+- `uploads/.htaccess`: منع تنفيذ PHP/CGI، منع الفهرسة.
+- الصور → WebP تلقائياً (GD) مع حذف الأصل.
+- فيديوهات → WebM عند توفر ffmpeg، وإلا يُحفظ MP4 كما هو.
+
+### 7.5 الأسرار
+
+- `config/config.local.php` (0640) و`install.lock` مستثنيان من Git ومحميان بـ403.
+- لا مفاتيح أو كلمات مرور في أي ملف عام، ولا في المستودع، ولا تُطبع في الردود.
+- أخطاء الإنتاج لا تعرض تفاصيل (debug=false).
+
+### 7.6 النسخ الاحتياطي والتصدير (المرحلة 7)
+
+- نسخ DB عبر PDO إلى ملفات SQL مضغوطة داخل `storage/backups` (خارج الويب).
+- استعادة تتطلب: مدير + CSRF + تأكيد صريح + نسخة أمان تلقائية قبل الاستعادة.
+- CSV export يُولَّد streaming مع BOM ليتوافق مع Excel العربي.
+- `nv_activity_log` لتتبع العمليات الحساسة (من فعل ماذا ومتى).
+
+---
+
+## 8. قاعدة البيانات
+
+### 8.1 الاصطلاحات
+
+- بادئة `nv_`، أسماء جمع snake_case، مفاتيح `id BIGINT UNSIGNED AUTO_INCREMENT`.
+- `utf8mb4` / `utf8mb4_unicode_ci`، `InnoDB`، علاقات `FOREIGN KEY` مع `ON DELETE` مناسب.
+- أعمدة تدقيق موحّدة: `created_at`, `updated_at` (DATETIME)، وحيث يلزم `deleted_at` (soft delete).
+- كل استعلام عبر PDO Prepared، و`EMULATE_PREPARES=false`.
+
+### 8.2 المايغريشنز
+
+- ملفات `database/migrations/NNN_name.sql` تُنفَّذ بالترتيب وتُسجّل في `nv_schema_migrations` (batch).
+- المثبّت ينفّذ المعلّق فقط، ويمكن إعادة التشغيل بأمان.
+- بذور البيانات (`database/seeds/*.php`) idempotent.
+
+### 8.3 خريطة الجداول الكاملة (37 جدولاً)
+
+| # | الجدول | المرحلة | الغرض |
+|---|---|---|---|
+| 1 | `nv_settings` | 0 ✅ | إعدادات key/value بأنواع |
+| 2 | `nv_users` | 1 | الحسابات (مدير/مدرّس/طالب)، حالة، آخر دخول |
+| 3 | `nv_roles` | 1 | الأدوار (admin, instructor, student, …) |
+| 4 | `nv_permissions` | 1 | الصلاحيات الذرّية (`courses.edit`, `orders.review` …) |
+| 5 | `nv_role_permissions` | 1 | ربط الأدوار بالصلاحيات |
+| 6 | `nv_login_attempts` | 1 | محاولات الدخول للحد من التخمين |
+| 7 | `nv_password_resets` | 1 | رموز استعادة كلمة المرور |
+| 8 | `nv_remember_tokens` | 1 | "تذكرني" برموز مُجزّأة |
+| 9 | `nv_pages` | 2 | صفحات الموقع (من نحن، سياسات…) |
+| 10 | `nv_page_blocks` | 2 | أقسام الصفحة القابلة للترتيب |
+| 11 | `nv_menus` | 2 | قوائم الموقع |
+| 12 | `nv_menu_items` | 2 | عناصر القوائم المتداخلة |
+| 13 | `nv_media` | 2 | مكتبة الوسائط (WebP/WebM/مرفقات) |
+| 14 | `nv_categories` | 3 | تصنيفات الكورسات |
+| 15 | `nv_courses` | 3 | الكورسات (سعر، حالة، صورة، مستوى) |
+| 16 | `nv_course_translations` | 3 | AR/EN لمحتوى الكورس |
+| 17 | `nv_modules` | 3 | وحدات الكورس وترتيبها |
+| 18 | `nv_lessons` | 3 | الدروس: مجاني/مدفوع، متاح/مغلق، ترتيب |
+| 19 | `nv_lesson_translations` | 3 | AR/EN لمحتوى الدرس |
+| 20 | `nv_lesson_videos` | 3 | عدة فيديوهات لكل درس (YouTube / MP4 / WebM) |
+| 21 | `nv_lesson_attachments` | 3 | مرفقات الدروس |
+| 22 | `nv_enrollment_requests` | 4 | طلبات تسجيل بالضيف بدون حساب |
+| 23 | `nv_enrollments` | 4 | التسجيلات الفعلية وحالتها |
+| 24 | `nv_lesson_progress` | 4 | تقدّم الطالب ونسبة الإكمال |
+| 25 | `nv_certificates` | 4 | شهادات برقم تسلسلي + صفحة تحقق |
+| 26 | `nv_orders` | 5 | طلبات الشراء (مدفوعات يدوية قابلة للتفعيل) |
+| 27 | `nv_payment_submissions` | 5 | إثباتات التحويل ومراجعتها |
+| 28 | `nv_quizzes` | 6 | اختبارات مرتبطة بدروس/كورسات |
+| 29 | `nv_quiz_questions` | 6 | الأسئلة وأنواعها |
+| 30 | `nv_quiz_options` | 6 | خيارات الإجابة |
+| 31 | `nv_quiz_attempts` | 6 | محاولات الطالب ونتائجها |
+| 32 | `nv_quiz_answers` | 6 | إجابات المحاولة |
+| 33 | `nv_assignments` | 6 | الواجبات |
+| 34 | `nv_assignment_submissions` | 6 | تسليمات الطلاب وتقييمها |
+| 35 | `nv_reviews` | 7 | تقييمات ومراجعات (قابلة للتعطيل من الإعدادات) |
+| 36 | `nv_activity_log` | 7 | سجل عمليات حساسة |
+| 37 | `nv_backups` | 7 | فهرس النسخ الاحتياطية وبياناتها |
+
+> `nv_schema_migrations` جدول بنية تحتية لا يُحتسب ضمن الـ37.
+
+---
+
+## 9. الوسائط
+
+| النوع | المسار |
+|---|---|
+| صور | رفع → التحقق → تصغير 400/900/1600 → WebP (جودة 82) → حذف الأصل |
+| فيديو مرفوع | MP4 مقبول؛ WebM يُولَّد إن توفر ffmpeg (مع timeout)؛ وإلا يبقى MP4 |
+| YouTube | يُحلَّل الرابط إلى ID، ويُشغَّل عبر IFrame API بتحكمات مخصصة (controls=0) |
+| الحدود | `media.video_max_mb` من الإعدادات، وحدود الرفع الافتراضية من config |
+
+**قيود قانونية/تقنية:** لا يمكن إزالة شعار YouTube من مشغّله. التحكمات ستكون من تصميم الموقع (تشغيل/إيقاف/صوت/تقدّم/جودة/سرعة)، مع الحفاظ على الشروط.
+
+---
+
+## 10. نظام التصميم
+
+- **الهوية:** Premium Modern — بنفسجي `#7C5CFF` → سماوي `#22D3EE`، تدرجات هادئة، مساحات واسعة.
+- **الثيمات:** متغيرات CSS تحت `[data-bs-theme="dark|light"]`؛ الافتراضي من `site.theme_default` والتفضيل من `localStorage`.
+- **الخط:** Rubik Variable (300–900) محلي لكل subsets.
+- **RTL/LTR:** Bootstrap المقابل + `dir` + خصائص منطقية (`margin-inline`, `inset-inline`).
+- **الحركة:** انتقالات لون/ظل قصيرة فقط؛ لا parallax ولا floating.
+- **الإتاحة:** تباين AA، حالات focus واضحة، أهداف لمس 44px، `prefers-reduced-motion`.
+- **التحكم:** أي نص تجاري/تعريفي من `nv_settings` أو جداول المحتوى، لا نصوص مكتوبة في القوالب.
+- **الإدارة:** شاشات مباشرة للتحكم بدون بطاقات شرح تسويقية، وحفظ تلقائي عند التغيير.
+
+---
+
+## 11. خطة المراحل (باختصار)
+
+| المرحلة | المخرجات الرئيسية | بوابة القبول |
+|---|---|---|
+| 1 | تسجيل/دخول/خروج، أدوار وصلاحيات، حماية محاولات، استعادة كلمة المرور، بروفايل | اختبار دخول لكل دور + منع الوصول غير المصرح |
+| 2 | لوحة تحكم، صفحات/قوائم/وسائط، إعدادات كاملة، رفع WebP | تعديل صفحة يظهر فوراً + رفع صورة يتحول WebP |
+| 3 | تصنيفات/كورسات/وحدات/دروس/فيديوهات/مرفقات، ترجمة محتوى، ترتيب وسحب | إنشاء كورس كامل ومشاهدته كطالب |
+| 4 | طلب تسجيل ضيف، تسجيلات، تقدّم، شهادات + `/verify/{serial}` | إكمال درس + إصدار شهادة والتحقق منها |
+| 5 | طلبات دفع يدوية، مراجعة، تفعيل، CSV | تفعيل الدفع من الإعدادات يظهر الخيار للطالب |
+| 6 | اختبارات، أسئلة، محاولات، واجبات، تصحيح | اجتياز اختبار وحساب النتيجة |
+| 7 | مراجعات، نشاط، نسخ احتياطي/استعادة، تصدير CSV | نسخة/استعادة ناجحة + CSV صحيح |
+| 8 | SEO، أداء، تدقيق أمان، تسليم | Lighthouse/فحوص أمان وتوثيق نشر |
+
+---
+
+## 12. النشر (cPanel / XAMPP)
+
+1. ارفع الملفات (بدون `config.local.php` أو `install.lock` أو وسائط محلية).
+2. تأكد من `AllowOverride All` وامتدادات PHP.
+3. صلاحيات: `storage/` و`uploads/` قابلة للكتابة (755/775)، و`config.local.php` 0640.
+4. شغّل `install.php` عبر HTTPS، ثم **احذفه**.
+5. اضبط في `config.local.php`: `app.env=production`، `app.debug=false`، `app.url=https://domain`.
+6. فعّل HTTPS واختبر الرؤوس وCSP.
+7. cron (لاحقاً): نسخ احتياطي مجدول + مهام صيانة.
+
+**XAMPP محلياً:** المشروع يعمل من `htdocs/Novavix Academy` مع ترميز المسافة تلقائياً.
+
+---
+
+## 13. الاختبار والجودة
+
+- `tests/run.php` اختبارات CLI سريعة (حالياً 20/20).
+- صفحة `/skeleton` تشخيص حي (تطوير فقط): بيئة، DB، i18n، أمان، صلاحيات مجلدات، ffmpeg.
+- مع كل مرحلة: اختبارات HTTP يدوية/آلية للمسارات الحرجة + اختبارات CLI جديدة.
+- لا تُعتبر المرحلة مكتملة قبل اجتياز بوابتها في الجدول أعلاه.
+
+---
+
+## 14. الاصطلاحات البرمجية
+
+- `declare(strict_types=1)` في كل ملف PHP، وPSR-12 قدر الإمكان.
+- Autoload يدوي لـ`App\` (PSR-4 شكلياً، بدون Composer).
+- أسماء واضحة، دوال قصيرة، لا منطق أعمال في القوالب.
+- تعليقات إنجليزية موجزة للمنطق غير البديهي.
+- كل إخراج عبر `e()`، وكل URL عبر `url()`/`asset()`.
+- لا تعديل على دوال/ملفات قائمة إلا لضرورة، مع توثيق السبب.
+
+---
+
+## 15. مطابقة تعديلات المرحلة 0 المعتمدة
+
+| # | التعديل | أين/كيف |
+|---|---|---|
+| 1 | الإبقاء على القرارات المعمارية | هذه الوثيقة |
+| 2 | هوية Premium Modern + Dark/Light | `assets/css/app.css`, `layouts/app.php`, `app.js` |
+| 3 | AR/EN للواجهة والمحتوى | `lang/*`, جداول `*_translations` (م3) |
+| 4 | وحدات/دروس/فيديوهات متعددة/مرفقات/ترتيب/مجاني ومدفوع/تحكم إتاحة | جداول 17–21 (م3) |
+| 5 | YouTube + MP4 + WebM اختياري | `MediaTool`, خطة م3 |
+| 6 | طلب تسجيل ضيف بدون حساب | `features.guest_enrollment` + جدول 22 (م4) |
+| 7 | مدفوعات يدوية قابلة للتفعيل | `features.payments` / `payments.manual_enabled` + م5 |
+| 8 | نسخ احتياطي واستعادة محكومان | خطة م7 + `nv_backups` |
+| 9 | تصدير CSV للطلاب/التسجيلات/التقارير | م1/م4/م5/م7 |
+| 10 | لا كلمات مرور/مفاتيح في ملفات عامة أو Git | `.gitignore` + `config.local.php` 403 |
+
+---
+
+## 16. مخاطر وقرارات مفتوحة
+
+- **ffmpeg على cPanel:** قد يكون معطّلاً؛ التصميم يعمل بدونه (MP4 يبقى كما هو).
+- **YouTube Terms:** لا إزالة لشعار YouTube؛ التحكمات مخصّصة لكن الشعار يبقى.
+- **الدفع الإلكتروني:** مؤجل؛ البنية جاهزة لإضافة بوابة لاحقاً دون تغيير النموذج.
+- **الترجمة الآلية:** غير مفعّلة افتراضياً؛ لا اعتماد خارجي.
+- **البريد:** حالياً driver=log؛ سيُضاف SMTP في مرحلة لاحقة عند الحاجة.

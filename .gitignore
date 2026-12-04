@@ -1,0 +1,41 @@
+# ---------------------------------------------------------------
+# Novavix Academy — keep secrets and runtime junk out of Git.
+# ---------------------------------------------------------------
+
+# Server secrets (DB credentials, app key, site URL)
+/config/config.local.php
+
+# Installer lock
+/install.lock
+
+# Runtime data
+/storage/logs/*
+!/storage/logs/.gitkeep
+/storage/cache/*
+!/storage/cache/.gitkeep
+/storage/temp/*
+!/storage/temp/.gitkeep
+/storage/private/*
+!/storage/private/.gitkeep
+/storage/backups/*
+!/storage/backups/.gitkeep
+
+# User uploads (keep the folder structure, not the media)
+/uploads/images/*
+!/uploads/images/.gitkeep
+/uploads/videos/*
+!/uploads/videos/.gitkeep
+/uploads/avatars/*
+!/uploads/avatars/.gitkeep
+!/uploads/.htaccess
+
+# Logs and OS noise
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Local overrides
+/config/config.dev.php

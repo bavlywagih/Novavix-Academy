@@ -1,0 +1,2 @@
+# Internal directory — deny direct web access
+Require all denied

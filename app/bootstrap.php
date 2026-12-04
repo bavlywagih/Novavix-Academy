@@ -1,0 +1,137 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Core\Config;
+use App\Core\Logger;
+use App\Core\Request;
+use App\Core\View;
+
+/**
+ * Novavix Academy bootstrap.
+ *
+ * Loads configuration, registers the autoloader, prepares the session with
+ * hardened cookie flags and installs global error handling. Called by
+ * index.php (web) and tests/run.php (CLI).
+ */
+
+if (!defined('NV_BASE_PATH')) {
+    define('NV_BASE_PATH', dirname(__DIR__));
+}
+
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'App\\';
+
+    if (strncmp($class, $prefix, strlen($prefix)) !== 0) {
+        return;
+    }
+
+    $relative = substr($class, strlen($prefix));
+    $file     = NV_BASE_PATH . '/app/' . str_replace('\\', '/', $relative) . '.php';
+
+    if (is_file($file)) {
+        require $file;
+    }
+});
+
+require NV_BASE_PATH . '/app/helpers.php';
+
+$config = require NV_BASE_PATH . '/config/config.php';
+
+if (is_file(NV_BASE_PATH . '/config/config.local.php')) {
+    $localConfig = require NV_BASE_PATH . '/config/config.local.php';
+    if (is_array($localConfig)) {
+        $config = array_replace_recursive($config, $localConfig);
+    }
+}
+
+Config::load($config);
+
+date_default_timezone_set((string) Config::get('app.timezone', 'UTC'));
+mb_internal_encoding('UTF-8');
+
+$isDebug = (bool) Config::get('app.debug', false);
+
+error_reporting(E_ALL);
+ini_set('display_errors', $isDebug ? '1' : '0');
+ini_set('display_startup_errors', $isDebug ? '1' : '0');
+ini_set('log_errors', '0');
+
+// Convert PHP warnings/notices into exceptions so nothing is silently ignored.
+set_error_handler(static function (int $severity, string $message, string $file = '', int $line = 0): bool {
+    if (!(error_reporting() & $severity)) {
+        return false;
+    }
+
+    throw new ErrorException($message, 0, $severity, $file, $line);
+});
+
+if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
+    session_name((string) Config::get('security.session_name', 'nv_session'));
+
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path'     => '/',
+        'domain'   => '',
+        'secure'   => Request::isHttps(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.use_only_cookies', '1');
+
+    session_start();
+}
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+if (PHP_SAPI !== 'cli' && !headers_sent()) {
+    $nonce = csp_nonce();
+
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
+    header('Cross-Origin-Opener-Policy: same-origin');
+    header(
+        "Content-Security-Policy: default-src 'self'; "
+        . "script-src 'self' 'nonce-" . $nonce . "'; "
+        . "style-src 'self' 'unsafe-inline'; "
+        . "img-src 'self' data:; font-src 'self'; "
+        . "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+        . "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; "
+        . "frame-ancestors 'self'"
+    );
+
+    if (Request::isHttps()) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+}
+
+set_exception_handler(static function (Throwable $exception) use ($isDebug): void {
+    Logger::exception($exception);
+
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, 'ERROR: ' . $exception->getMessage() . PHP_EOL);
+        exit(1);
+    }
+
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: text/html; charset=UTF-8');
+    }
+
+    try {
+        echo View::render('errors.500', [
+            'exception' => $isDebug ? $exception : null,
+        ], 'layouts.app');
+    } catch (Throwable $fallback) {
+        echo '<!doctype html><meta charset="utf-8"><title>500 — Server error</title>'
+            . '<h1>500 — Server error</h1><p>Something went wrong. Please try again later.</p>';
+    }
+
+    exit;
+});

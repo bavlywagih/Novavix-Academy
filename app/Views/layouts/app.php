@@ -1,0 +1,90 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Base layout.
+ *
+ * @var string $content
+ * @var array<string, mixed> $seo
+ * @var string $bodyClass
+ */
+
+$seo        = $seo ?? [];
+$title      = (string) ($seo['title'] ?? __('meta.title'));
+$description = (string) ($seo['description'] ?? __('meta.description'));
+$canonical  = (string) ($seo['canonical'] ?? page_url());
+$robots     = (string) ($seo['robots'] ?? 'index,follow');
+$alternates = (array) ($seo['alternates'] ?? []);
+$bodyClass  = (string) ($bodyClass ?? '');
+$brandName  = (string) setting('brand.name', (string) config('app.name', 'Novavix Academy'));
+$ogLocale   = locale() === 'ar' ? 'ar_AR' : 'en_US';
+$bootstrap  = is_rtl()
+    ? 'assets/vendor/bootstrap/bootstrap.rtl.min.css'
+    : 'assets/vendor/bootstrap/bootstrap.min.css';
+?>
+<!doctype html>
+<html lang="<?= e(locale()) ?>" dir="<?= e(text_dir()) ?>" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><?= e($title) ?></title>
+    <meta name="description" content="<?= e($description) ?>">
+    <meta name="robots" content="<?= e($robots) ?>">
+    <link rel="canonical" href="<?= e($canonical) ?>">
+
+    <?php foreach ($alternates as $hreflang => $href): ?>
+        <link rel="alternate" hreflang="<?= e((string) $hreflang) ?>" href="<?= e((string) $href) ?>">
+    <?php endforeach; ?>
+
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="<?= e($brandName) ?>">
+    <meta property="og:title" content="<?= e($title) ?>">
+    <meta property="og:description" content="<?= e($description) ?>">
+    <meta property="og:url" content="<?= e($canonical) ?>">
+    <meta property="og:locale" content="<?= e($ogLocale) ?>">
+    <meta name="twitter:card" content="summary_large_image">
+
+    <meta name="theme-color" content="#060912">
+    <meta name="color-scheme" content="dark light">
+
+    <script nonce="<?= e(csp_nonce()) ?>">
+        (function () {
+            var root = document.documentElement;
+            try {
+                var query = new URLSearchParams(window.location.search).get('theme');
+                var stored = null;
+                try { stored = localStorage.getItem('nv-theme'); } catch (e) {}
+                var theme = (query === 'light' || query === 'dark') ? query : stored;
+                if (theme !== 'light' && theme !== 'dark') { theme = 'dark'; }
+                root.setAttribute('data-bs-theme', theme);
+            } catch (e) {
+                root.setAttribute('data-bs-theme', 'dark');
+            }
+        })();
+    </script>
+
+    <link rel="icon" type="image/svg+xml" href="<?= e(base_url()) ?>/assets/img/favicon.svg">
+    <link rel="preload" href="<?= e(base_url()) ?>/assets/fonts/rubik-arabic.woff2" as="font"
+          type="font/woff2" crossorigin>
+
+    <link rel="stylesheet" href="<?= e(asset('assets/css/fonts.css')) ?>">
+    <link rel="stylesheet" href="<?= e(asset($bootstrap)) ?>">
+    <link rel="stylesheet" href="<?= e(asset('assets/css/app.css')) ?>">
+</head>
+<body class="<?= e($bodyClass) ?>">
+    <a class="skip-link" href="#main"><?= e(__('common.skip')) ?></a>
+
+    <?php require __DIR__ . '/../partials/header.php'; ?>
+
+    <main id="main">
+        <?= $content ?>
+    </main>
+
+    <?php require __DIR__ . '/../partials/footer.php'; ?>
+
+    <script src="<?= e(asset('assets/vendor/jquery.min.js')) ?>"></script>
+    <script src="<?= e(asset('assets/vendor/bootstrap/bootstrap.bundle.min.js')) ?>"></script>
+    <script src="<?= e(asset('assets/js/app.js')) ?>"></script>
+</body>
+</html>
