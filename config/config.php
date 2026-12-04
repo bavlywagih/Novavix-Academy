@@ -94,6 +94,26 @@ return [
         'from_email' => 'no-reply@novavix.academy',
     ],
 
+    // Google OpenID Connect. Leave the credentials empty here and put the real
+    // values in config/config.local.php (git-ignored). redirect_uri must match
+    // the Authorized redirect URI in Google Cloud Console exactly.
+    'google' => [
+        'client_id'      => '',
+        'client_secret'  => '',
+        'redirect_uri'   => null,
+        'auth_endpoint'  => 'https://accounts.google.com/o/oauth2/v2/auth',
+        'token_endpoint' => 'https://oauth2.googleapis.com/token',
+        'jwks_uri'       => 'https://www.googleapis.com/oauth2/v3/certs',
+        'issuers'        => [
+            'https://accounts.google.com',
+            'accounts.google.com',
+        ],
+        'state_ttl_minutes' => 15,
+        'jwks_ttl_minutes'  => 360,
+        'leeway_seconds'    => 60,
+        'timeout_seconds'   => 10,
+    ],
+
     'features' => [
         'payments'                => false, // manual payments ready, disabled until needed
         'guest_enrollment_requests' => true, // request a place without an account

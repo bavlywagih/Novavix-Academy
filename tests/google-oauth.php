@@ -1,0 +1,347 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Novavix Academy — Google OAuth unit/flow tests.
+ *
+ * Everything runs locally against a generated RSA key and a fake HTTP
+ * transport. No request ever reaches Google.
+ */
+
+require dirname(__DIR__) . '/app/bootstrap.php';
+
+use App\Services\GoogleIdToken;
+use App\Services\GoogleOAuth;
+
+$results = [];
+
+function googleCheck(string $label, bool $passed, string $detail = ''): void
+{
+    global $results;
+
+    $results[] = ['label' => $label, 'passed' => $passed, 'detail' => $detail];
+}
+
+function googleB64Url(string $value): string
+{
+    return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
+}
+
+/**
+ * @return array{0: mixed, 1: array<string, string>}
+ */
+function googleKeyPair(): array
+{
+    $options = [
+        'private_key_bits' => 2048,
+        'private_key_type' => OPENSSL_KEYTYPE_RSA,
+    ];
+
+    // XAMPP on Windows ships openssl.cnf outside the default search path.
+    foreach ([
+        'C:/xampp/php/extras/openssl/openssl.cnf',
+        'C:/xampp/apache/conf/openssl.cnf',
+    ] as $candidate) {
+        if (is_file($candidate)) {
+            $options['config'] = $candidate;
+            break;
+        }
+    }
+
+    $key = openssl_pkey_new($options);
+
+    if ($key === false) {
+        throw new RuntimeException('Unable to generate RSA test key');
+    }
+
+    $details = openssl_pkey_get_details($key);
+    if (!is_array($details) || !isset($details['rsa']['n'], $details['rsa']['e'])) {
+        throw new RuntimeException('Unable to export RSA test key');
+    }
+
+    return [$key, [
+        'kty' => 'RSA',
+        'kid' => 'test-kid',
+        'use' => 'sig',
+        'alg' => 'RS256',
+        'n'   => googleB64Url($details['rsa']['n']),
+        'e'   => googleB64Url($details['rsa']['e']),
+    ]];
+}
+
+/**
+ * @param array<string, mixed> $claims
+ * @param array<string, mixed> $header
+ */
+function googleSignToken($privateKey, array $claims, array $header = []): string
+{
+    $header = array_replace(['alg' => 'RS256', 'kid' => 'test-kid', 'typ' => 'JWT'], $header);
+    $input = googleB64Url((string) json_encode($header)) . '.' . googleB64Url((string) json_encode($claims));
+
+    if (!openssl_sign($input, $signature, $privateKey, OPENSSL_ALGO_SHA256)) {
+        throw new RuntimeException('Unable to sign test token');
+    }
+
+    return $input . '.' . googleB64Url($signature);
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function googleClaims(string $nonce, string $clientId = 'test-client-id'): array
+{
+    $now = time();
+
+    return [
+        'iss'            => 'https://accounts.google.com',
+        'aud'            => $clientId,
+        'azp'            => $clientId,
+        'sub'            => '104729384756102938475',
+        'email'          => 'Student.One@Example.com',
+        'email_verified' => true,
+        'name'           => 'Student One',
+        'given_name'     => 'Student',
+        'family_name'    => 'One',
+        'nonce'          => $nonce,
+        'iat'            => $now,
+        'exp'            => $now + 600,
+    ];
+}
+
+function googleVerify(array $claims, $key, array $jwks, string $nonce, array $options = []): array
+{
+    $token = googleSignToken($key, $claims);
+
+    return GoogleIdToken::verify($token, $jwks, 'test-client-id', $nonce, $options);
+}
+
+[$key, $jwk] = googleKeyPair();
+$jwks = [$jwk];
+$nonce = 'nonce-for-tests';
+$claims = googleClaims($nonce);
+
+$valid = googleVerify($claims, $key, $jwks, $nonce);
+googleCheck(
+    'A valid Google ID token is accepted',
+    $valid['ok'] === true
+        && $valid['identity']['subject'] === '104729384756102938475'
+        && $valid['identity']['email'] === 'student.one@example.com',
+    $valid['ok'] === true ? 'identity mapped' : 'reason: ' . $valid['reason']
+);
+
+$token = googleSignToken($key, $claims);
+$parts = explode('.', $token);
+$tampered = $parts[0] . '.' . googleB64Url((string) json_encode(array_replace($claims, ['sub' => '999']))) . '.' . $parts[2];
+$badSignature = GoogleIdToken::verify($tampered, $jwks, 'test-client-id', $nonce);
+googleCheck(
+    'A tampered payload breaks the signature and is rejected',
+    $badSignature['ok'] === false && $badSignature['reason'] === 'signature',
+    $badSignature['ok'] ? 'accepted' : 'reason: ' . $badSignature['reason']
+);
+
+$unsigned = googleSignToken($key, $claims, ['alg' => 'none', 'kid' => 'test-kid']);
+$wrongAlg = GoogleIdToken::verify($unsigned, $jwks, 'test-client-id', $nonce);
+googleCheck(
+    'Algorithms other than RS256 are rejected',
+    $wrongAlg['ok'] === false && $wrongAlg['reason'] === 'unsupported_alg',
+    $wrongAlg['ok'] ? 'accepted' : 'reason: ' . $wrongAlg['reason']
+);
+
+$wrongNonce = googleVerify(googleClaims('other-nonce'), $key, $jwks, $nonce);
+googleCheck(
+    'A wrong nonce is rejected',
+    $wrongNonce['ok'] === false && $wrongNonce['reason'] === 'nonce',
+    $wrongNonce['ok'] ? 'accepted' : 'reason: ' . $wrongNonce['reason']
+);
+
+$expiredClaims = googleClaims($nonce);
+$expiredClaims['iat'] = time() - 3600;
+$expiredClaims['exp'] = time() - 600;
+$expired = googleVerify($expiredClaims, $key, $jwks, $nonce);
+googleCheck(
+    'An expired ID token is rejected',
+    $expired['ok'] === false && $expired['reason'] === 'expired',
+    $expired['ok'] ? 'accepted' : 'reason: ' . $expired['reason']
+);
+
+$wrongAudience = googleVerify(googleClaims($nonce, 'another-client'), $key, $jwks, $nonce);
+googleCheck(
+    'A token for another client is rejected',
+    $wrongAudience['ok'] === false && $wrongAudience['reason'] === 'audience',
+    $wrongAudience['ok'] ? 'accepted' : 'reason: ' . $wrongAudience['reason']
+);
+
+$wrongIssuerClaims = googleClaims($nonce);
+$wrongIssuerClaims['iss'] = 'https://evil.example';
+$wrongIssuer = googleVerify($wrongIssuerClaims, $key, $jwks, $nonce);
+googleCheck(
+    'A non-Google issuer is rejected',
+    $wrongIssuer['ok'] === false && $wrongIssuer['reason'] === 'issuer',
+    $wrongIssuer['ok'] ? 'accepted' : 'reason: ' . $wrongIssuer['reason']
+);
+
+$unverifiedClaims = googleClaims($nonce);
+$unverifiedClaims['email_verified'] = false;
+$unverified = googleVerify($unverifiedClaims, $key, $jwks, $nonce);
+googleCheck(
+    'An unverified Google email is rejected',
+    $unverified['ok'] === false && $unverified['reason'] === 'email_unverified',
+    $unverified['ok'] ? 'accepted' : 'reason: ' . $unverified['reason']
+);
+
+$missingSubjectClaims = googleClaims($nonce);
+unset($missingSubjectClaims['sub']);
+$missingSubject = googleVerify($missingSubjectClaims, $key, $jwks, $nonce);
+googleCheck(
+    'A token without a subject is rejected',
+    $missingSubject['ok'] === false && $missingSubject['reason'] === 'subject_missing',
+    $missingSubject['ok'] ? 'accepted' : 'reason: ' . $missingSubject['reason']
+);
+
+$unknownKeyClaims = googleClaims($nonce);
+$unknownKeyToken = googleSignToken($key, $unknownKeyClaims, ['kid' => 'unknown-kid']);
+$unknownKey = GoogleIdToken::verify($unknownKeyToken, $jwks, 'test-client-id', $nonce);
+googleCheck(
+    'A token signed by an unknown key id is rejected',
+    $unknownKey['ok'] === false && $unknownKey['reason'] === 'key_not_found',
+    $unknownKey['ok'] ? 'accepted' : 'reason: ' . $unknownKey['reason']
+);
+
+$oauthConfig = [
+    'client_id'      => 'test-client-id',
+    'client_secret'  => 'test-client-secret',
+    'redirect_uri'   => 'https://novavix.test/ar/auth/google/callback',
+    'auth_endpoint'  => 'https://google.test/auth',
+    'token_endpoint' => 'https://google.test/token',
+    'jwks_uri'       => 'https://google.test/certs',
+    'state_ttl_minutes' => 15,
+    'jwks_ttl_minutes'  => 360,
+    'timeout_seconds'   => 5,
+];
+
+$cacheFile = NV_BASE_PATH . '/storage/temp/google_jwks_test_' . getmypid() . '.json';
+if (is_file($cacheFile)) {
+    unlink($cacheFile);
+}
+
+$idToken = '';
+$httpCalls = 0;
+$transport = static function (string $method, string $url, array $headers, ?string $body) use (&$httpCalls, &$idToken, $jwk): array {
+    $httpCalls++;
+
+    if (str_contains($url, '/token')) {
+        return [
+            'status' => 200,
+            'body'   => (string) json_encode([
+                'access_token' => 'fake-access-token',
+                'id_token'     => $idToken,
+                'token_type'   => 'Bearer',
+                'expires_in'   => 3600,
+            ]),
+        ];
+    }
+
+    if (str_contains($url, '/certs')) {
+        return ['status' => 200, 'body' => (string) json_encode(['keys' => [$jwk]])];
+    }
+
+    return ['status' => 404, 'body' => ''];
+};
+
+$oauth = new GoogleOAuth($transport, $oauthConfig, $cacheFile);
+$start = $oauth->start('login', 'en', '/en/account');
+
+$query = [];
+if ($start['ok']) {
+    parse_str((string) parse_url($start['url'], PHP_URL_QUERY), $query);
+}
+
+googleCheck(
+    'The authorization URL uses state, nonce and PKCE S256',
+    $start['ok'] === true
+        && isset($query['state'], $query['nonce'], $query['code_challenge'])
+        && ($query['code_challenge_method'] ?? '') === 'S256'
+        && ($query['scope'] ?? '') === 'openid email profile'
+        && ($query['redirect_uri'] ?? '') === $oauthConfig['redirect_uri'],
+    $start['ok'] ? 'state/nonce/challenge present' : 'reason: ' . $start['reason']
+);
+
+$wrongState = $oauth->consumeState('not-the-state');
+googleCheck(
+    'A callback with the wrong state is rejected',
+    $wrongState['ok'] === false && $wrongState['reason'] === 'state',
+    $wrongState['ok'] ? 'accepted' : 'reason: ' . $wrongState['reason']
+);
+
+// consumeState() removes the pending flow even on failure, so start again.
+$start = $oauth->start('login', 'en', '/en/account');
+parse_str((string) parse_url($start['url'], PHP_URL_QUERY), $query);
+$pendingNonce = (string) ($_SESSION['_oauth_google']['nonce'] ?? '');
+$idToken = googleSignToken($key, googleClaims($pendingNonce));
+$stateResult = $oauth->consumeState((string) ($query['state'] ?? ''));
+$replay = $oauth->consumeState((string) ($query['state'] ?? ''));
+
+googleCheck(
+    'State is single-use and replay is rejected',
+    $stateResult['ok'] === true && $replay['ok'] === false && $replay['reason'] === 'state',
+    $stateResult['ok'] && !$replay['ok'] ? 'consumed once' : 'state mishandled'
+);
+
+$complete = $stateResult['ok'] ? $oauth->complete('fake-code', $stateResult['state']) : ['ok' => false, 'reason' => 'state'];
+googleCheck(
+    'A mocked code exchange produces a verified identity',
+    $complete['ok'] === true
+        && $complete['identity']['subject'] === '104729384756102938475'
+        && $httpCalls >= 2
+        && is_file($cacheFile),
+    $complete['ok'] ? 'identity + JWKS cache' : 'reason: ' . $complete['reason']
+);
+
+$start = $oauth->start('login', 'en');
+parse_str((string) parse_url($start['url'], PHP_URL_QUERY), $query);
+$stateResult = $oauth->consumeState((string) ($query['state'] ?? ''));
+$failedExchange = new GoogleOAuth(
+    static fn (string $method, string $url, array $headers, ?string $body): array => ['status' => 400, 'body' => '{"error":"invalid_grant"}'],
+    $oauthConfig,
+    $cacheFile
+);
+$exchangeResult = $failedExchange->complete('fake-code', $stateResult['state']);
+googleCheck(
+    'A failed token exchange returns a safe error',
+    $exchangeResult['ok'] === false && $exchangeResult['reason'] === 'exchange',
+    $exchangeResult['ok'] ? 'accepted' : 'reason: ' . $exchangeResult['reason']
+);
+
+$unconfigured = new GoogleOAuth(null, ['client_id' => '', 'client_secret' => ''], $cacheFile);
+$notConfigured = $unconfigured->start('login', 'ar');
+googleCheck(
+    'Missing Google credentials disable the flow',
+    $notConfigured['ok'] === false && $notConfigured['reason'] === 'config',
+    $notConfigured['ok'] ? 'started' : 'reason: ' . $notConfigured['reason']
+);
+
+$linkWithoutUser = $oauth->start('link', 'ar');
+googleCheck(
+    'Linking requires an authenticated local user',
+    $linkWithoutUser['ok'] === false && $linkWithoutUser['reason'] === 'config',
+    $linkWithoutUser['ok'] ? 'started' : 'reason: ' . $linkWithoutUser['reason']
+);
+
+unset($_SESSION['_oauth_google']);
+if (is_file($cacheFile)) {
+    unlink($cacheFile);
+}
+
+$passed = 0;
+foreach ($results as $row) {
+    if ($row['passed']) {
+        $passed++;
+        echo '  [ok]   ' . $row['label'] . ($row['detail'] !== '' ? ' — ' . $row['detail'] : '') . PHP_EOL;
+    } else {
+        echo '  [FAIL] ' . $row['label'] . ($row['detail'] !== '' ? ' — ' . $row['detail'] : '') . PHP_EOL;
+    }
+}
+
+echo PHP_EOL . $passed . '/' . count($results) . ' Google OAuth checks passed.' . PHP_EOL;
+exit($passed === count($results) ? 0 : 1);
