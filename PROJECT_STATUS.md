@@ -1,8 +1,8 @@
 # Novavix Academy — حالة المشروع
 
 > آخر تحديث: 2026-12-04  
-> الإصدار: **0.1.1** — المرحلة 0 (التأسيس)  
-> الحالة: **مكتملة، بانتظار مراجعتك قبل بدء المرحلة 1**
+> الإصدار: **0.1.2** — المرحلة 0 (التأسيس)  
+> الحالة: **مكتملة بعد إصلاحات التدقيق النهائي، بانتظار موافقتك قبل بدء المرحلة 1**
 
 ---
 
@@ -63,6 +63,7 @@
 - CSRF: رمز لكل جلسة (64 hex) عبر `csrf_field()` والتحقق `hash_equals`.
 - رؤوس أمان: CSP مع nonce لكل طلب، X-Frame-Options، nosniff، Referrer-Policy، Permissions-Policy، COOP، HSTS عند HTTPS.
 - منع الوصول المباشر إلى `app/ config/ database/ lang/ storage/ tests/` عبر `.htaccess`.
+- منع الوصول إلى `.git` وكل الملفات/المجلدات المخفية عبر `.htaccess`، مع استثناء مسار `.well-known/` لتحديات ACME (تم التحقق: 403).
 - منع تنفيذ PHP داخل `uploads/` ومنع فهرسة المجلدات.
 - استعلامات PDO Prepared فقط، وتهريب المخرجات عبر `e()`.
 - الأسرار خارج Git: `config.local.php` + `install.lock` (تم التحقق: الوصول المباشر 403).
@@ -162,11 +163,14 @@ Result: 20 passed, 0 failed, 20 total
 | `GET /ar/skeleton` | 200 — **56 سليم / 5 تنبيه / 0 خطأ** |
 | `GET /ar/nope` | 404 |
 | `POST /ar/skeleton/csrf` برمز صحيح | 302 → `/ar/skeleton?csrf=ok` + رسالة نجاح |
-| `POST /ar/skeleton/csrf` برمز خاطئ | 419 (صفحة "انتهت صلاحية الجلسة") |
+| `POST /ar/skeleton/csrf` برمز خاطئ | 419 — وروابط اللغة فيها تشير إلى `/ar` و`/en` (وليست مسار POST) |
 | `GET /install.php` بعد التثبيت | 200 — صفحة "مثبّت" |
 | `GET /config/config.local.php` | 403 Forbidden |
+| `GET /.git/config` و`/.git/HEAD` و`/.git/index` و`/.git/logs/HEAD` | 403 Forbidden (بعد الإصلاح) |
+| `GET /.htaccess` و`/.gitignore` | 403 Forbidden |
 | الأصول (CSS/JS/خط/أيقونة) | 200، أحجام سليمة |
 | رؤوس الأمان | CSP+nonce، XFO، nosniff، Referrer-Policy، Permissions-Policy، COOP |
+| عرض 320 / 360 / 390px (AR وEN) | `scrollWidth == innerWidth`، صفر عناصر خارجة، حتى مع فتح قائمة الموبايل |
 
 ### 4.3 تنبيهات التشخيص الخمسة (مقصودة)
 
@@ -177,6 +181,15 @@ Result: 20 passed, 0 failed, 20 total
 | Installer file | موجود | يُحذف عند النشر |
 | Environment: local | بيئة التطوير | يتحوّل إلى production عند النشر |
 | Debug mode: on | للتطوير | يُطفأ عند النشر |
+
+### 4.4 إصلاحات ما بعد التدقيق النهائي
+
+| الإصلاح | الملف | نتيجة التحقق |
+|---|---|---|
+| حجب `.git` والملفات المخفية مع استثناء `.well-known/` | `.htaccess` | `.git/config` و`.git/HEAD` و`.git/index` و`.git/logs/HEAD` و`.htaccess` و`.gitignore` كلها **403**؛ `/ar` و`/en` والأصول **200**؛ `.well-known/...` غير محجوب (يمر للتطبيق) |
+| منع overflow عند 320px والحفاظ على أهداف لمس 40px | `assets/css/app.css` | 320/360/390 (AR وEN): `scrollWidth == innerWidth`، لا عناصر خارجة، والقائمة المفتوحة سليمة. زرّا الهيدر 40px عند 320px |
+| روابط اللغة في صفحات POST تذهب إلى الصفحة الرئيسية للغة | `app/helpers.php` | `POST /ar/skeleton/csrf` برمز خاطئ → 419، ورابط EN = `/en` (200)؛ `POST /en/...` → رابط AR = `/ar` (200). روابط GET ما زالت تحافظ على المسار والـquery |
+| رفع رقم الإصدار لكسر كاش الأصول | `config/config.php` | `?v=0.1.2` على CSS/JS |
 
 ---
 
@@ -191,8 +204,11 @@ Result: 20 passed, 0 failed, 20 total
 | قراءة charset من `SHOW VARIABLES` بشكل خاطئ | استخدام `fetch()` وقراءة عمود `Value` |
 | ffmpeg لا يُكتشف عبر Apache لكن يعمل في CLI | إضافة بحث في WinGet لكل ملفات `C:/Users/*` |
 | `use` بعد كود في bootstrap | نقل الاستيرادات للأعلى |
+| `.git` وملفات VCS المخفية مكشوفة عبر HTTP | قاعدة `[F,L]` في `.htaccess` مع استثناء `.well-known/` |
+| هيدر الموبايل يتجاوز الشاشة عند 320px | breakpoint `max-width: 359.98px` في `app.css` مع أهداف لمس 40px |
+| رابط تبديل اللغة في 419 يعيد مسار POST فيرجع 404 | `switch_locale_url()` يعيد الصفحة الرئيسية للغة عند الطلبات غير GET/HEAD |
 
-**لا توجد أخطاء مفتوحة معروفة حتى الآن.**
+**لا توجد أخطاء مفتوحة معروفة حتى الآن. تبقى تحذيرات غير مانعة موثّقة في تقرير التدقيق (تكرار nosniff، `X-Powered-By`، CSP `unsafe-inline`، رسائل المثبّت، وإصدار المثبّت 0.1.0).**
 
 ---
 

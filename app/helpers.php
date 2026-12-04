@@ -112,6 +112,12 @@ if (!function_exists('switch_locale_url')) {
      */
     function switch_locale_url(string $locale): string
     {
+        // Error pages rendered during a POST/PUT/DELETE cannot link back to the
+        // same path (it is not a GET route), so fall back to the locale home.
+        if (!in_array(Request::method(), ['GET', 'HEAD'], true)) {
+            return base_url() . '/' . $locale;
+        }
+
         [, $rest] = Locale::split(Request::path());
         $rest     = '/' . ltrim($rest, '/');
         $target   = $rest === '/' ? '/' . $locale : '/' . $locale . $rest;

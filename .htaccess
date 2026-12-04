@@ -5,6 +5,9 @@ DirectoryIndex index.php
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
+    # Never serve VCS metadata or hidden files; keep ACME challenges reachable
+    RewriteRule "(^|/)\.(?!well-known/)" - [F,L]
+
     # Internal folders are never web-served directly
     RewriteRule ^(app|config|database|lang|storage|tests|node_modules)(/|$) - [F,L]
 

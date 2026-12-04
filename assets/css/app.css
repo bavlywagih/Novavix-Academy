@@ -1332,6 +1332,38 @@ html[dir="ltr"] .eyebrow {
     }
 }
 
+/* Very narrow phones (320px): protect the header from horizontal overflow */
+@media (max-width: 359.98px) {
+    .nv-container {
+        padding-inline: 14px;
+    }
+
+    .header-inner {
+        gap: 0.35rem;
+    }
+
+    .header-controls {
+        gap: 0.35rem;
+    }
+
+    .brand-inner {
+        gap: 0.4rem;
+    }
+
+    .brand-word {
+        font-size: 0.94rem;
+    }
+
+    .lang-option {
+        padding: 0.2rem 0.35rem;
+    }
+
+    .icon-btn {
+        width: 40px;
+        height: 40px;
+    }
+}
+
 /* --------------------------------------------- Installer (Phase 0) */
 
 .install-page {
