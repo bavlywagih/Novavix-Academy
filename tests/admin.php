@@ -45,6 +45,23 @@ function adminExpectThrows(callable $callback, string $message): void
     throw new RuntimeException($message);
 }
 
+function adminExpectThrowsType(callable $callback, string $class, string $message): void
+{
+    try {
+        $callback();
+    } catch (Throwable $exception) {
+        if ($exception instanceof $class) {
+            return;
+        }
+
+        throw new RuntimeException(
+            $message . ' (received ' . get_class($exception) . ': ' . $exception->getMessage() . ')'
+        );
+    }
+
+    throw new RuntimeException($message);
+}
+
 $suffix     = substr((string) time(), -7) . bin2hex(random_bytes(2));
 $email      = 'phase3.cli.audit.' . $suffix . '@novavix.test';
 $password   = 'AuditPass12345';
@@ -169,10 +186,66 @@ try {
         return 'user #' . $actorId;
     });
 
+    adminCheck('Audit is rejected outside a transaction', static function () use (&$actorId) {
+        $before = (int) DB::scalar(
+            'SELECT COUNT(*) FROM nv_activity_log WHERE actor_user_id = ?',
+            [$actorId]
+        );
+
+        adminExpectThrowsType(
+            static fn () => AdminAudit::record(
+                $actorId,
+                AdminAudit::USER_PROFILE_UPDATE,
+                $actorId,
+                ['fields' => ['first_name']]
+            ),
+            LogicException::class,
+            'outside-transaction audit was accepted'
+        );
+
+        $after = (int) DB::scalar(
+            'SELECT COUNT(*) FROM nv_activity_log WHERE actor_user_id = ?',
+            [$actorId]
+        );
+
+        adminExpect($before === $after, 'outside-transaction audit inserted a row');
+
+        return 'LogicException, no row';
+    });
+
+    adminCheck('Audit stores only a truncated network address', static function () {
+        $method = new ReflectionMethod(AdminAudit::class, 'truncateIp');
+        $method->setAccessible(true);
+
+        $cases = [
+            '192.168.1.123'                  => '192.168.1.0',
+            '203.0.113.9'                    => '203.0.113.0',
+            '127.0.0.1'                      => '127.0.0.0',
+            '2001:db8:abcd:1234:5678:90ab:cdef:1234' => '2001:db8:abcd:1234::',
+            '2001:db8::1'                    => '2001:db8::',
+            'not-an-ip'                      => '',
+            ''                               => '',
+        ];
+
+        foreach ($cases as $input => $expected) {
+            $actual = $method->invoke(null, $input);
+
+            adminExpect(
+                $actual === $expected,
+                'unexpected network prefix for ' . $input . ': ' . var_export($actual, true)
+            );
+        }
+
+        return count($cases) . ' addresses';
+    });
+
     adminCheck('Profile audit is recorded with normalized fields', static function () use (&$actorId) {
-        $id = AdminAudit::record($actorId, AdminAudit::USER_PROFILE_UPDATE, $actorId, [
-            'fields' => ['phone', 'first_name', 'phone'],
-        ]);
+        $id = DB::transaction(static fn (): int => AdminAudit::record(
+            $actorId,
+            AdminAudit::USER_PROFILE_UPDATE,
+            $actorId,
+            ['fields' => ['phone', 'first_name', 'phone']]
+        ));
 
         adminExpect($id > 0, 'audit id missing');
 
@@ -193,18 +266,35 @@ try {
     });
 
     adminCheck('Status, role and permission audits use the right target types', static function () use (&$actorId) {
-        $statusId = AdminAudit::record($actorId, AdminAudit::USER_STATUS_SUSPEND, $actorId, [
-            'old_status' => 'active',
-            'new_status' => 'suspended',
-        ]);
-        $roleId = AdminAudit::record($actorId, AdminAudit::USER_ROLE_UPDATE, $actorId, [
-            'old_role' => 'student',
-            'new_role' => 'instructor',
-        ]);
-        $permissionId = AdminAudit::record($actorId, AdminAudit::ROLE_PERMISSIONS_UPDATE, 3, [
-            'granted' => ['users.view', 'admin.access'],
-            'revoked' => ['courses.manage'],
-        ]);
+        $statusId = DB::transaction(static fn (): int => AdminAudit::record(
+            $actorId,
+            AdminAudit::USER_STATUS_SUSPEND,
+            $actorId,
+            [
+                'old_status' => 'active',
+                'new_status' => 'suspended',
+            ]
+        ));
+
+        $roleId = DB::transaction(static fn (): int => AdminAudit::record(
+            $actorId,
+            AdminAudit::USER_ROLE_UPDATE,
+            $actorId,
+            [
+                'old_role' => 'student',
+                'new_role' => 'instructor',
+            ]
+        ));
+
+        $permissionId = DB::transaction(static fn (): int => AdminAudit::record(
+            $actorId,
+            AdminAudit::ROLE_PERMISSIONS_UPDATE,
+            3,
+            [
+                'granted' => ['users.view', 'admin.access'],
+                'revoked' => ['courses.manage'],
+            ]
+        ));
 
         $rows = DB::fetchAll(
             'SELECT id, action, target_type, metadata FROM nv_activity_log WHERE id IN (?, ?, ?) ORDER BY id',

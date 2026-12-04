@@ -21,8 +21,40 @@ if (!is_array($local)) {
 
 $local['app']['env']   = 'testing';
 $local['app']['debug'] = true;
-$local['app']['url']   = getenv('NV_TEST_URL') ?: 'http://127.0.0.1:8099';
 
-$local['db']['name'] = getenv('NV_TEST_DB_NAME') ?: 'novavix_academy_test';
+$testUrl = getenv('NV_TEST_URL');
+
+if (!is_string($testUrl) || $testUrl === '') {
+    $testUrl = 'http://127.0.0.1:8099';
+}
+
+$urlParts = parse_url($testUrl);
+
+if (!is_array($urlParts)
+    || strtolower((string) ($urlParts['scheme'] ?? '')) !== 'http'
+    || !in_array(strtolower((string) ($urlParts['host'] ?? '')), ['127.0.0.1', 'localhost'], true)
+    || (int) ($urlParts['port'] ?? 0) !== 8099
+    || !in_array((string) ($urlParts['path'] ?? ''), ['', '/'], true)
+    || isset($urlParts['user'])
+    || isset($urlParts['pass'])
+    || isset($urlParts['query'])
+    || isset($urlParts['fragment'])
+) {
+    throw new RuntimeException('Unsafe NV_TEST_URL; use http://127.0.0.1:8099 or http://localhost:8099.');
+}
+
+$local['app']['url'] = rtrim($testUrl, '/');
+
+$testName = getenv('NV_TEST_DB_NAME');
+
+if (!is_string($testName) || $testName === '') {
+    $testName = 'novavix_academy_test';
+}
+
+if (preg_match('/^[a-z][a-z0-9_]*_test$/', $testName) !== 1) {
+    throw new RuntimeException('Unsafe NV_TEST_DB_NAME; it must match ^[a-z][a-z0-9_]*_test$.');
+}
+
+$local['db']['name'] = $testName;
 
 return $local;

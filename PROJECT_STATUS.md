@@ -2,7 +2,7 @@
 
 > آخر تحديث: 2026-12-04
 > الإصدار: **0.3.1** — المرحلة 1 + Google OAuth (المرحلة 2) + إصلاح تسجيل الـquery
-> الحالة: **Google OAuth مكتمل ومُختبر، مع إصلاح مسجّل لـAuthorization Code، بانتظار مراجعتك وموافقتك الصريحة قبل أي مرحلة تالية**
+> الحالة: **Phase 3 — Step 1 (سجل النشاط + عزل الاختبارات) بعد إصلاحات المراجعة، بانتظار موافقتك الصريحة قبل Step 2**
 
 ---
 
@@ -379,6 +379,22 @@ CustomLog "logs/access.log" combined_path
 
 **الملفات في 0.3.1:** `app/Core/Logger.php` (مسار فقط)، `tests/http-oauth-log.php` (جديد)، `config/config.php` (الإصدار)، `PROJECT_STATUS.md`, `ARCHITECTURE.md`. لا مايغريشن ولا تغيير في قاعدة البيانات.
 
+### 4.11 المرحلة 3 — Step 1: سجل النشاط وعزل الاختبارات
+
+**النطاق المنفّذ:** Migration 005 (`nv_activity_log`) وخدمة `AdminAudit` فقط، دون Dashboard أو Controllers أو إدارة مستخدمين. لا تغيير في تصميم قاعدة البيانات بعد المراجعة.
+
+**إصلاحات ما بعد المراجعة الأمنية:**
+
+- **F1 — فرض Transaction:** `AdminAudit::record()` يرفض الآن العمل خارج `Database::transaction()` ويرمي `LogicException`. الفحص بعد التحقق من المدخلات والـmetadata وقبل INSERT مباشرة؛ لا تفتح الخدمة Transaction ولا تبتلع الاستثناءات. كل الاختبارات الصحيحة تُغلّف الآن داخل Transaction، وأُضيف اختبار لرفض الاستدعاء الخارجي.
+- **F2 — حماية اسم قاعدة الاختبار:** `config/config.test.php` يتحقق من `NV_TEST_DB_NAME` بنمط `^[a-z][a-z0-9_]*_test$` ويرفض أي اسم آخر، ويغطي CLI وHTTP Test Server معًا.
+- **F3 — حماية `NV_TEST_URL`:** لا يُقبل إلا `http://127.0.0.1:8099` أو `http://localhost:8099`، ويُرفض HTTPS وأي Host أو Port أو Path أو Query آخر.
+- **F4 — تضييق `NV_CONFIG_FILE`:** لا يمكن اختيار إلا `config/config.test.php` في سياق CLI/cli-server؛ `config.php` و`config.local.php` مرفوضان عبر هذا المسار. إعدادات الإنتاج الطبيعية لم تتغير.
+- **الخصوصية:** يُخزَّن IPv4 كأول 24 بت فقط وIPv6 كأول 64 بت فقط، ولا يُخزَّن IP كاملًا ولا يُعرض في لوحة الإدارة. سياسة مدة الاحتفاظ والتنظيف يجب حسمها قبل الإنتاج، ولا يوجد نظام حذف أو تنظيف في Step 1.
+
+**الاختبارات:** `tests/admin.php` أصبح 16 فحصًا و`tests/config.php` 6 فحوص جديدة. الإجمالي الحالي **119/119**: `21 + 23 + 22 + 27 + 4 + 16 + 6`. لا تغيير على قاعدة بيانات الموقع (`users=1`, `migrations=4`, لا يوجد `nv_activity_log`)، وقاعدة الاختبار تعود فارغة من بيانات المستخدمين والنشاط بعد التشغيل.
+
+**الملفات في Step 1/remediation:** `database/migrations/005_admin_management.sql`، `app/Services/AdminAudit.php`، `app/bootstrap.php`، `config/config.test.php`، `tests/bootstrap.php`، `tests/setup.php`، `tests/server.php`، `tests/run.php`، `tests/auth.php`، `tests/http-auth.php`، `tests/google-oauth.php`، `tests/http-oauth-log.php`، `tests/admin.php`، `tests/config.php`، `PROJECT_STATUS.md`، `ARCHITECTURE.md`.
+
 ## 5. نتائج الاختبارات
 
 ### 5.1 المرحلة 0 — اختبارات CLI
@@ -571,6 +587,7 @@ Result: 21 passed, 0 failed, 21 total
 - **Trusted proxies:** القائمة فارغة افتراضياً، فإن كان الموقع خلف CDN/Proxy حقيقي أضف عنوانه وإلا سيُسجَّل IP الـProxy وتتأثر حدود المعدل.
 - **إعداد PHP للإنتاج:** يُفضّل ضبط `zend.exception_ignore_args=On` في `php.ini` (أو FPM pool) كطبقة إضافية. التطبيق يفعّله وقت التشغيل في `app/bootstrap.php`، لكن `Logger::exception()` آمن حتى لو كان الإعداد `Off`.
 - **«تذكرني»** غير منفّذ في المرحلة 1 (الجدول `nv_remember_tokens` مخطط لمرحلة لاحقة)؛ الجلسة تنتهي بالخمول أو بتغيير كلمة المرور.
+- **سجل النشاط:** يحفظ بيانات شبكة مختصرة فقط (IPv4 /24 وIPv6 /64). سياسة مدة الاحتفاظ والتنظيف لم تُحسم بعد ويجب تحديدها قبل الإنتاج؛ لا يوجد نظام حذف أو تنظيف في Step 1.
 - **لا يوجد حساب إداري مزروع.** أنشئ أول super_admin بالأمر `php bin/create-admin.php` ثم غيّر كلمة المرور من «حسابي».
 - التصميم الحالي هو واجهة تعريضية للهوية، وسيُبنى الموقع الكامل تدريجياً حسب المراحل.
 
@@ -578,8 +595,8 @@ Result: 21 passed, 0 failed, 21 total
 
 ## 8. الخطوة التالية
 
-**بانتظار مراجعتك لنتيجة المرحلة 2 — Google OAuth بعد إصلاح تسجيل Authorization Code (0.3.1).**
-لم تبدأ أعمال لوحة التحكم أو إدارة الكورسات أو بوابة الطالب أو المدفوعات — وسألتزم بعدم البدء قبل موافقتك الصريحة.
+**Phase 3 — Step 1 جاهزة للمراجعة بعد إصلاحات F1–F4 وسياسة IP.**
+لم يبدأ Step 2، ولم تُنشأ AdminPolicy أو Controllers أو Dashboard أو إدارة مستخدمين. سأنتظر موافقتك الصريحة قبل Step 2.
 
 ---
 
@@ -590,5 +607,5 @@ Result: 21 passed, 0 failed, 21 total
 3. بعد التثبيت: `http://localhost/Novavix%20Academy/` يحوّلك إلى `/ar`.
 4. طبّق المايغريشنز: `C:\xampp\php\php.exe bin\migrate.php`.
 5. أنشئ حساباً إدارياً: `C:\xampp\php\php.exe bin\create-admin.php`.
-6. اختبارات: `tests\run.php` ثم `tests\auth.php` ثم `tests\http-auth.php` ثم `tests\google-oauth.php` ثم `tests\http-oauth-log.php` (الإجمالي 97/97).
+6. اختبارات: `tests\run.php` ثم `tests\auth.php` ثم `tests\http-auth.php` ثم `tests\google-oauth.php` ثم `tests\http-oauth-log.php` ثم `tests\admin.php` ثم `tests\config.php` (الإجمالي 119/119).
 7. التشخيص (تطوير فقط): `/ar/skeleton`.

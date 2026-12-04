@@ -8,15 +8,17 @@ use App\Core\Database;
 use App\Core\Request;
 use InvalidArgumentException;
 use JsonException;
+use LogicException;
 use RuntimeException;
 
 /**
  * Append-only audit trail for sensitive administrative actions.
  *
  * Callers MUST invoke record() inside Database::transaction() together with
- * the business write it describes. This class never starts or commits a
- * transaction; if the insert fails, the exception bubbles up and the surrounding
- * transaction rolls the whole administrative action back.
+ * the business write it describes. record() refuses to run outside an active
+ * PDO transaction; this class never starts or commits a transaction itself.
+ * If the insert fails, the exception bubbles up and the surrounding transaction
+ * rolls the whole administrative action back.
  *
  * Metadata is deliberately narrower than a generic JSON bag: only known keys
  * with known shapes are accepted. E-mail addresses, passwords, tokens, session
@@ -75,6 +77,12 @@ final class AdminAudit
 
         $metadata = self::normalizeMetadata($definition['metadata'], $metadata);
         $json     = self::encodeMetadata($metadata);
+
+        if (!Database::connection()->inTransaction()) {
+            throw new LogicException(
+                'AdminAudit::record() must be called inside Database::transaction().'
+            );
+        }
 
         Database::execute(
             'INSERT INTO nv_activity_log
@@ -254,8 +262,38 @@ final class AdminAudit
             return '';
         }
 
-        $ip = Request::ip();
+        return self::truncateIp(Request::ip());
+    }
 
-        return filter_var($ip, FILTER_VALIDATE_IP) === false ? '' : $ip;
+    /**
+     * Reduce an address to its network prefix so the audit trail does not keep
+     * a full client IP address.
+     *
+     * IPv4 addresses are reduced to /24 and IPv6 addresses to /64. Invalid or
+     * unavailable values are discarded.
+     */
+    private static function truncateIp(string $ip): string
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return '';
+        }
+
+        $packed = inet_pton($ip);
+
+        if ($packed === false) {
+            return '';
+        }
+
+        if (strlen($packed) === 4) {
+            $packed = substr($packed, 0, 3) . "\0";
+        } elseif (strlen($packed) === 16) {
+            $packed = substr($packed, 0, 8) . str_repeat("\0", 8);
+        } else {
+            return '';
+        }
+
+        $network = inet_ntop($packed);
+
+        return is_string($network) ? $network : '';
     }
 }

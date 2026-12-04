@@ -1,6 +1,6 @@
 # Novavix Academy — البنية المعمارية
 
-> آخر تحديث: 2026-12-04 · الإصدار 0.3.1 · المرحلة 1 + Google OAuth (المرحلة 2) + إصلاح تسجيل الـquery
+> آخر تحديث: 2026-12-04 · الإصدار 0.3.1 · المرحلة 1 + Google OAuth (المرحلة 2) + إصلاح تسجيل الـquery + Phase 3 Step 1 (سجل النشاط)
 
 مرجع القرارات التقنية للمنصة، ومخطط قاعدة البيانات الكامل، وخطة النشر.
 
@@ -160,6 +160,14 @@ HTTP Request
 - CSV export يُولَّد streaming مع BOM ليتوافق مع Excel العربي.
 - `nv_activity_log` لتتبع العمليات الحساسة (من فعل ماذا ومتى).
 
+### 7.8 سجل النشاط (المرحلة 3 — Step 1)
+
+- `nv_activity_log` جدول Append-only لسجل العمليات الإدارية الحساسة، ولا توجد له واجهة تعديل أو حذف.
+- `AdminAudit::record()` يرفض العمل خارج `Database::transaction()` ويرمي `LogicException`؛ يجب أن تُكتب العملية الإدارية والـAudit في المعاملة نفسها، وأي فشل في إدخال الـAudit يُرجع العملية كاملة.
+- بيانات الشبكة مختصرة: يُحفظ IPv4 كأول 24 بت فقط وIPv6 كأول 64 بت فقط، ولا يُحفظ عنوان IP كاملًا ولا يُعرض في لوحة الإدارة.
+- لا تُسجَّل كلمات المرور أو البريد الإلكتروني أو الرموز أو Session IDs أو CSRF Tokens داخل الـmetadata.
+- سياسة مدة الاحتفاظ والتنظيف لم تُحسم بعد ويجب تحديدها قبل الإنتاج. لا يوجد نظام حذف أو تنظيف للسجلات في هذه الخطوة.
+
 ---
 
 ## 8. قاعدة البيانات
@@ -218,7 +226,7 @@ HTTP Request
 | 35 | `nv_assignments` | 6 | الواجبات |
 | 36 | `nv_assignment_submissions` | 6 | تسليمات الطلاب وتقييمها |
 | 37 | `nv_reviews` | 7 | تقييمات ومراجعات (قابلة للتعطيل من الإعدادات) |
-| 38 | `nv_activity_log` | 7 | سجل عمليات حساسة |
+| 38 | `nv_activity_log` | 3 | سجل عمليات حساسة (Step 1) |
 | 39 | `nv_backups` | 7 | فهرس النسخ الاحتياطية وبياناتها |
 
 > `nv_schema_migrations` جدول بنية تحتية لا يُحتسب ضمن الـ39.
@@ -421,15 +429,17 @@ POST /{locale}/login
 
 في 0.2.2 أُضيف فحصان: استثناء داخل دالة تستقبل كلمة مرور، واستثناء آخر يستقبل رمز استعادة، مع تعطيل `zend.exception_ignore_args` مؤقتاً لمحاكاة الإعداد الخطر. يُقرأ السجل الفعلي ويُتحقق من خلوّه من القيمة الكاملة ومن أول 15 حرفاً، ومن خلوّ السياق من `trace`/`args`، مع بقاء `type`/`file`/`line`/`frames`. فحص ثانٍ يمرر كلمة مرور ورمزاً وسياقاً متداخلاً ورابط `token=` و`trace` خاماً، ويتحقق من تنقيحها جميعاً.
 
-### 17.9 تشغيل الاختبارات (حتى 0.3.1)
+### 17.9 تشغيل الاختبارات (حتى المرحلة 3 — Step 1)
 
 ```bash
-php bin/migrate.php        # يطبّق 003 (nv_rate_limits) و004 (nv_oauth_identities)
+php bin/migrate.php        # يطبّق 003 و004 و005
 php tests/run.php
 php tests/auth.php
 php tests/http-auth.php
 php tests/google-oauth.php
 php tests/http-oauth-log.php
+php tests/admin.php
+php tests/config.php
 ```
 
 ### 17.10 قرارات تكامل Google (المرحلة 2)
@@ -463,3 +473,10 @@ CustomLog "logs/access.log" combined_path
 `%U` يسجّل المسار فقط، و`%m`/`%H` يحفظان method والبروتوكول. لا تضف `%q` إلا إذا كان الـquery مطلوباً صراحةً للتشخيص. لم تُعدَّل إعدادات Apache الحالية في هذا الإصلاح.
 
 > **قبل الإنتاج:** ضع `zend.exception_ignore_args=On` في `php.ini`/FPM (طبقة إضافية فوق حماية `Logger`)، وصّل SMTP (لأن سجل البريد لم يعد يحوي الرابط)، دوّر سجل Apache القديم، واستخدم `%U` في `LogFormat` بدل `%r` (سجل التطبيق نفسه يسجّل المسار فقط منذ 0.3.1)، وأضف عناوين الـProxy الحقيقية إلى `trusted_proxies` عند الحاجة.
+
+### 17.12 اختبارات المرحلة 3 — Step 1
+
+- `tests/admin.php`: 16 فحصًا تغطي Migration 005، بنية `nv_activity_log` والفهارس والـFK، رفض `AdminAudit::record()` خارج Transaction، اختصار IPv4/IPv6، التحقق من الـmetadata، Commit المشترك، وRollback عند فشل Audit.
+- `tests/config.php`: 6 فحوص تغطي رفض أسماء قواعد البيانات غير الآمنة، رفض `NV_TEST_URL` غير المحلي أو HTTPS أو غير المنفذ 8099، وقصر `NV_CONFIG_FILE` على `config/config.test.php`.
+- الإجمالي بعد Step 1: **119/119** (`21 + 23 + 22 + 27 + 4 + 16 + 6`).
+- لا يغيّر Step 1 قاعدة بيانات الموقع: الاختبارات تعمل على `novavix_academy_test` فقط، و`tests/bootstrap.php` يرفض أي قاعدة لا تنتهي بـ`_test`.

@@ -41,20 +41,21 @@ $config = require NV_BASE_PATH . '/config/config.php';
 $localConfigPath = NV_BASE_PATH . '/config/config.local.php';
 $configOverride  = getenv('NV_CONFIG_FILE');
 
-// CLI test runners and the isolated PHP test server may select another
-// config file under config/. Web SAPIs cannot override configuration this way.
+// CLI test runners and the isolated PHP test server may select the dedicated
+// test configuration. No other config file can be selected this way, and web
+// SAPIs cannot override configuration at all.
 if (in_array(PHP_SAPI, ['cli', 'cli-server'], true)
     && is_string($configOverride)
     && $configOverride !== ''
 ) {
-    $configDir = realpath(NV_BASE_PATH . '/config');
-    $resolved  = realpath($configOverride);
+    $resolved       = realpath($configOverride);
+    $testConfigPath = realpath(NV_BASE_PATH . '/config/config.test.php');
 
-    if ($configDir === false
-        || $resolved === false
-        || !str_starts_with($resolved, $configDir . DIRECTORY_SEPARATOR)
+    if ($resolved === false
+        || $testConfigPath === false
+        || $resolved !== $testConfigPath
     ) {
-        throw new RuntimeException('Invalid NV_CONFIG_FILE override.');
+        throw new RuntimeException('NV_CONFIG_FILE may only select config/config.test.php.');
     }
 
     $localConfigPath = $resolved;
