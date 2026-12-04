@@ -10,9 +10,13 @@ declare(strict_types=1);
 /** @var array<string, string> $errors */
 /** @var bool $canAdmin */
 /** @var string $joined */
+/** @var array<string, mixed>|null $google */
+/** @var bool $googleConfigured */
 
 $old    = $old ?? [];
 $errors = $errors ?? [];
+$google = $google ?? null;
+$googleConfigured = $googleConfigured ?? false;
 ?>
 <section class="account-page">
     <div class="nv-container account-shell">
@@ -127,6 +131,45 @@ $errors = $errors ?? [];
 
                     <button class="btn btn-nv" type="submit"><?= e(__('auth.account.change_password')) ?></button>
                 </form>
+            </section>
+
+            <section class="auth-card account-card-wide" aria-labelledby="google-title">
+                <h2 id="google-title" class="auth-card-title"><?= e(__('auth.google.account_title')) ?></h2>
+                <p class="auth-card-lead"><?= e(__('auth.google.account_lead')) ?></p>
+
+                <?php if ($google !== null): ?>
+                    <div class="google-account-status">
+                        <span class="badge-nv ok"><?= e(__('auth.google.linked')) ?></span>
+                        <strong dir="ltr"><?= e((string) ($google['email'] ?? $user['email'])) ?></strong>
+                    </div>
+                    <p class="google-account-meta">
+                        <?= e(__('auth.google.linked_on')) ?>:
+                        <span dir="ltr"><?= e(date('Y-m-d', strtotime((string) $google['linked_at']))) ?></span>
+                    </p>
+
+                    <form method="post" action="<?= e(url('account/google/unlink')) ?>" class="auth-form google-unlink" novalidate>
+                        <?= csrf_field() ?>
+
+                        <div class="field-nv">
+                            <label for="google_current_password"><?= e(__('auth.fields.current_password')) ?></label>
+                            <input id="google_current_password" name="current_password" type="password"
+                                   autocomplete="current-password" required>
+                        </div>
+
+                        <button class="btn btn-ghost" type="submit"><?= e(__('auth.google.unlink')) ?></button>
+                        <small><?= e(__('auth.google.unlink_hint')) ?></small>
+                    </form>
+                <?php elseif ($googleConfigured): ?>
+                    <div class="google-account-status">
+                        <span class="badge-nv warn"><?= e(__('auth.google.not_linked')) ?></span>
+                    </div>
+                    <a class="btn btn-nv" href="<?= e(url('account/google/link')) ?>"><?= e(__('auth.google.link')) ?></a>
+                <?php else: ?>
+                    <div class="google-account-status">
+                        <span class="badge-nv warn"><?= e(__('auth.google.not_linked')) ?></span>
+                    </div>
+                    <p class="google-account-meta"><?= e(__('auth.google.errors.not_configured')) ?></p>
+                <?php endif; ?>
             </section>
         </div>
     </div>
