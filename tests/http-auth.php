@@ -154,6 +154,37 @@ try {
         return '200 + rtl';
     });
 
+    check('Google sign-in is offered in both locales', static function () use ($base, $jar) {
+        $en = http($base, $jar, 'GET', '/en/login');
+        $ar = http($base, $jar, 'GET', '/ar/login');
+        $register = http($base, $jar, 'GET', '/en/register');
+
+        expect(strpos($en['body'], 'Continue with Google') !== false, 'EN Google button missing');
+        expect(strpos($ar['body'], 'المتابعة باستخدام Google') !== false, 'AR Google button missing');
+        expect(strpos($register['body'], 'Continue with Google') !== false, 'register Google button missing');
+        expect(substr_count($en['body'], 'auth/google') >= 1, 'Google action URL missing');
+
+        return 'login + register, AR/EN';
+    });
+
+    check('Google routes are gated and a forged state is rejected', static function () use ($base, $jar) {
+        $guestLink = http($base, $jar, 'POST', '/en/account/google/link');
+        expect($guestLink['status'] === 302, 'guest link start ' . $guestLink['status']);
+        expect(strpos((string) ($guestLink['headers']['location'] ?? ''), '/en/login?next=') !== false, 'guest link redirect missing next');
+
+        $guestUnlink = http($base, $jar, 'POST', '/en/account/google/unlink', ['current_password' => 'x']);
+        expect($guestUnlink['status'] === 302, 'guest unlink ' . $guestUnlink['status']);
+
+        $forged = http($base, $jar, 'GET', '/en/auth/google/callback?state=forged&code=fake');
+        expect($forged['status'] === 302, 'forged callback ' . $forged['status']);
+        expect(str_ends_with((string) ($forged['headers']['location'] ?? ''), '/en/login'), 'forged callback did not return to login');
+
+        $login = http($base, $jar, 'GET', '/en/login');
+        expect(strpos($login['body'], 'expired or was already used') !== false, 'safe state error missing');
+
+        return 'guest gates + forged state';
+    });
+
     check('CSRF-less POST is rejected with 419', static function () use ($base, $jar) {
         $page = http($base, $jar, 'POST', '/en/login', ['email' => 'x@example.com', 'password' => 'Whatever12']);
         expect($page['status'] === 419, 'status ' . $page['status']);
@@ -194,6 +225,23 @@ try {
         expect((int) $row['role_id'] === 4, 'registration role was tampered with');
 
         return '302 -> /en/account + CSRF rotation + student/active';
+    });
+
+    check('The account page shows Google status and protects unlinking', static function () use ($base, $jar) {
+        $account = http($base, $jar, 'GET', '/en/account');
+        expect($account['status'] === 200, 'account ' . $account['status']);
+        expect(strpos($account['body'], 'Sign in with Google') !== false, 'Google card missing');
+        expect(strpos($account['body'], 'Not linked') !== false, 'Google link status missing');
+
+        $link = http($base, $jar, 'POST', '/en/account/google/link', ['_token' => token($account['body'])]);
+        expect($link['status'] === 302, 'authenticated link start ' . $link['status']);
+        $target = (string) ($link['headers']['location'] ?? '');
+        expect(strpos($target, 'accounts.google.com') !== false || str_ends_with($target, '/en/account'), 'unexpected link target ' . $target);
+
+        $unlink = http($base, $jar, 'POST', '/en/account/google/unlink', ['current_password' => 'HttpPass123']);
+        expect($unlink['status'] === 419, 'unlink without CSRF ' . $unlink['status']);
+
+        return 'card + link start + 419 unlink';
     });
 
     check('A student is denied the admin gate (403)', static function () use ($base, $jar) {

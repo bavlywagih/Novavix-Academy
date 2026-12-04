@@ -47,7 +47,7 @@ $router->post('/reset-password', 'AuthController@reset', [$csrf]);
 $router->get('/account', 'AccountController@show', [$auth]);
 $router->post('/account/profile', 'AccountController@updateProfile', [$auth, $csrf]);
 $router->post('/account/password', 'AccountController@changePassword', [$auth, $csrf]);
-$router->get('/account/google/link', 'GoogleAuthController@link', [$auth]);
+$router->post('/account/google/link', 'GoogleAuthController@link', [$auth, $csrf]);
 $router->post('/account/google/unlink', 'GoogleAuthController@unlink', [$auth, $csrf]);
 
 // Phase 1 authorization checkpoint (full dashboard starts in Phase 2)

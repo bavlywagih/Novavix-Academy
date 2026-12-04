@@ -16,6 +16,7 @@ use App\Services\GoogleOAuth;
 use App\Services\GoogleAccount;
 use App\Services\Auth;
 use App\Core\Database;
+use App\Controllers\GoogleAuthController;
 
 $results = [];
 
@@ -449,6 +450,132 @@ googleCheck(
         && GoogleAccount::forUser($localId) === null,
     $wrongUnlink['ok'] ? 'accepted wrong password' : 'protected'
 );
+
+// Controller-level flow: the real callback handles a mocked Google response.
+Auth::logout();
+$controllerEmail = $emailPrefix . '.controller@example.invalid';
+$controllerSecret = 'controller-secret-' . $suffix;
+$controllerCode = 'controller-code-' . $suffix;
+$controllerAccess = 'controller-access-' . $suffix;
+$controllerIdToken = '';
+$controllerTransport = static function (string $method, string $url, array $headers, ?string $body) use (&$controllerIdToken, $controllerAccess, $jwk): array {
+    if (str_contains($url, '/token')) {
+        return [
+            'status' => 200,
+            'body'   => (string) json_encode([
+                'access_token' => $controllerAccess,
+                'id_token'     => $controllerIdToken,
+                'token_type'   => 'Bearer',
+                'expires_in'   => 3600,
+            ]),
+        ];
+    }
+
+    if (str_contains($url, '/certs')) {
+        return ['status' => 200, 'body' => (string) json_encode(['keys' => [$jwk]])];
+    }
+
+    return ['status' => 404, 'body' => ''];
+};
+
+$controllerConfig = array_replace($oauthConfig, ['client_secret' => $controllerSecret]);
+$controllerOauth = new GoogleOAuth($controllerTransport, $controllerConfig, $cacheFile);
+$start = $controllerOauth->start('login', 'en', '/en/account');
+parse_str((string) parse_url($start['url'], PHP_URL_QUERY), $query);
+$pendingState = (string) ($query['state'] ?? '');
+$pendingNonce = (string) ($_SESSION['_oauth_google']['nonce'] ?? '');
+$controllerIdToken = googleSignToken($key, array_replace(googleClaims($pendingNonce), [
+    'sub'         => 'sub-' . $suffix . '-controller',
+    'email'       => $controllerEmail,
+    'name'        => 'Controller Student',
+    'given_name'  => 'Controller',
+    'family_name' => 'Student',
+]));
+
+$logFile = NV_BASE_PATH . '/storage/logs/app-' . date('Y-m-d') . '.log';
+$logOffset = is_file($logFile) ? (int) filesize($logFile) : 0;
+
+$_GET = ['state' => $pendingState, 'code' => $controllerCode];
+$callbackResponse = (new GoogleAuthController($controllerOauth))->callback();
+$location = (string) ($callbackResponse->headers()['Location'] ?? '');
+$controllerUser = Database::fetch(
+    'SELECT u.id, u.email, r.name AS role_name FROM nv_users u JOIN nv_roles r ON r.id = u.role_id WHERE u.email = ?',
+    [$controllerEmail]
+);
+$sessionUserId = (int) ($_SESSION['auth_user_id'] ?? 0);
+
+googleCheck(
+    'A mocked Google callback signs the new user in and redirects',
+    $callbackResponse->status() === 302
+        && str_ends_with($location, '/en/account')
+        && $controllerUser !== null
+        && $controllerUser['role_name'] === 'student'
+        && $sessionUserId === (int) $controllerUser['id'],
+    $controllerUser !== null ? '302 + session + student' : 'user not created'
+);
+
+$logChunk = is_file($logFile) ? (string) file_get_contents($logFile, false, null, $logOffset) : '';
+$leaked = [];
+foreach ([
+    'authorization code' => $controllerCode,
+    'access token'       => $controllerAccess,
+    'client secret'      => $controllerSecret,
+    'ID token'           => $controllerIdToken,
+    'state'              => $pendingState,
+    'nonce'              => $pendingNonce,
+] as $label => $value) {
+    if ($value !== '' && str_contains($logChunk, $value)) {
+        $leaked[] = $label;
+    }
+}
+
+googleCheck(
+    'Google codes, tokens and secrets never reach the log',
+    $leaked === [] && str_contains($logChunk, 'auth.google_login'),
+    $leaked === [] ? 'log contains only the event and user id' : 'leaked: ' . implode(', ', $leaked)
+);
+
+// Controller-level linking: the session user must match the state user.
+Auth::logout();
+$linkEmail = $emailPrefix . '.controller-link@example.invalid';
+$linkLocal = Auth::createUser([
+    'first_name'            => 'Link',
+    'last_name'             => 'Tester',
+    'email'                 => $linkEmail,
+    'password'              => 'TestPassw0rd!',
+    'password_confirmation' => 'TestPassw0rd!',
+], 'student');
+$linkLocalId = (int) ($linkLocal['id'] ?? 0);
+Auth::loginById($linkLocalId);
+
+$linkOauth = new GoogleOAuth($controllerTransport, $controllerConfig, $cacheFile);
+$start = $linkOauth->start('link', 'en', url('account'), $linkLocalId);
+parse_str((string) parse_url($start['url'], PHP_URL_QUERY), $query);
+$pendingState = (string) ($query['state'] ?? '');
+$pendingNonce = (string) ($_SESSION['_oauth_google']['nonce'] ?? '');
+$controllerIdToken = googleSignToken($key, array_replace(googleClaims($pendingNonce), [
+    'sub'         => 'sub-' . $suffix . '-controller-link',
+    'email'       => $emailPrefix . '.controller.google@example.invalid',
+    'name'        => 'Linked Google',
+    'given_name'  => 'Linked',
+    'family_name' => 'Google',
+]));
+
+$_GET = ['state' => $pendingState, 'code' => $controllerCode];
+$linkResponse = (new GoogleAuthController($linkOauth))->callback();
+$linkRow = GoogleAccount::forUser($linkLocalId);
+
+googleCheck(
+    'The authenticated account-linking callback attaches Google',
+    $linkLocal['ok'] === true
+        && $linkResponse->status() === 302
+        && str_ends_with((string) ($linkResponse->headers()['Location'] ?? ''), '/en/account')
+        && $linkRow !== null,
+    ($linkRow !== null ? "linked through the controller" : ("status " . $linkResponse->status() . " loc " . ($linkResponse->headers()["Location"] ?? "") . " flash " . ($_SESSION["_flash"]["key"] ?? "none") . " auth " . var_export(App\Services\Auth::check(), true)))
+);
+
+Auth::logout();
+$_GET = [];
 
 // Clean every fixture created above (identities cascade with the users).
 Database::execute('DELETE FROM nv_users WHERE email LIKE ?', [$emailPrefix . '%']);

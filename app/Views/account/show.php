@@ -163,7 +163,10 @@ $googleConfigured = $googleConfigured ?? false;
                     <div class="google-account-status">
                         <span class="badge-nv warn"><?= e(__('auth.google.not_linked')) ?></span>
                     </div>
-                    <a class="btn btn-nv" href="<?= e(url('account/google/link')) ?>"><?= e(__('auth.google.link')) ?></a>
+                    <form method="post" action="<?= e(url('account/google/link')) ?>" class="inline-form">
+                        <?= csrf_field() ?>
+                        <button class="btn btn-nv" type="submit"><?= e(__('auth.google.link')) ?></button>
+                    </form>
                 <?php else: ?>
                     <div class="google-account-status">
                         <span class="badge-nv warn"><?= e(__('auth.google.not_linked')) ?></span>

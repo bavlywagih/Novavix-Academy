@@ -16,6 +16,15 @@ use App\Services\GoogleOAuth;
  */
 final class GoogleAuthController extends Controller
 {
+    public function __construct(private ?GoogleOAuth $oauth = null)
+    {
+    }
+
+    private function oauth(): GoogleOAuth
+    {
+        return $this->oauth ??= new GoogleOAuth();
+    }
+
     private const ERROR_REASONS = [
         'config'           => 'not_configured',
         'state'            => 'state',
@@ -50,7 +59,7 @@ final class GoogleAuthController extends Controller
 
     public function start(): Response
     {
-        $oauth = new GoogleOAuth();
+        $oauth = $this->oauth();
 
         if (!$oauth->configured()) {
             flash_set('error', 'auth.google.errors.not_configured');
@@ -77,7 +86,7 @@ final class GoogleAuthController extends Controller
             return $this->redirect(url('login'));
         }
 
-        $oauth = new GoogleOAuth();
+        $oauth = $this->oauth();
 
         if (!$oauth->configured()) {
             flash_set('error', 'auth.google.errors.not_configured');
@@ -98,7 +107,7 @@ final class GoogleAuthController extends Controller
 
     public function callback(): Response
     {
-        $oauth = new GoogleOAuth();
+        $oauth = $this->oauth();
         $consume = $oauth->consumeState((string) Request::query('state', ''));
 
         if (!$consume['ok']) {
