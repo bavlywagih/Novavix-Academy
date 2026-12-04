@@ -360,7 +360,7 @@ GET  /{locale}/auth/google/callback?code&state
 1. يفتح `/en/login` عبر cURL ويحصل على جلسة `nv_session` حقيقية.
 2. يزرع `state` اصطناعياً في نفس ملف الجلسة (بدون verifier) ويستدعي `/en/auth/google/callback` عبر HTTP بقيم فريدة: code وstate وnonce وaccess_token وclient_secret.
 3. لأن verifier غائب، يعيد `GoogleOAuth::complete()` السبب `malformed` قبل أي اتصال Google؛ الاختبار لا يحتاج شبكة أو أسراراً حقيقية.
-4. يقرأ **كل** ملف `app-*.log` بعد الطلب ويتحقق من أربعة أمور: وصول callback إلى مسار آمن، وجود حدث `auth.google_failed` التشغيلي، غياب القيم الخمس كاملة، وأن `uri` مسار فقط بلا `?` أو `#`.
+4. يقرأ كامل ملف سجل اليوم `app-YYYY-MM-DD.log` بعد الطلب ويتحقق من أربعة أمور: وصول callback إلى مسار آمن، وجود حدث `auth.google_failed` التشغيلي، غياب القيم الخمس كاملة، وأن `uri` مسار فقط بلا `?` أو `#`.
 
 **النتيجة الفعلية:** `4/4`، والحدث المسجّل كان:
 
@@ -479,7 +479,7 @@ Result: 21 passed, 0 failed, 21 total
 
 - Callback حقيقي عبر Apache/HTTP، وليس CLI: 302 إلى `/en/login` بلا كشف تفاصيل.
 - الحدث التشغيلي `auth.google_failed` ما زال يُكتب، بكلمة `malformed` فقط.
-- البحث في **كامل** `app-*.log` لم يجد code/state/nonce/access token/client secret الاصطناعية.
+- البحث في **كامل** ملف سجل اليوم `app-YYYY-MM-DD.log` لم يجد code/state/nonce/access token/client secret الاصطناعية.
 - `uri` المسجّل هو `/Novavix%20Academy/en/auth/google/callback` بلا `?` أو `#`.
 
 **الإجمالي: 21 + 23 + 22 + 27 + 4 = 97/97.**

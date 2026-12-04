@@ -447,7 +447,7 @@ php tests/http-oauth-log.php
 
 **الإصلاح:** `Logger::requestPath()` يستخرج `parse_url($uri, PHP_URL_PATH)` ويمرره على `redact()`؛ عند فشل التحليل يحذف كل ما بعد `?` أو `#`. لا يعتمد الأمان على قائمة أسماء مفاتيح، لذلك أي معامل جديد من Google لا يصل إلى السجل. لم يتغيّر تنسيق السجل ولا `scrub()` ولا `exception()` ولا مسار OAuth.
 
-**الاختبار الدائم `tests/http-oauth-log.php`:** يفتح `/en/login` عبر cURL للحصول على جلسة `nv_session` حقيقية، يكتب `state` اصطناعياً في ملف الجلسة نفسه (بلا verifier)، ثم يستدعي callback عبر HTTP بقيم فريدة. `complete()` يعيد `malformed` محلياً بلا أي اتصال Google. بعد الطلب يقرأ **كامل** سجل التطبيق ويتحقق من: 302 آمن، وجود `auth.google_failed`، غياب code/state/nonce/access token/client secret، وأن `uri` مسار فقط. النتيجة `4/4`، والحدث الفعلي:
+**الاختبار الدائم `tests/http-oauth-log.php`:** يفتح `/en/login` عبر cURL للحصول على جلسة `nv_session` حقيقية، يكتب `state` اصطناعياً في ملف الجلسة نفسه (بلا verifier)، ثم يستدعي callback عبر HTTP بقيم فريدة. `complete()` يعيد `malformed` محلياً بلا أي اتصال Google. بعد الطلب يقرأ **كامل** ملف سجل اليوم `app-YYYY-MM-DD.log` ويتحقق من: 302 آمن، وجود `auth.google_failed`، غياب code/state/nonce/access token/client secret، وأن `uri` مسار فقط. النتيجة `4/4`، والحدث الفعلي:
 
 ```json
 {"level":"WARNING","message":"auth.google_failed","context":{"reason":"malformed","mode":"login"},"uri":"/Novavix%20Academy/en/auth/google/callback"}
