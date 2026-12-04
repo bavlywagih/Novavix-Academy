@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli') {
     exit('CLI only');
 }
 
-require dirname(__DIR__) . '/app/bootstrap.php';
+require __DIR__ . '/bootstrap.php';
 
 use App\Core\Config;
 use App\Core\Database as DB;

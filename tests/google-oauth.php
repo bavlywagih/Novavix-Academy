@@ -9,7 +9,7 @@ declare(strict_types=1);
  * transport. No request ever reaches Google.
  */
 
-require dirname(__DIR__) . '/app/bootstrap.php';
+require __DIR__ . '/bootstrap.php';
 
 use App\Services\GoogleIdToken;
 use App\Services\GoogleOAuth;
