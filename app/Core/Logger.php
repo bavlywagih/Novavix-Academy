@@ -12,6 +12,31 @@ use Throwable;
 final class Logger
 {
     /**
+     * Remove secrets from a URL or free-form string before it is persisted.
+     *
+     * Query/fragment parameters whose name looks sensitive are masked, as are
+     * bare 64-character lowercase hex values (reset tokens). The same rules are
+     * applied to context values and exception messages.
+     */
+    public static function redact(string $value): string
+    {
+        $value = (string) preg_replace_callback(
+            '/([?&#])([^=&#\s]+)=([^&#\s]*)/',
+            static function (array $match): string {
+                return self::isSensitiveKey(urldecode($match[2]))
+                    ? $match[1] . $match[2] . '=[redacted]'
+                    : $match[0];
+            },
+            $value
+        );
+
+        $value = (string) preg_replace('/\b[a-f0-9]{64}\b/i', '[redacted]', $value);
+        $value = (string) preg_replace('/(Bearer\s+)[A-Za-z0-9\-._~+\/]+=*/i', '$1[redacted]', $value);
+
+        return $value;
+    }
+
+    /**
      * @param array<string, mixed> $context
      */
     public static function log(string $level, string $message, array $context = []): void
@@ -25,10 +50,12 @@ final class Logger
         $record = [
             'time'    => date('c'),
             'level'   => strtoupper($level),
-            'message' => $message,
-            'context' => $context,
+            'message' => self::redact($message),
+            'context' => self::scrub($context),
             'ip'      => PHP_SAPI === 'cli' ? 'cli' : Request::ip(),
-            'uri'     => PHP_SAPI === 'cli' ? null : ($_SERVER['REQUEST_URI'] ?? null),
+            'uri'     => PHP_SAPI === 'cli'
+                ? null
+                : self::redact((string) ($_SERVER['REQUEST_URI'] ?? '')),
         ];
 
         $line = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -42,6 +69,36 @@ final class Logger
             $line . PHP_EOL,
             FILE_APPEND | LOCK_EX
         );
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     * @return array<string, mixed>
+     */
+    private static function scrub(array $context): array
+    {
+        foreach ($context as $key => $value) {
+            if (self::isSensitiveKey((string) $key)) {
+                $context[$key] = '[redacted]';
+                continue;
+            }
+
+            if (is_array($value)) {
+                $context[$key] = self::scrub($value);
+                continue;
+            }
+
+            if (is_string($value)) {
+                $context[$key] = self::redact($value);
+            }
+        }
+
+        return $context;
+    }
+
+    private static function isSensitiveKey(string $key): bool
+    {
+        return preg_match('/(pass|secret|token|api[_-]?key|authorization|cookie|csrf|session)/i', $key) === 1;
     }
 
     /**

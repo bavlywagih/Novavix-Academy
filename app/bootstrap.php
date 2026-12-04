@@ -66,6 +66,14 @@ set_error_handler(static function (int $severity, string $message, string $file 
     throw new ErrorException($message, 0, $severity, $file, $line);
 });
 
+// PHP's garbage collector must not delete session files before the application
+// idle/absolute policy expires them. Keep the GC lifetime at least as long as
+// the longest configured session lifetime.
+$sessionIdle     = max(0, (int) Config::get('security.session_idle_minutes', 120));
+$sessionAbsolute = max(0, (int) Config::get('security.session_absolute_minutes', 720));
+$sessionLifetime = max(1, max($sessionIdle, $sessionAbsolute));
+ini_set('session.gc_maxlifetime', (string) ($sessionLifetime * 60));
+
 if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     session_name((string) Config::get('security.session_name', 'nv_session'));
 

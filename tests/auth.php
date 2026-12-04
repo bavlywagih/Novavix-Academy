@@ -14,11 +14,16 @@ if (PHP_SAPI !== 'cli') {
 
 require dirname(__DIR__) . '/app/bootstrap.php';
 
+use App\Core\Config;
 use App\Core\Database as DB;
+use App\Core\Logger;
+use App\Core\Request;
 use App\Core\Router;
 use App\Services\Auth;
 use App\Services\LoginThrottle;
+use App\Services\Mailer;
 use App\Services\PasswordReset;
+use App\Services\RateLimiter;
 
 $results = [];
 
@@ -50,6 +55,11 @@ function cleanup(string $prefix = 'phase1.qa.'): void
 {
     DB::execute('DELETE FROM nv_users WHERE email LIKE ?', [$prefix . '%']);
     DB::execute('DELETE FROM nv_login_attempts WHERE email LIKE ?', [$prefix . '%']);
+    DB::execute(
+        "DELETE FROM nv_rate_limits
+         WHERE identifier LIKE ? OR ip LIKE ? OR bucket LIKE 'qa.%'",
+        [$prefix . '%', '203.0.113.%']
+    );
 }
 
 $email       = testEmail('main');
@@ -135,6 +145,47 @@ try {
         return 'case-insensitive duplicate blocked';
     });
 
+    check('Unknown-email verification is timing-neutral', static function () use ($email) {
+        $real = DB::scalar('SELECT password_hash FROM nv_users WHERE email = ?', [$email]);
+        expect(is_string($real) && $real !== '', 'real password hash missing');
+
+        $constant = new ReflectionClassConstant(Auth::class, 'DUMMY_HASH');
+        $dummy    = (string) $constant->getValue();
+
+        $realInfo  = password_get_info($real);
+        $dummyInfo = password_get_info($dummy);
+
+        expect(($realInfo['algoName'] ?? '') === 'argon2id', 'real hash is not argon2id');
+        expect(($dummyInfo['algoName'] ?? '') === 'argon2id', 'dummy hash is not argon2id');
+        expect($realInfo['options'] === $dummyInfo['options'], 'dummy hash options differ from real hashes');
+
+        $median = static function (string $hash): float {
+            $samples = [];
+
+            for ($i = 0; $i < 7; $i++) {
+                $start   = hrtime(true);
+                password_verify('WrongPass123', $hash);
+                $samples[] = (hrtime(true) - $start) / 1e6;
+            }
+
+            sort($samples);
+
+            return $samples[3];
+        };
+
+        $realMs  = $median($real);
+        $dummyMs = $median($dummy);
+        expect($realMs >= 50.0 && $dummyMs >= 50.0, 'verification was too fast to compare');
+
+        $ratio = $dummyMs / $realMs;
+        expect(
+            $ratio >= 0.5 && $ratio <= 2.0,
+            sprintf('dummy/real timing ratio is exploitable: %.2fx', $ratio)
+        );
+
+        return sprintf('argon2id, real %.1fms, dummy %.1fms (%.2fx)', $realMs, $dummyMs, $ratio);
+    });
+
     check('Wrong and unknown logins fail generically', static function () use ($email) {
         $_SESSION = [];
         Auth::refresh();
@@ -178,6 +229,19 @@ try {
         expect(Auth::check() === false, 'idle session was accepted');
 
         return 'idle timeout enforced';
+    });
+
+    check('Absolute timeout invalidates the session', static function () use ($email, $password) {
+        $_SESSION = [];
+        Auth::refresh();
+        expect(Auth::attempt($email, $password)['ok'] === true, 're-login failed');
+
+        $_SESSION['auth_started_at'] = time() - 721 * 60;
+        $_SESSION['auth_last_seen']  = time();
+        Auth::refresh();
+        expect(Auth::check() === false, 'absolute-expired session was accepted');
+
+        return 'absolute timeout enforced';
     });
 
     check('Role permissions are enforced server-side', static function () {
@@ -239,6 +303,156 @@ try {
         expect(PasswordReset::findValid($expired) === null, 'expired token accepted');
 
         return 'hashed, single-use, expiring token';
+    });
+
+    check('Reset links keep the token out of the query string', static function () {
+        $token = str_repeat('a', 64);
+        $link  = PasswordReset::link($token);
+
+        expect(strpos($link, '#token=' . $token) !== false, 'token is not in the fragment');
+        expect(strpos($link, '?token=') === false, 'token is still in the query string');
+
+        return 'fragment-only link';
+    });
+
+    check('Reset requests are throttled and reissue revokes old tokens', static function () use ($email) {
+        $user = DB::fetch('SELECT id FROM nv_users WHERE email = ?', [$email]);
+        expect($user !== null, 'test user missing');
+        $id = (int) $user['id'];
+        $ip = '203.0.113.89';
+
+        RateLimiter::clear('reset_request', $email, $ip);
+
+        $old = PasswordReset::createToken($id, 60, $ip);
+        $baseline = (int) DB::scalar('SELECT COUNT(*) FROM nv_password_resets WHERE user_id = ?', [$id]);
+        $max      = max(1, (int) Config::get('security.reset_request_max_attempts', 3));
+
+        PasswordReset::request($email, $ip);
+        expect(PasswordReset::findValid($old) === null, 'a new request did not revoke the old token');
+
+        for ($i = 1; $i < $max; $i++) {
+            PasswordReset::request($email, $ip);
+        }
+
+        $after = (int) DB::scalar('SELECT COUNT(*) FROM nv_password_resets WHERE user_id = ?', [$id]);
+        expect($after === $baseline + $max, 'unexpected number of reset tokens was created');
+
+        PasswordReset::request($email, $ip);
+        $throttled = (int) DB::scalar('SELECT COUNT(*) FROM nv_password_resets WHERE user_id = ?', [$id]);
+        expect($throttled === $after, 'a throttled request still created a token');
+
+        RateLimiter::clear('reset_request', $email, $ip);
+
+        return 'old token revoked; ' . $max . ' requests allowed, then suppressed';
+    });
+
+    check('Application and mail logs omit tokens and passwords', static function () {
+        $secret = str_repeat('c', 64);
+        $marker = 'qa.secret.probe.' . bin2hex(random_bytes(4));
+
+        Logger::info('qa.secret_probe', [
+            'marker'   => $marker,
+            'token'    => $secret,
+            'password' => 'PlainSecret123',
+            'note'     => 'https://example.test/reset?token=' . $secret . '#token=' . $secret,
+        ]);
+
+        $appFile = NV_BASE_PATH . '/storage/logs/app-' . date('Y-m-d') . '.log';
+        expect(is_file($appFile), 'application log missing');
+
+        $probe = null;
+        foreach (array_reverse(file($appFile, FILE_IGNORE_NEW_LINES) ?: []) as $line) {
+            if (strpos($line, $marker) !== false) {
+                $probe = $line;
+                break;
+            }
+        }
+
+        expect($probe !== null, 'log probe not found');
+        expect(strpos($probe, $secret) === false, 'token leaked into the application log');
+        expect(strpos($probe, 'PlainSecret123') === false, 'password leaked into the application log');
+        expect(strpos($probe, '[redacted]') !== false, 'redaction marker missing');
+        expect(strpos(Logger::redact('/reset-password?token=' . $secret), $secret) === false, 'URI redaction failed');
+
+        $mailTo = 'qa.secret.' . substr((string) time(), -6) . '@novavix.test';
+        Mailer::send($mailTo, 'QA secret probe', 'Reset link: https://example.test/reset#token=' . $secret);
+
+        $mailFile = NV_BASE_PATH . '/storage/logs/mail-' . date('Y-m-d') . '.log';
+        expect(is_file($mailFile), 'mail log missing');
+
+        $mailRecord = null;
+        foreach (array_reverse(file($mailFile, FILE_IGNORE_NEW_LINES) ?: []) as $line) {
+            $record = json_decode($line, true);
+            if (is_array($record) && ($record['to'] ?? '') === $mailTo) {
+                $mailRecord = $line;
+                break;
+            }
+        }
+
+        expect($mailRecord !== null, 'mail metadata not logged');
+        expect(strpos($mailRecord, $secret) === false, 'token leaked into the mail log');
+        expect(!isset(json_decode($mailRecord, true)['body']), 'mail body was logged');
+
+        return 'app context + URI + mail metadata redacted';
+    });
+
+    check('Rate limiter blocks and expires', static function () {
+        $bucket     = 'qa.rate';
+        $identifier = testEmail('limiter');
+        $ip         = '203.0.113.88';
+
+        RateLimiter::clear($bucket, $identifier, $ip);
+
+        expect(RateLimiter::hit($bucket, $identifier, $ip, 2, 3, 1) === true, 'first hit blocked');
+        expect(RateLimiter::hit($bucket, $identifier, $ip, 2, 3, 1) === true, 'second hit blocked');
+        expect(RateLimiter::hit($bucket, $identifier, $ip, 2, 3, 1) === false, 'ceiling not enforced');
+
+        DB::execute(
+            'UPDATE nv_rate_limits SET created_at = DATE_SUB(NOW(), INTERVAL 2 MINUTE)
+             WHERE bucket = ? AND identifier = ?',
+            [$bucket, $identifier]
+        );
+
+        expect(RateLimiter::hit($bucket, $identifier, $ip, 2, 3, 1) === true, 'limiter did not expire');
+
+        RateLimiter::clear($bucket, $identifier, $ip);
+
+        return '2 hits allowed, third blocked, expiry restores access';
+    });
+
+    check('Forwarded headers are trusted only from configured proxies', static function () {
+        $originalConfig = Config::all();
+        $originalServer = $_SERVER;
+
+        try {
+            Config::load(array_replace_recursive($originalConfig, [
+                'security' => ['trusted_proxies' => []],
+            ]));
+
+            $_SERVER['REMOTE_ADDR']           = '198.51.100.10';
+            $_SERVER['HTTP_X_FORWARDED_FOR']  = '203.0.113.5';
+            $_SERVER['HTTP_X_FORWARDED_PROTO'] = 'https';
+            $_SERVER['HTTPS']                 = 'off';
+            $_SERVER['SERVER_PORT']           = '80';
+
+            expect(Request::ip() === '198.51.100.10', 'untrusted X-Forwarded-For was honoured');
+            expect(Request::isHttps() === false, 'untrusted X-Forwarded-Proto was honoured');
+
+            Config::load(array_replace_recursive($originalConfig, [
+                'security' => ['trusted_proxies' => ['10.0.0.1']],
+            ]));
+
+            $_SERVER['REMOTE_ADDR']          = '10.0.0.1';
+            $_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.5, 10.0.0.1';
+
+            expect(Request::ip() === '203.0.113.5', 'trusted proxy chain was not resolved');
+            expect(Request::isHttps() === true, 'trusted X-Forwarded-Proto was ignored');
+        } finally {
+            Config::load($originalConfig);
+            $_SERVER = $originalServer;
+        }
+
+        return 'untrusted headers ignored; trusted chain resolved';
     });
 
     check('Reset invalidates existing sessions', static function () use ($email, $newPassword) {

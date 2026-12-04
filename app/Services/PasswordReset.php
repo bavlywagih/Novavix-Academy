@@ -7,20 +7,36 @@ namespace App\Services;
 use App\Core\Config;
 use App\Core\Database;
 use App\Core\Logger;
+use App\Core\Request;
 
 /**
  * Single-use, hashed, time-limited password reset tokens.
  *
- * Only the SHA-256 hash is stored. The raw token appears solely in the email
- * body written by the local log mailer, which lives behind the protected
- * storage directory.
+ * Only the SHA-256 hash is stored. The raw token is placed in a URL fragment
+ * inside the email so it never reaches the web server (and therefore never
+ * reaches Apache access logs). It is submitted to the reset endpoint in the
+ * POST body after the reset page has loaded.
  */
 final class PasswordReset
 {
     public static function request(string $email, string $ip = ''): void
     {
         $email = Auth::normalizeEmail($email);
-        $user  = Database::fetch(
+        $ip    = $ip !== '' ? $ip : Request::ip();
+        $max   = max(1, (int) Config::get('security.reset_request_max_attempts', 3));
+        $maxIp = max(1, (int) Config::get('security.reset_request_ip_max_attempts', 10));
+        $window = max(1, (int) Config::get('security.reset_request_window_minutes', 15));
+
+        // Count every request, including unknown addresses, before looking the
+        // account up. This prevents email flooding and keeps the response
+        // generic for registered and unregistered addresses.
+        if (!RateLimiter::hit('reset_request', $email, $ip, $max, $maxIp, $window)) {
+            Logger::info('auth.password_reset_throttled', ['ip' => $ip]);
+
+            return;
+        }
+
+        $user = Database::fetch(
             'SELECT id, first_name, email FROM nv_users WHERE email = ? AND status = ?',
             [$email, 'active']
         );
@@ -34,7 +50,6 @@ final class PasswordReset
 
         $token   = self::createToken((int) $user['id'], null, $ip);
         $minutes = max(1, (int) Config::get('security.reset_ttl_minutes', 60));
-        $link    = url('reset-password') . '?token=' . rawurlencode($token);
 
         $sent = Mailer::send(
             (string) $user['email'],
@@ -42,7 +57,7 @@ final class PasswordReset
             __('auth.mail.reset_body', [
                 'name'    => (string) $user['first_name'],
                 'minutes' => $minutes,
-                'link'    => $link,
+                'link'    => self::link($token),
             ])
         );
 
@@ -51,6 +66,15 @@ final class PasswordReset
             'sent'    => $sent,
             'ip'      => $ip,
         ]);
+    }
+
+    /**
+     * Link placed in the email. The token is a fragment, so browsers never send
+     * it in the HTTP request and access logs cannot record it.
+     */
+    public static function link(string $token): string
+    {
+        return url('reset-password') . '#token=' . rawurlencode($token);
     }
 
     /**

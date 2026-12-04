@@ -43,21 +43,85 @@ function nv_prompt(string $label): string
     return trim($answer);
 }
 
+function nv_is_tty(): bool
+{
+    if (function_exists('stream_isatty')) {
+        return @stream_isatty(STDIN);
+    }
+
+    if (function_exists('posix_isatty')) {
+        return @posix_isatty(STDIN);
+    }
+
+    return false;
+}
+
+function nv_stty(): ?string
+{
+    if (!nv_is_tty()) {
+        return null;
+    }
+
+    $command = DIRECTORY_SEPARATOR === '\\'
+        ? 'where stty 2>NUL'
+        : 'command -v stty 2>/dev/null';
+
+    $output = trim((string) @shell_exec($command));
+    if ($output === '') {
+        return null;
+    }
+
+    $first = preg_split('/\r?\n/', $output);
+    $path  = trim((string) ($first[0] ?? ''));
+
+    return $path !== '' ? $path : null;
+}
+
+function nv_warn_visible_input(): void
+{
+    static $warned = false;
+
+    if ($warned) {
+        return;
+    }
+    $warned = true;
+
+    fwrite(STDERR, "WARNING: secure hidden password input is unavailable in this terminal.\n");
+    fwrite(STDERR, "The password will be visible while you type. Use an interactive terminal\n");
+    fwrite(STDERR, "with stty support (for example Git Bash) or a password manager, and do not\n");
+    fwrite(STDERR, "share your screen during entry. No password is ever passed as an argument.\n\n");
+}
+
 function nv_prompt_hidden(string $label): string
 {
-    $canHide = DIRECTORY_SEPARATOR === '/' && trim((string) @shell_exec('command -v stty')) !== '';
+    $stty = nv_stty();
 
-    if (!$canHide) {
-        fwrite(STDOUT, $label . ' (visible input) ');
+    if ($stty === null) {
+        nv_warn_visible_input();
+        fwrite(STDOUT, $label . ' ');
+
+        $answer = fgets(STDIN);
+
+        return $answer === false ? '' : trim($answer);
+    }
+
+    $sttyCommand = escapeshellarg($stty);
+    @shell_exec($sttyCommand . ' -echo');
+    $state = (string) @shell_exec($sttyCommand . ' -a');
+
+    if (preg_match('/(^|\s)-echo(\s|$)/', $state) !== 1) {
+        @shell_exec($sttyCommand . ' echo');
+        nv_warn_visible_input();
+        fwrite(STDOUT, $label . ' ');
+
         $answer = fgets(STDIN);
 
         return $answer === false ? '' : trim($answer);
     }
 
     fwrite(STDOUT, $label);
-    @shell_exec('stty -echo');
     $answer = fgets(STDIN);
-    @shell_exec('stty echo');
+    @shell_exec($sttyCommand . ' echo');
     fwrite(STDOUT, "\n");
 
     return $answer === false ? '' : trim($answer);

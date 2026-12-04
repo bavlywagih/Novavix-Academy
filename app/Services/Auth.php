@@ -19,8 +19,15 @@ use PDOException;
  */
 final class Auth
 {
-    /** Valid bcrypt hash used to keep failed logins timing-neutral. */
-    private const DUMMY_HASH = '$2y$10$YN3ygxS0id3tJ.5Tg279Fuzuky8qrMGXfPrYACu5PL1e/v178TXZG';
+    /**
+     * Valid Argon2id hash used to keep failed logins timing-neutral.
+     *
+     * It was generated once with the same password_hash() options as
+     * PasswordPolicy::hash() (memory_cost 65536, time_cost 4, threads 1).
+     * Never replace this with a cheaper algorithm: unknown-email attempts must
+     * pay the same verification cost as real accounts.
+     */
+    private const DUMMY_HASH = '$argon2id$v=19$m=65536,t=4,p=1$bVJXUGF5Q0dBSnBVbVpiVQ$Jna+DOmnlUOEmMO0XGmUmH4LGK1/EzjyyXOOPr2f/lI';
 
     /** @var array<string, mixed>|null */
     private static ?array $user = null;

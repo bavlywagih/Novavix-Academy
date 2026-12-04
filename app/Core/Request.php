@@ -109,14 +109,121 @@ final class Request
             return true;
         }
 
-        $forwarded = strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''));
+        if (!self::isTrustedProxy((string) ($_SERVER['REMOTE_ADDR'] ?? ''))) {
+            return false;
+        }
 
-        return $forwarded === 'https';
+        $forwarded = strtolower(trim((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
+        if ($forwarded === '') {
+            return false;
+        }
+
+        // A trusted proxy may forward a comma-separated chain. The value on the
+        // right was set by the proxy closest to us.
+        $parts = array_map('trim', explode(',', $forwarded));
+        $proto = (string) end($parts);
+
+        return $proto === 'https';
     }
 
+    /**
+     * Client IP. Forwarding headers are only honoured when REMOTE_ADDR is one
+     * of the explicitly configured trusted proxies.
+     */
     public static function ip(): string
     {
-        return (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+        $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+
+        if (!self::isTrustedProxy($remote)) {
+            return $remote;
+        }
+
+        $forwarded = trim((string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
+        if ($forwarded === '') {
+            return $remote;
+        }
+
+        $parts = array_reverse(array_map('trim', explode(',', $forwarded)));
+
+        foreach ($parts as $candidate) {
+            if (filter_var($candidate, FILTER_VALIDATE_IP) === false) {
+                continue;
+            }
+
+            if (self::isTrustedProxy($candidate)) {
+                continue;
+            }
+
+            return $candidate;
+        }
+
+        return $remote;
+    }
+
+    private static function isTrustedProxy(string $ip): bool
+    {
+        if ($ip === '') {
+            return false;
+        }
+
+        $proxies = Config::get('security.trusted_proxies', []);
+        if (!is_array($proxies)) {
+            return false;
+        }
+
+        foreach ($proxies as $proxy) {
+            if (is_string($proxy) && self::ipInCidr($ip, trim($proxy))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function ipInCidr(string $ip, string $cidr): bool
+    {
+        if ($cidr === '') {
+            return false;
+        }
+
+        if ($cidr === $ip) {
+            return true;
+        }
+
+        if (strpos($cidr, '/') === false) {
+            return false;
+        }
+
+        [$subnet, $bits] = explode('/', $cidr, 2);
+
+        $ipBin  = @inet_pton($ip);
+        $netBin = @inet_pton(trim($subnet));
+
+        if ($ipBin === false || $netBin === false || strlen($ipBin) !== strlen($netBin)) {
+            return false;
+        }
+
+        $bits = (int) $bits;
+        $max  = strlen($ipBin) * 8;
+
+        if ($bits < 0 || $bits > $max) {
+            return false;
+        }
+
+        $bytes = intdiv($bits, 8);
+        $rem   = $bits % 8;
+
+        if ($bytes > 0 && substr($ipBin, 0, $bytes) !== substr($netBin, 0, $bytes)) {
+            return false;
+        }
+
+        if ($rem > 0) {
+            $mask = (0xFF << (8 - $rem)) & 0xFF;
+
+            return (ord($ipBin[$bytes]) & $mask) === (ord($netBin[$bytes]) & $mask);
+        }
+
+        return true;
     }
 
     public static function header(string $name): ?string

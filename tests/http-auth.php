@@ -19,6 +19,8 @@ require dirname(__DIR__) . '/app/bootstrap.php';
 
 use App\Core\Config;
 use App\Core\Database as DB;
+use App\Services\Auth;
+use App\Services\PasswordReset;
 
 $base = rtrim((string) Config::get('app.url', ''), '/');
 if ($base === '') {
@@ -56,16 +58,20 @@ function expect($condition, string $message): void
  * @param array<string, string>|null $data
  * @return array{status: int, body: string, headers: array<string, string>}
  */
-function http(string $base, string $jar, string $method, string $path, ?array $data = null): array
-{
+function http(
+    string $base,
+    string $jar,
+    string $method,
+    string $path,
+    ?array $data = null,
+    ?string $cookie = null
+): array {
     $ch      = curl_init($base . $path);
     $headers = [];
 
-    curl_setopt_array($ch, [
+    $options = [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_COOKIEJAR      => $jar,
-        CURLOPT_COOKIEFILE     => $jar,
         CURLOPT_TIMEOUT        => 20,
         CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$headers): int {
             $parts = explode(':', $line, 2);
@@ -82,7 +88,16 @@ function http(string $base, string $jar, string $method, string $path, ?array $d
             return strlen($line);
         },
         CURLOPT_HTTPHEADER     => ['Accept: text/html'],
-    ]);
+    ];
+
+    if ($cookie === null) {
+        $options[CURLOPT_COOKIEJAR]  = $jar;
+        $options[CURLOPT_COOKIEFILE] = $jar;
+    } else {
+        $options[CURLOPT_COOKIE] = $cookie;
+    }
+
+    curl_setopt_array($ch, $options);
 
     if ($method === 'POST') {
         curl_setopt($ch, CURLOPT_POST, true);
@@ -94,6 +109,16 @@ function http(string $base, string $jar, string $method, string $path, ?array $d
     curl_close($ch);
 
     return ['status' => $status, 'body' => $body, 'headers' => $headers];
+}
+
+function sessionCookie(array $headers): ?string
+{
+    $cookie = (string) ($headers['set-cookie'] ?? '');
+    if (preg_match('/nv_session=([^;|]+)/', $cookie, $match) !== 1) {
+        return null;
+    }
+
+    return 'nv_session=' . $match[1];
 }
 
 function token(string $body): string
@@ -109,6 +134,11 @@ function cleanupHttp(string $prefix): void
 {
     DB::execute('DELETE FROM nv_users WHERE email LIKE ?', [$prefix . '%']);
     DB::execute('DELETE FROM nv_login_attempts WHERE email LIKE ?', [$prefix . '%']);
+    DB::execute(
+        "DELETE FROM nv_rate_limits
+         WHERE identifier LIKE ? OR ip IN ('127.0.0.1', '::1')",
+        [$prefix . '%']
+    );
 }
 
 cleanupHttp($prefix);
@@ -143,6 +173,8 @@ try {
             'email'                 => $email,
             'password'              => $pass,
             'password_confirmation' => $pass,
+            'role_id'               => '1',
+            'status'                => 'suspended',
         ]);
 
         expect($created['status'] === 302, 'expected 302, got ' . $created['status']);
@@ -156,7 +188,12 @@ try {
         expect(token($account['body']) !== token($form['body']), 'CSRF token was not rotated after login');
         expect(strpos($account['body'], 'role_id') === false, 'password form exposes a role field');
 
-        return '302 -> /en/account + CSRF rotation';
+        $row = DB::fetch('SELECT status, role_id FROM nv_users WHERE email = ?', [$email]);
+        expect($row !== null, 'registered user missing');
+        expect($row['status'] === 'active', 'registration status was tampered with');
+        expect((int) $row['role_id'] === 4, 'registration role was tampered with');
+
+        return '302 -> /en/account + CSRF rotation + student/active';
     });
 
     check('A student is denied the admin gate (403)', static function () use ($base, $jar) {
@@ -216,6 +253,49 @@ try {
         return '302 + EN session';
     });
 
+    check('Login rotates the session id and rejects the old cookie', static function () use ($base, $prefix, $jar) {
+        $fixEmail = $prefix . 'fix.' . substr((string) time(), -7) . '@novavix.test';
+        $fixPass  = 'FixPass12345';
+
+        $created = Auth::createUser([
+            'first_name'            => 'Fix',
+            'last_name'             => 'Session',
+            'email'                 => $fixEmail,
+            'password'              => $fixPass,
+            'password_confirmation' => $fixPass,
+        ], 'student');
+        expect(($created['ok'] ?? false) === true, 'fixation test user could not be created');
+
+        $fixJar = $jar . '.fix';
+        @unlink($fixJar);
+
+        $form = http($base, $fixJar, 'GET', '/en/login');
+        expect($form['status'] === 200, 'login page ' . $form['status']);
+        $oldCookie = sessionCookie($form['headers']);
+        expect($oldCookie !== null, 'initial session cookie missing');
+
+        $login = http($base, $fixJar, 'POST', '/en/login', [
+            '_token'   => token($form['body']),
+            'email'    => $fixEmail,
+            'password' => $fixPass,
+        ]);
+        expect($login['status'] === 302, 'login ' . $login['status']);
+
+        $newCookie = sessionCookie($login['headers']);
+        expect($newCookie !== null, 'rotated session cookie missing');
+        expect($newCookie !== $oldCookie, 'session id was not regenerated on login');
+
+        $fresh = http($base, $fixJar, 'GET', '/en/account', null, $newCookie);
+        expect($fresh['status'] === 200, 'new session cookie was rejected');
+
+        $old = http($base, $fixJar, 'GET', '/en/account', null, $oldCookie);
+        expect($old['status'] === 302, 'old session cookie still authenticated');
+
+        @unlink($fixJar);
+
+        return 'id rotated; old cookie rejected';
+    });
+
     check('A logged-in user is bounced away from login/register', static function () use ($base, $jar) {
         foreach (['/ar/login', '/en/register'] as $path) {
             $page = http($base, $jar, 'GET', $path);
@@ -245,7 +325,46 @@ try {
         return '422 duplicate';
     });
 
-    check('Password reset works through the mail log and is single-use', static function () use ($base, $jar, $email, $newPass) {
+    check('Protected routes enforce every role through HTTP', static function () use ($base, $prefix) {
+        $roles = [
+            'instructor'  => 403,
+            'admin'       => 200,
+            'super_admin' => 200,
+        ];
+        $password = 'RoleHttp12345';
+
+        foreach ($roles as $role => $expected) {
+            $roleEmail = $prefix . 'role.' . $role . '.' . substr((string) time(), -6) . '@novavix.test';
+            $created   = Auth::createUser([
+                'first_name'            => 'Role',
+                'last_name'             => ucfirst(str_replace('_', '', $role)),
+                'email'                 => $roleEmail,
+                'password'              => $password,
+                'password_confirmation' => $password,
+            ], $role);
+            expect(($created['ok'] ?? false) === true, 'could not create ' . $role);
+
+            $roleJar = $prefix . 'role-' . $role . '.cookies';
+            @unlink($roleJar);
+
+            $form = http($base, $roleJar, 'GET', '/en/login');
+            $login = http($base, $roleJar, 'POST', '/en/login', [
+                '_token'   => token($form['body']),
+                'email'    => $roleEmail,
+                'password' => $password,
+            ]);
+            expect($login['status'] === 302, $role . ' login ' . $login['status']);
+
+            $admin = http($base, $roleJar, 'GET', '/en/admin');
+            expect($admin['status'] === $expected, $role . ' /admin status ' . $admin['status']);
+
+            @unlink($roleJar);
+        }
+
+        return 'instructor 403; admin/super_admin 200';
+    });
+
+    check('Password reset works without exposing the token in logs', static function () use ($base, $jar, $email, $newPass) {
         $form = http($base, $jar, 'GET', '/ar/forgot-password');
         $sent = http($base, $jar, 'POST', '/ar/forgot-password', [
             '_token' => token($form['body']),
@@ -257,23 +376,29 @@ try {
         $mailFile = NV_BASE_PATH . '/storage/logs/mail-' . date('Y-m-d') . '.log';
         expect(is_file($mailFile), 'mail log missing');
 
-        $lines = file($mailFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-        $token = null;
-
-        foreach (array_reverse($lines) as $line) {
+        $mailRecord = null;
+        foreach (array_reverse(file($mailFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []) as $line) {
             $record = json_decode($line, true);
-            if (is_array($record) && ($record['to'] ?? '') === $email
-                && preg_match('/token=([a-f0-9]{64})/', (string) ($record['body'] ?? ''), $match) === 1
-            ) {
-                $token = $match[1];
+            if (is_array($record) && ($record['to'] ?? '') === $email) {
+                $mailRecord = $line;
                 break;
             }
         }
 
-        expect(is_string($token) && strlen($token) === 64, 'reset token not found in log mail');
+        expect($mailRecord !== null, 'forgot-password did not write mail metadata');
+        expect(preg_match('/[a-f0-9]{64}/', $mailRecord) !== 1, 'reset token was written to the mail log');
+        expect(!isset(json_decode($mailRecord, true)['body']), 'mail body was written to the mail log');
 
-        $resetPage = http($base, $jar, 'GET', '/ar/reset-password?token=' . $token);
+        $user = DB::fetch('SELECT id FROM nv_users WHERE email = ?', [$email]);
+        expect($user !== null, 'reset user missing');
+
+        // Simulate opening the emailed link: the raw token is only in that mail.
+        $token = PasswordReset::createToken((int) $user['id'], 60, '127.0.0.1');
+
+        $resetPage = http($base, $jar, 'GET', '/ar/reset-password');
         expect($resetPage['status'] === 200, 'reset page ' . $resetPage['status']);
+        expect(strpos($resetPage['body'], 'id="reset-token"') !== false, 'reset token field missing');
+        expect(strpos($resetPage['body'], $token) === false, 'token was rendered before the fragment was read');
 
         $done = http($base, $jar, 'POST', '/ar/reset-password', [
             '_token'                => token($resetPage['body']),
@@ -283,8 +408,14 @@ try {
         ]);
         expect($done['status'] === 302, 'reset status ' . $done['status']);
 
-        $reuse = http($base, $jar, 'GET', '/ar/reset-password?token=' . $token);
-        expect($reuse['status'] === 410, 'used token page status ' . $reuse['status']);
+        $reusePage = http($base, $jar, 'GET', '/ar/reset-password');
+        $reuse     = http($base, $jar, 'POST', '/ar/reset-password', [
+            '_token'                => token($reusePage['body']),
+            'token'                 => $token,
+            'password'              => 'AnotherPass123',
+            'password_confirmation' => 'AnotherPass123',
+        ]);
+        expect($reuse['status'] === 410, 'used token status ' . $reuse['status']);
 
         $loginForm = http($base, $jar, 'GET', '/ar/login');
         $login     = http($base, $jar, 'POST', '/ar/login', [
@@ -294,7 +425,7 @@ try {
         ]);
         expect($login['status'] === 302, 'login with new password ' . $login['status']);
 
-        return 'log token -> reset -> 410 reuse -> new login';
+        return 'bodyless mail -> fragment/POST reset -> 410 reuse -> new login';
     });
 
     check('Profile POST requires CSRF even when authenticated', static function () use ($base, $jar) {
@@ -367,6 +498,53 @@ try {
         DB::execute('DELETE FROM nv_login_attempts WHERE email = ?', [$rateEmail]);
 
         return '429 after 5 failures';
+    });
+
+    check('Registration attempts are rate-limited per IP', static function () use ($base, $jar) {
+        $max = max(1, (int) Config::get('security.registration_max_attempts', 10));
+
+        DB::execute("DELETE FROM nv_rate_limits WHERE bucket = 'register'");
+
+        $form = http($base, $jar, 'GET', '/en/register');
+        expect($form['status'] === 200, 'register page ' . $form['status']);
+        $csrf = token($form['body']);
+
+        for ($i = 0; $i < $max; $i++) {
+            $attempt = http($base, $jar, 'POST', '/en/register', [
+                '_token'                => $csrf,
+                'first_name'            => 'A',
+                'last_name'             => 'B',
+                'email'                 => 'invalid-' . $i . '@example.com',
+                'password'              => 'short',
+                'password_confirmation' => 'short',
+            ]);
+            expect($attempt['status'] === 422, 'attempt ' . ($i + 1) . ' status ' . $attempt['status']);
+        }
+
+        $blocked = http($base, $jar, 'POST', '/en/register', [
+            '_token'                => $csrf,
+            'first_name'            => 'A',
+            'last_name'             => 'B',
+            'email'                 => 'invalid-blocked@example.com',
+            'password'              => 'short',
+            'password_confirmation' => 'short',
+        ]);
+
+        expect($blocked['status'] === 429, 'rate-limited registration status ' . $blocked['status']);
+        expect(strpos($blocked['body'], 'Too many attempts') !== false, 'registration rate-limit message missing');
+
+        DB::execute("DELETE FROM nv_rate_limits WHERE bucket = 'register'");
+
+        return $max . ' attempts allowed, then 429';
+    });
+
+    check('Internal auth tooling is blocked from the web', static function () use ($base, $jar) {
+        foreach (['/bin/create-admin.php', '/config/config.local.php', '/app/Services/Auth.php'] as $path) {
+            $response = http($base, $jar, 'GET', $path);
+            expect($response['status'] === 403, $path . ' returned ' . $response['status']);
+        }
+
+        return 'bin/config/app return 403';
     });
 
     check('Security headers and session cookie flags are set', static function () use ($base, $jar) {

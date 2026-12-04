@@ -10,10 +10,10 @@ use App\Core\Logger;
 /**
  * Minimal mail abstraction.
  *
- * The default "log" driver writes plain-text messages to
- * storage/logs/mail-YYYY-MM-DD.log, which is blocked from the web. This keeps
- * local password-reset links usable without exposing tokens to visitors. An
- * SMTP transport can be connected here later without changing callers.
+ * The default "log" driver writes delivery metadata only to
+ * storage/logs/mail-YYYY-MM-DD.log. Message bodies are deliberately never
+ * logged: password-reset bodies contain the one-time token. An SMTP transport
+ * can be connected here later without changing callers.
  */
 final class Mailer
 {
@@ -39,12 +39,13 @@ final class Mailer
         }
 
         $record = [
-            'time'      => date('c'),
-            'transport' => $transport,
-            'to'        => $to,
-            'from'      => (string) Config::get('mail.from_email', 'no-reply@novavix.academy'),
-            'subject'   => $subject,
-            'body'      => $body,
+            'time'          => date('c'),
+            'transport'     => $transport,
+            'to'            => $to,
+            'from'          => (string) Config::get('mail.from_email', 'no-reply@novavix.academy'),
+            'subject'       => $subject,
+            'body_redacted' => true,
+            'body_length'   => mb_strlen($body),
         ];
 
         $line = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

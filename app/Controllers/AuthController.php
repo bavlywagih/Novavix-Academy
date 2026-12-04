@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\Config;
+use App\Core\Logger;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\Auth;
 use App\Services\PasswordReset;
+use App\Services\RateLimiter;
 
 /**
  * Registration, login, logout and password recovery.
@@ -98,6 +100,21 @@ final class AuthController extends Controller
             'password_confirmation' => (string) Request::post('password_confirmation', ''),
         ];
 
+        $ip      = Request::ip();
+        $max     = max(1, (int) Config::get('security.registration_max_attempts', 10));
+        $minutes = max(1, (int) Config::get('security.registration_window_minutes', 60));
+
+        if (!RateLimiter::hit('register', '', $ip, 0, $max, $minutes)) {
+            Logger::info('auth.registration_throttled', ['ip' => $ip]);
+
+            return $this->view('auth.register', [
+                'seo'       => $this->seo(__('auth.register.title'), __('auth.register.lead')),
+                'old'       => $data,
+                'errors'    => ['form' => __('auth.errors.rate_limited', ['minutes' => $minutes])],
+                'bodyClass' => 'page-auth',
+            ], 429);
+        }
+
         $result = Auth::register($data);
 
         if (!$result['ok']) {
@@ -154,19 +171,16 @@ final class AuthController extends Controller
 
     public function resetForm(): Response
     {
-        $token = (string) Request::query('token', '');
-        $valid = PasswordReset::findValid($token) !== null;
-
+        // The token lives in the URL fragment and is read by the page script.
+        // It is intentionally never read from the query string here, because
+        // that would put it into Apache access logs.
         return $this->view('auth.reset', [
-            'seo'       => $this->seo(
-                $valid ? __('auth.reset.title') : __('auth.reset.invalid_title'),
-                $valid ? __('auth.reset.lead') : __('auth.reset.invalid_lead')
-            ),
-            'token'     => $valid ? $token : '',
-            'valid'     => $valid,
+            'seo'       => $this->seo(__('auth.reset.title'), __('auth.reset.lead')),
+            'token'     => '',
+            'invalid'   => false,
             'errors'    => [],
             'bodyClass' => 'page-auth',
-        ], $valid ? 200 : 410);
+        ]);
     }
 
     public function reset(): Response
@@ -179,7 +193,7 @@ final class AuthController extends Controller
             return $this->view('auth.reset', [
                 'seo'       => $this->seo(__('auth.reset.invalid_title'), __('auth.reset.invalid_lead')),
                 'token'     => '',
-                'valid'     => false,
+                'invalid'   => true,
                 'errors'    => ['token' => __('auth.errors.token')],
                 'bodyClass' => 'page-auth',
             ], 410);
@@ -191,7 +205,7 @@ final class AuthController extends Controller
             return $this->view('auth.reset', [
                 'seo'       => $this->seo(__('auth.reset.title'), __('auth.reset.lead')),
                 'token'     => $token,
-                'valid'     => true,
+                'invalid'   => false,
                 'errors'    => $this->errorMessages($result['errors'] ?? []),
                 'bodyClass' => 'page-auth',
             ], 422);

@@ -73,6 +73,17 @@ check('Configuration loads', static function () {
     return 'version ' . config('app.version');
 });
 
+check('Session GC covers the declared lifetime', static function () {
+    $idle     = max(0, (int) Config::get('security.session_idle_minutes', 120));
+    $absolute = max(0, (int) Config::get('security.session_absolute_minutes', 720));
+    $expected = max(1, max($idle, $absolute)) * 60;
+    $actual   = (int) ini_get('session.gc_maxlifetime');
+
+    assert_true($actual >= $expected, 'session.gc_maxlifetime is shorter than the app policy');
+
+    return $actual . 's >= ' . $expected . 's';
+});
+
 check('Installation complete', static function () {
     assert_true(is_file(NV_BASE_PATH . '/config/config.local.php'), 'config.local.php missing');
     assert_true(is_file(NV_BASE_PATH . '/install.lock'), 'install.lock missing');
