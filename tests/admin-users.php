@@ -1,0 +1,1542 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Phase 3 — Step 2.2: AdminUsers service.
+ * Run: php tests/admin-users.php
+ *
+ * Runs only against the isolated *_test database. Fixtures use the
+ * phase3.users.* e-mail prefix and are removed in a finally block.
+ */
+
+require __DIR__ . '/bootstrap.php';
+require __DIR__ . '/support/admin-test-bypass.php';
+
+use App\Core\Config;
+use App\Core\Database as DB;
+use App\Services\AdminAudit;
+use App\Services\AdminPolicy;
+use App\Services\AdminUsers;
+use App\Services\Auth;
+
+$results = [];
+
+function usersCheck(string $name, callable $test): void
+{
+    global $results;
+
+    try {
+        $detail    = $test();
+        $results[] = ['name' => $name, 'ok' => true, 'detail' => is_string($detail) ? $detail : ''];
+    } catch (Throwable $exception) {
+        $results[] = ['name' => $name, 'ok' => false, 'detail' => $exception->getMessage()];
+    }
+}
+
+function usersExpect(bool $condition, string $message): void
+{
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+
+function usersExpectThrowsType(callable $callback, string $class, string $message): void
+{
+    try {
+        $callback();
+    } catch (Throwable $exception) {
+        if ($exception instanceof $class) {
+            return;
+        }
+
+        throw new RuntimeException(
+            $message . ' (received ' . get_class($exception) . ': ' . $exception->getMessage() . ')'
+        );
+    }
+
+    throw new RuntimeException($message);
+}
+
+/**
+ * @return array<int, int>
+ */
+function usersRolePermissionIds(int $roleId): array
+{
+    $rows = DB::fetchAll(
+        'SELECT permission_id FROM nv_role_permissions WHERE role_id = ? ORDER BY permission_id',
+        [$roleId]
+    );
+
+    return array_map(static fn (array $row): int => (int) $row['permission_id'], $rows);
+}
+
+/**
+ * @param array<int, int> $permissionIds
+ */
+function usersRestoreRolePermissions(int $roleId, array $permissionIds): void
+{
+    DB::execute('DELETE FROM nv_role_permissions WHERE role_id = ?', [$roleId]);
+
+    foreach ($permissionIds as $permissionId) {
+        DB::execute(
+            'INSERT IGNORE INTO nv_role_permissions (role_id, permission_id) VALUES (?, ?)',
+            [$roleId, $permissionId]
+        );
+    }
+}
+
+/**
+ * @return array<string, int>
+ */
+function usersPermissionIdsByName(): array
+{
+    $names = [
+        'admin.access',
+        'users.view',
+        'users.manage',
+        'roles.manage',
+        'courses.view',
+        'courses.manage',
+        'students.manage',
+        'orders.review',
+        'settings.manage',
+        'reports.view',
+        'content.manage',
+    ];
+
+    $ids = [];
+
+    foreach ($names as $name) {
+        $id = (int) DB::scalar('SELECT id FROM nv_permissions WHERE name = ?', [$name]);
+        usersExpect($id > 0, 'missing seeded permission ' . $name);
+        $ids[$name] = $id;
+    }
+
+    return $ids;
+}
+
+/**
+ * @param array<string, mixed> $overrides
+ */
+function usersCreateUser(
+    int $roleId,
+    string $status,
+    string $label,
+    string $prefix,
+    array $overrides = []
+): int {
+    $first = (string) ($overrides['first_name'] ?? 'Phase');
+    $last  = (string) ($overrides['last_name'] ?? $label);
+    $email = (string) ($overrides['email'] ?? ($prefix . '.' . $label . '@novavix.test'));
+
+    DB::execute(
+        'INSERT INTO nv_users
+            (role_id, first_name, last_name, email, password_hash, phone, bio, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+            $roleId,
+            $first,
+            $last,
+            $email,
+            '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.',
+            $overrides['phone'] ?? null,
+            $overrides['bio'] ?? null,
+            $status,
+        ]
+    );
+
+    return DB::lastInsertId();
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function usersSnapshot(int $userId): array
+{
+    $row = DB::fetch(
+        'SELECT id, role_id, first_name, last_name, email, phone, bio,
+                status, session_version, password_hash
+         FROM nv_users
+         WHERE id = ?',
+        [$userId]
+    );
+
+    if ($row === null) {
+        throw new RuntimeException('fixture user #' . $userId . ' disappeared');
+    }
+
+    $row['id']              = (int) $row['id'];
+    $row['role_id']         = (int) $row['role_id'];
+    $row['session_version'] = (int) $row['session_version'];
+
+    return $row;
+}
+
+function usersAuditCount(int $targetId, ?string $action = null): int
+{
+    $sql    = 'SELECT COUNT(*) FROM nv_activity_log WHERE target_type = ? AND target_id = ?';
+    $params = ['user', $targetId];
+
+    if ($action !== null) {
+        $sql .= ' AND action = ?';
+        $params[] = $action;
+    }
+
+    return (int) DB::scalar($sql, $params);
+}
+
+/**
+ * @return array<string, mixed>|null
+ */
+function usersAuditRow(int $targetId, string $action): ?array
+{
+    return DB::fetch(
+        'SELECT * FROM nv_activity_log
+         WHERE target_type = ? AND target_id = ? AND action = ?
+         ORDER BY id DESC
+         LIMIT 1',
+        ['user', $targetId, $action]
+    );
+}
+
+function usersSetSessionVersion(int $userId): int
+{
+    $version = (int) DB::scalar('SELECT session_version FROM nv_users WHERE id = ?', [$userId]);
+    $_SESSION['auth_session_version'] = $version;
+
+    return $version;
+}
+
+/**
+ * @return array{0: resource, 1: array<int, resource>}
+ */
+function usersOpenProcess(string $code): array
+{
+    $descriptors = [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+        2 => ['pipe', 'w'],
+    ];
+
+    $process = proc_open(
+        [PHP_BINARY, '-d', 'display_errors=1', '-r', $code],
+        $descriptors,
+        $pipes
+    );
+
+    if (!is_resource($process)) {
+        throw new RuntimeException('unable to start helper process');
+    }
+
+    fclose($pipes[0]);
+
+    return [$process, $pipes];
+}
+
+/**
+ * @param resource $process
+ * @param array<int, resource> $pipes
+ * @return array<string, mixed>
+ */
+function usersReadProcess($process, array $pipes): array
+{
+    $stdout = (string) stream_get_contents($pipes[1]);
+    $stderr = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+
+    $exit = proc_close($process);
+
+    if ($exit !== 0) {
+        throw new RuntimeException(
+            'helper process failed: exit ' . $exit
+            . '; stdout: ' . trim($stdout)
+            . '; stderr: ' . trim($stderr)
+        );
+    }
+
+    $data = json_decode(trim($stdout), true);
+
+    if (!is_array($data)) {
+        throw new RuntimeException(
+            'helper process returned invalid JSON: ' . trim($stdout)
+            . '; stderr: ' . trim($stderr)
+        );
+    }
+
+    return $data;
+}
+
+/**
+ * @param resource|null $process
+ * @param array<int, resource> $pipes
+ */
+function usersTerminateProcess($process, array $pipes): void
+{
+    if (!is_resource($process)) {
+        return;
+    }
+
+    @proc_terminate($process);
+
+    foreach ([1, 2] as $index) {
+        if (isset($pipes[$index]) && is_resource($pipes[$index])) {
+            @fclose($pipes[$index]);
+        }
+    }
+
+    @proc_close($process);
+}
+
+function usersCleanupFixtures(string $prefix): void
+{
+    $like = $prefix . '%';
+
+    DB::execute(
+        'DELETE FROM nv_activity_log
+         WHERE actor_user_id IN (SELECT id FROM nv_users WHERE email LIKE ?)
+            OR (target_type = ? AND target_id IN (SELECT id FROM nv_users WHERE email LIKE ?))',
+        [$like, 'user', $like]
+    );
+
+    DB::execute('DELETE FROM nv_users WHERE email LIKE ?', [$like]);
+}
+
+$suffix = substr((string) time(), -7) . bin2hex(random_bytes(3));
+$prefix = 'phase3.users.' . $suffix;
+
+usersCleanupFixtures($prefix);
+
+$roleIds = [];
+
+foreach (['super_admin', 'admin', 'instructor', 'student'] as $seededRole) {
+    $roleId = (int) DB::scalar('SELECT id FROM nv_roles WHERE name = ?', [$seededRole]);
+    usersExpect($roleId > 0, 'missing seeded role ' . $seededRole);
+    $roleIds[$seededRole] = $roleId;
+}
+
+$permissionIds = usersPermissionIdsByName();
+
+// Keep the seeded role graph deterministic even if a previous run was killed.
+$allPermissionIds = array_values($permissionIds);
+usersRestoreRolePermissions($roleIds['super_admin'], $allPermissionIds);
+
+$adminPermissionNames = array_values(array_diff(array_keys($permissionIds), ['roles.manage']));
+$adminPermissionIds   = array_map(
+    static fn (string $name): int => $permissionIds[$name],
+    $adminPermissionNames
+);
+usersRestoreRolePermissions($roleIds['admin'], $adminPermissionIds);
+
+$baselinePermissions = [
+    $roleIds['super_admin'] => $allPermissionIds,
+    $roleIds['admin']       => $adminPermissionIds,
+];
+
+$ids = [];
+
+try {
+    $ids['superActor']    = usersCreateUser($roleIds['super_admin'], 'active', 'superActor', $prefix);
+    $ids['superPeer']     = usersCreateUser($roleIds['super_admin'], 'active', 'superPeer', $prefix);
+    $ids['adminActor']    = usersCreateUser($roleIds['admin'], 'active', 'adminActor', $prefix);
+    $ids['adminPeer']     = usersCreateUser($roleIds['admin'], 'active', 'adminPeer', $prefix);
+    $ids['instructor']    = usersCreateUser($roleIds['instructor'], 'active', 'instructor', $prefix);
+    $ids['student']       = usersCreateUser($roleIds['student'], 'active', 'student', $prefix);
+
+    $ids['profile']          = usersCreateUser($roleIds['student'], 'active', 'profile', $prefix);
+    $ids['role']             = usersCreateUser($roleIds['student'], 'active', 'role', $prefix);
+    $ids['roleSuper']        = usersCreateUser($roleIds['student'], 'active', 'roleSuper', $prefix);
+    $ids['status']           = usersCreateUser($roleIds['student'], 'active', 'status', $prefix);
+    $ids['pending']          = usersCreateUser($roleIds['student'], 'active', 'pending', $prefix);
+    $ids['stale']            = usersCreateUser($roleIds['student'], 'active', 'stale', $prefix);
+    $ids['rollbackProfile']  = usersCreateUser($roleIds['student'], 'active', 'rollbackProfile', $prefix);
+    $ids['rollbackRole']     = usersCreateUser($roleIds['student'], 'active', 'rollbackRole', $prefix);
+    $ids['rollbackStatus']   = usersCreateUser($roleIds['student'], 'active', 'rollbackStatus', $prefix);
+    $ids['lock']             = usersCreateUser($roleIds['student'], 'active', 'lock', $prefix);
+    $ids['concurrency']      = usersCreateUser($roleIds['student'], 'active', 'concurrency', $prefix);
+    $ids['suspended']        = usersCreateUser($roleIds['student'], 'suspended', 'suspended', $prefix);
+
+    $ids['read'] = usersCreateUser(
+        $roleIds['student'],
+        'active',
+        'read',
+        $prefix,
+        [
+            'first_name' => 'طالب',
+            'last_name'  => 'قائمة',
+            'phone'      => '+20 100 200 3000',
+            'bio'        => 'Arabic profile fixture',
+        ]
+    );
+
+    $ids['percent'] = usersCreateUser(
+        $roleIds['student'],
+        'active',
+        'percent',
+        $prefix,
+        ['email' => $prefix . '.percent%tag@novavix.test']
+    );
+
+    $ids['underscore'] = usersCreateUser(
+        $roleIds['student'],
+        'active',
+        'underscore',
+        $prefix,
+        ['email' => $prefix . '.under_score@novavix.test']
+    );
+
+    $emails = [];
+
+    foreach ($ids as $label => $id) {
+        $emails[$label] = (string) DB::scalar('SELECT email FROM nv_users WHERE id = ?', [$id]);
+    }
+
+    // ------------------------------------------------------------ environment
+
+    usersCheck('Tests run against the dedicated test database', static function () {
+        $name = (string) DB::databaseName();
+
+        usersExpect($name === (string) Config::get('db.name'), 'config/database mismatch');
+        usersExpect(str_ends_with($name, '_test'), 'database is not isolated');
+        usersExpect(PHP_SAPI === 'cli', 'not running under CLI');
+        usersExpect((string) Config::get('app.env') === 'testing', 'app.env is not testing');
+        usersExpect(defined(AdminPolicy::TEST_BYPASS_CONSTANT), 'test bypass constant missing');
+        usersExpect(constant(AdminPolicy::TEST_BYPASS_CONSTANT) === true, 'test bypass is not true');
+
+        return $name;
+    });
+
+    // ------------------------------------------------------------------ reads
+
+    usersCheck('List returns safe paged rows and manageable flags', static function () use (
+        $ids,
+        $emails
+    ) {
+        $result = AdminUsers::paginate($ids['adminActor'], ['per_page' => 2]);
+
+        usersExpect($result['ok'] === true, 'list was denied');
+        usersExpect(count($result['items']) === 2, 'unexpected page size');
+        usersExpect($result['pagination']['page'] === 1, 'page mismatch');
+        usersExpect($result['pagination']['per_page'] === 2, 'per_page mismatch');
+        usersExpect($result['pagination']['total'] >= 10, 'fixture total is too small');
+        usersExpect(
+            $result['pagination']['pages'] === (int) ceil($result['pagination']['total'] / 2),
+            'page count mismatch'
+        );
+
+        $item = $result['items'][0];
+
+        foreach ([
+            'id', 'first_name', 'last_name', 'email', 'status', 'role_id',
+            'role_name', 'role_label_ar', 'role_label_en', 'last_login_at',
+            'created_at', 'manageable',
+        ] as $key) {
+            usersExpect(array_key_exists($key, $item), 'missing list key ' . $key);
+        }
+
+        usersExpect(!array_key_exists('password_hash', $item), 'password hash exposed in list');
+        usersExpect(!array_key_exists('session_version', $item), 'session version exposed in list');
+
+        $self = AdminUsers::paginate($ids['adminActor'], ['search' => $emails['adminActor']]);
+        usersExpect(count($self['items']) === 1, 'self search mismatch');
+        usersExpect($self['items'][0]['manageable'] === false, 'self is manageable');
+
+        $peer = AdminUsers::paginate($ids['adminActor'], ['search' => $emails['adminPeer']]);
+        usersExpect(count($peer['items']) === 1, 'peer search mismatch');
+        usersExpect($peer['items'][0]['manageable'] === false, 'peer admin is manageable');
+
+        $super = AdminUsers::paginate($ids['adminActor'], ['search' => $emails['superPeer']]);
+        usersExpect(count($super['items']) === 1, 'super search mismatch');
+        usersExpect($super['items'][0]['manageable'] === false, 'super_admin is manageable');
+
+        $target = AdminUsers::paginate($ids['adminActor'], ['search' => $emails['read']]);
+        usersExpect(count($target['items']) === 1, 'target search mismatch');
+        usersExpect($target['items'][0]['manageable'] === true, 'student target is not manageable');
+
+        return 'safe list';
+    });
+
+    usersCheck('Search covers names, e-mail, full name and literal wildcards', static function () use (
+        $ids,
+        $emails
+    ) {
+        $byFirst = AdminUsers::paginate($ids['adminActor'], ['search' => 'طالب']);
+        usersExpect(count($byFirst['items']) === 1, 'Arabic first-name search failed');
+        usersExpect((int) $byFirst['items'][0]['id'] === $ids['read'], 'Arabic search target mismatch');
+
+        $byFull = AdminUsers::paginate($ids['adminActor'], ['search' => 'طالب قائمة']);
+        usersExpect(count($byFull['items']) === 1, 'full-name search failed');
+
+        $byEmail = AdminUsers::paginate($ids['adminActor'], ['search' => strtoupper($emails['read'])]);
+        usersExpect(count($byEmail['items']) === 1, 'case-insensitive e-mail search failed');
+
+        $percent = AdminUsers::paginate($ids['adminActor'], ['search' => '%']);
+        usersExpect(count($percent['items']) === 1, 'literal % search returned the wrong count');
+        usersExpect(str_contains((string) $percent['items'][0]['email'], '%'), 'literal % search failed');
+
+        $underscore = AdminUsers::paginate($ids['adminActor'], ['search' => '_']);
+        usersExpect(count($underscore['items']) === 1, 'literal _ search returned the wrong count');
+        usersExpect(str_contains((string) $underscore['items'][0]['email'], '_'), 'literal _ search failed');
+
+        $backslash = AdminUsers::paginate($ids['adminActor'], ['search' => '\\']);
+        usersExpect($backslash['pagination']['total'] === 0, 'backslash was treated as a wildcard');
+
+        $bang = AdminUsers::paginate($ids['adminActor'], ['search' => '!']);
+        usersExpect($bang['pagination']['total'] === 0, 'escape character was not literal');
+
+        return '5 literals';
+    });
+
+    usersCheck('Filters and pagination normalize safely', static function () use (
+        $ids,
+        $emails
+    ) {
+        $students = AdminUsers::paginate($ids['adminActor'], ['role' => 'student']);
+        usersExpect($students['ok'] === true, 'role filter denied');
+        usersExpect($students['pagination']['total'] > 0, 'role filter returned no students');
+
+        foreach ($students['items'] as $item) {
+            usersExpect($item['role_name'] === 'student', 'role filter leaked another role');
+        }
+
+        $suspended = AdminUsers::paginate($ids['adminActor'], ['status' => 'suspended']);
+        usersExpect($suspended['pagination']['total'] === 1, 'suspended filter mismatch');
+        usersExpect((int) $suspended['items'][0]['id'] === $ids['suspended'], 'suspended target mismatch');
+
+        $both = AdminUsers::paginate($ids['adminActor'], [
+            'role'   => 'student',
+            'status' => 'suspended',
+        ]);
+        usersExpect($both['pagination']['total'] === 1, 'combined filter mismatch');
+
+        usersExpect(
+            AdminUsers::paginate($ids['adminActor'], ['role' => 'no-such-role'])['pagination']['total'] === 0,
+            'unknown role was accepted'
+        );
+        usersExpect(
+            AdminUsers::paginate($ids['adminActor'], ['status' => 'no-such-status'])['pagination']['total'] === 0,
+            'unknown status was accepted'
+        );
+        usersExpect(
+            AdminUsers::paginate($ids['adminActor'], ['role' => []])['pagination']['total'] === 0,
+            'array role filter was not rejected'
+        );
+        usersExpect(
+            AdminUsers::paginate($ids['adminActor'], ['search' => []])['pagination']['total'] === 0,
+            'array search filter was not rejected'
+        );
+
+        $defaults = AdminUsers::paginate($ids['adminActor'], ['page' => 0, 'per_page' => 0]);
+        usersExpect($defaults['pagination']['page'] === 1, 'page zero was not normalized');
+        usersExpect($defaults['pagination']['per_page'] === 25, 'per_page zero was not normalized');
+
+        $capped = AdminUsers::paginate($ids['adminActor'], ['per_page' => 1000]);
+        usersExpect($capped['pagination']['per_page'] === 100, 'per_page was not capped at 100');
+
+        $last = AdminUsers::paginate($ids['adminActor'], ['page' => 999, 'per_page' => 2]);
+        usersExpect($last['pagination']['page'] === $last['pagination']['pages'], 'page was not clamped');
+        usersExpect(count($last['items']) > 0, 'clamped page is empty');
+
+        $pageOne = AdminUsers::paginate($ids['adminActor'], ['page' => 1, 'per_page' => 2]);
+        $pageTwo = AdminUsers::paginate($ids['adminActor'], ['page' => 2, 'per_page' => 2]);
+        usersExpect(
+            $pageOne['items'][0]['id'] !== $pageTwo['items'][0]['id'],
+            'pagination did not advance'
+        );
+
+        $single = AdminUsers::paginate($ids['adminActor'], ['search' => $emails['read']]);
+        usersExpect($single['pagination']['total'] === 1, 'single target filter mismatch');
+
+        return 'filters';
+    });
+
+    usersCheck('Detail returns safe fields and honors the read scope', static function () use (
+        $ids
+    ) {
+        $detail = AdminUsers::find($ids['adminActor'], $ids['read']);
+
+        usersExpect($detail['ok'] === true, 'detail was denied');
+        usersExpect((int) $detail['user']['id'] === $ids['read'], 'detail id mismatch');
+        usersExpect((string) $detail['user']['role_name'] === 'student', 'detail role mismatch');
+        usersExpect($detail['user']['manageable'] === true, 'detail target is not manageable');
+        usersExpect(!array_key_exists('password_hash', $detail['user']), 'password hash exposed');
+        usersExpect(!array_key_exists('session_version', $detail['user']), 'session version exposed');
+        usersExpect($detail['user']['phone'] !== null, 'phone missing from detail');
+        usersExpect($detail['user']['bio'] !== null, 'bio missing from detail');
+
+        $super = AdminUsers::find($ids['adminActor'], $ids['superPeer']);
+        usersExpect($super['ok'] === true, 'admin cannot view a super_admin detail');
+        usersExpect($super['user']['role_name'] === 'super_admin', 'super detail role mismatch');
+        usersExpect($super['user']['manageable'] === false, 'super_admin is manageable');
+
+        $peer = AdminUsers::find($ids['adminActor'], $ids['adminPeer']);
+        usersExpect($peer['ok'] === true, 'admin cannot view a peer detail');
+        usersExpect($peer['user']['manageable'] === false, 'peer admin is manageable');
+
+        $self = AdminUsers::find($ids['adminActor'], $ids['adminActor']);
+        usersExpect($self['ok'] === true, 'admin cannot view own detail');
+        usersExpect($self['user']['manageable'] === false, 'self is manageable');
+
+        usersExpect(
+            AdminUsers::find($ids['adminActor'], 99999999)['reason'] === 'not_found',
+            'missing detail was not not_found'
+        );
+        usersExpect(
+            AdminUsers::find($ids['instructor'], $ids['read'])['reason'] === 'forbidden',
+            'instructor viewed a detail'
+        );
+
+        return 'detail';
+    });
+
+    usersCheck('Role option lists follow the policy', static function () use ($ids) {
+        $filter = AdminUsers::filterRoles($ids['adminActor']);
+        usersExpect($filter['ok'] === true, 'filterRoles was denied');
+
+        $filterNames = array_column($filter['roles'], 'name');
+        sort($filterNames, SORT_STRING);
+        $expected = ['admin', 'instructor', 'student', 'super_admin'];
+        sort($expected, SORT_STRING);
+        usersExpect($filterNames === $expected, 'filterRoles did not return every role');
+
+        $admin = AdminUsers::assignableRoles($ids['adminActor']);
+        usersExpect($admin['ok'] === true, 'admin assignableRoles was denied');
+        usersExpect(
+            array_column($admin['roles'], 'name') === ['instructor', 'student'],
+            'admin assignable roles mismatch'
+        );
+
+        $super = AdminUsers::assignableRoles($ids['superActor']);
+        usersExpect($super['ok'] === true, 'super assignableRoles was denied');
+        usersExpect(
+            array_column($super['roles'], 'name') === ['admin', 'instructor', 'student'],
+            'super assignable roles mismatch'
+        );
+
+        usersExpect(
+            AdminUsers::assignableRoles($ids['instructor'])['reason'] === 'forbidden',
+            'instructor received assignable roles'
+        );
+        usersExpect(
+            AdminUsers::filterRoles($ids['instructor'])['reason'] === 'forbidden',
+            'instructor received filter roles'
+        );
+
+        return '4/2/3';
+    });
+
+    usersCheck('Read access requires users.view and a valid actor', static function () use ($ids) {
+        usersExpect(
+            AdminUsers::paginate($ids['instructor'])['reason'] === 'forbidden',
+            'instructor listed users'
+        );
+        usersExpect(
+            AdminUsers::paginate(0)['reason'] === 'forbidden',
+            'zero actor listed users'
+        );
+        usersExpect(
+            AdminUsers::paginate(99999999)['reason'] === 'forbidden',
+            'missing actor listed users'
+        );
+        usersExpect(
+            AdminUsers::find($ids['student'], $ids['read'])['reason'] === 'forbidden',
+            'student viewed a detail'
+        );
+
+        return '4 denied';
+    });
+
+    // ---------------------------------------------------------- authorization
+
+    usersCheck('Writes deny self, peers, higher roles and non-managers', static function () use (
+        $ids
+    ) {
+        $cases = [
+            ['self', $ids['adminActor'], $ids['adminActor'], static fn (): array => AdminUsers::updateProfile(
+                $ids['adminActor'],
+                $ids['adminActor'],
+                ['first_name' => 'Denied']
+            ), 'forbidden'],
+            ['peer admin', $ids['adminActor'], $ids['adminPeer'], static fn (): array => AdminUsers::changeRole(
+                $ids['adminActor'],
+                $ids['adminPeer'],
+                'instructor'
+            ), 'forbidden'],
+            ['higher super', $ids['adminActor'], $ids['superPeer'], static fn (): array => AdminUsers::suspend(
+                $ids['adminActor'],
+                $ids['superPeer']
+            ), 'forbidden'],
+            ['super peer', $ids['superActor'], $ids['superPeer'], static fn (): array => AdminUsers::changeRole(
+                $ids['superActor'],
+                $ids['superPeer'],
+                'admin'
+            ), 'forbidden'],
+            ['instructor actor', $ids['instructor'], $ids['read'], static fn (): array => AdminUsers::suspend(
+                $ids['instructor'],
+                $ids['read']
+            ), 'forbidden'],
+            ['student actor', $ids['student'], $ids['read'], static fn (): array => AdminUsers::changeRole(
+                $ids['student'],
+                $ids['read'],
+                'student'
+            ), 'forbidden'],
+            ['missing target', $ids['adminActor'], 99999999, static fn (): array => AdminUsers::suspend(
+                $ids['adminActor'],
+                99999999
+            ), 'not_found'],
+            ['zero target', $ids['adminActor'], 0, static fn (): array => AdminUsers::suspend(
+                $ids['adminActor'],
+                0
+            ), 'not_found'],
+            ['zero actor', 0, $ids['read'], static fn (): array => AdminUsers::suspend(
+                0,
+                $ids['read']
+            ), 'forbidden'],
+        ];
+
+        foreach ($cases as $case) {
+            [$label, $actorId, $targetId, $callback, $reason] = $case;
+
+            if ($actorId > 0) {
+                usersSetSessionVersion($actorId);
+            }
+
+            $targetExists = $targetId > 0
+                && (int) DB::scalar('SELECT COUNT(*) FROM nv_users WHERE id = ?', [$targetId]) === 1;
+            $before       = $targetExists ? usersSnapshot($targetId) : null;
+            $auditBefore  = $targetExists ? usersAuditCount($targetId) : 0;
+            $result       = $callback();
+
+            usersExpect($result['ok'] === false, 'denied case passed: ' . $label);
+            usersExpect(($result['reason'] ?? '') === $reason, 'unexpected reason for ' . $label);
+
+            if ($targetExists) {
+                usersExpect(usersSnapshot($targetId) === $before, 'denied write changed ' . $label);
+                usersExpect(usersAuditCount($targetId) === $auditBefore, 'denied write audited ' . $label);
+            }
+        }
+
+        return count($cases) . ' denied';
+    });
+
+    usersCheck('An arbitrary actor cannot be selected without the bypass', static function () use (
+        $ids
+    ) {
+        $code = 'putenv(' . var_export('NV_CONFIG_FILE=' . NV_BASE_PATH . '/config/config.test.php', true) . ');'
+            . 'require ' . var_export(NV_BASE_PATH . '/app/bootstrap.php', true) . ';'
+            . '$result = App\\Services\\AdminUsers::updateProfile('
+            . $ids['adminActor'] . ', ' . $ids['read'] . ', ["first_name" => "Subprocess"]);'
+            . 'echo json_encode($result);';
+
+        $before      = usersSnapshot($ids['read']);
+        $auditBefore = usersAuditCount($ids['read']);
+
+        $process = usersOpenProcess($code);
+        $data    = usersReadProcess($process[0], $process[1]);
+
+        usersExpect($data['ok'] === false, 'no-bypass subprocess wrote a profile');
+        usersExpect(($data['reason'] ?? '') === 'forbidden', 'no-bypass subprocess reason mismatch');
+        usersExpect(usersSnapshot($ids['read']) === $before, 'no-bypass subprocess changed the target');
+        usersExpect(usersAuditCount($ids['read']) === $auditBefore, 'no-bypass subprocess audited');
+
+        return 'denied';
+    });
+
+    // -------------------------------------------------------------- profile
+
+    usersCheck('Profile updates only four fields and audits changed names', static function () use (
+        $ids
+    ) {
+        usersSetSessionVersion($ids['adminActor']);
+
+        $before = usersSnapshot($ids['profile']);
+        $auditBefore = usersAuditCount($ids['profile']);
+
+        $result = AdminUsers::updateProfile($ids['adminActor'], $ids['profile'], [
+            'first_name'      => 'طالب',
+            'last_name'       => 'محدث',
+            'phone'           => '+20 100 200 3000',
+            'bio'            => 'Profile updated',
+            'email'           => 'hacked@example.test',
+            'role_id'         => $ids['adminActor'],
+            'status'          => 'suspended',
+            'password_hash'   => 'hacked-hash',
+            'session_version' => 999,
+        ]);
+
+        usersExpect($result['ok'] === true, 'profile update failed');
+        usersExpect($result['changed'] === true, 'profile update reported no change');
+        usersExpect(!array_key_exists('user', $result), 'profile response leaked a user object');
+        usersExpect(!array_key_exists('email', $result), 'profile response leaked e-mail');
+
+        $after = usersSnapshot($ids['profile']);
+
+        usersExpect($after['first_name'] === 'طالب', 'first_name was not updated');
+        usersExpect($after['last_name'] === 'محدث', 'last_name was not updated');
+        usersExpect($after['phone'] === '+20 100 200 3000', 'phone was not updated');
+        usersExpect($after['bio'] === 'Profile updated', 'bio was not updated');
+        usersExpect($after['email'] === $before['email'], 'email was changed');
+        usersExpect($after['role_id'] === $before['role_id'], 'role was changed through profile');
+        usersExpect($after['status'] === $before['status'], 'status was changed through profile');
+        usersExpect($after['password_hash'] === $before['password_hash'], 'password hash was changed');
+        usersExpect($after['session_version'] === $before['session_version'], 'profile bumped session_version');
+
+        $audit = usersAuditRow($ids['profile'], AdminAudit::USER_PROFILE_UPDATE);
+        usersExpect($audit !== null, 'profile audit missing');
+        usersExpect((int) $audit['actor_user_id'] === $ids['adminActor'], 'profile audit actor mismatch');
+
+        $metadata = json_decode((string) $audit['metadata'], true);
+        usersExpect(is_array($metadata), 'profile audit metadata is not JSON');
+
+        $fields = $metadata['fields'];
+        sort($fields, SORT_STRING);
+        usersExpect(
+            $fields === ['bio', 'first_name', 'last_name', 'phone'],
+            'profile audit fields mismatch'
+        );
+        usersExpect((string) $audit['ip'] === '', 'CLI profile audit stored an IP');
+        usersExpect(usersAuditCount($ids['profile']) === $auditBefore + 1, 'profile audit count mismatch');
+
+        return 'four fields';
+    });
+
+    usersCheck('Profile ignores e-mail-only input and supports partial updates', static function () use (
+        $ids
+    ) {
+        usersSetSessionVersion($ids['adminActor']);
+
+        $before      = usersSnapshot($ids['profile']);
+        $auditBefore = usersAuditCount($ids['profile']);
+
+        $emailOnly = AdminUsers::updateProfile($ids['adminActor'], $ids['profile'], [
+            'email' => 'email-only@example.test',
+        ]);
+
+        usersExpect($emailOnly['ok'] === true, 'e-mail-only update failed');
+        usersExpect($emailOnly['changed'] === false, 'e-mail-only update was treated as a change');
+        usersExpect(usersSnapshot($ids['profile']) === $before, 'e-mail-only input changed the row');
+        usersExpect(usersAuditCount($ids['profile']) === $auditBefore, 'e-mail-only input audited');
+
+        $partial = AdminUsers::updateProfile($ids['adminActor'], $ids['profile'], [
+            'first_name' => 'PartialOnly',
+        ]);
+
+        usersExpect($partial['ok'] === true && $partial['changed'] === true, 'partial update failed');
+
+        $after = usersSnapshot($ids['profile']);
+        usersExpect($after['first_name'] === 'PartialOnly', 'partial first_name mismatch');
+        usersExpect($after['last_name'] === $before['last_name'], 'partial update changed last_name');
+        usersExpect($after['phone'] === $before['phone'], 'partial update changed phone');
+        usersExpect($after['bio'] === $before['bio'], 'partial update changed bio');
+        usersExpect($after['email'] === $before['email'], 'partial update changed email');
+
+        $audit = usersAuditRow($ids['profile'], AdminAudit::USER_PROFILE_UPDATE);
+        $metadata = json_decode((string) $audit['metadata'], true);
+        usersExpect($metadata['fields'] === ['first_name'], 'partial audit fields mismatch');
+
+        return 'partial';
+    });
+
+    usersCheck('Profile validation and no-op do not write or audit', static function () use ($ids) {
+        usersSetSessionVersion($ids['adminActor']);
+
+        $before      = usersSnapshot($ids['profile']);
+        $auditBefore = usersAuditCount($ids['profile']);
+
+        $invalidName = AdminUsers::updateProfile($ids['adminActor'], $ids['profile'], [
+            'first_name' => 'A',
+        ]);
+        usersExpect($invalidName['reason'] === 'validation', 'short name was accepted');
+        usersExpect(isset($invalidName['errors']['first_name']), 'short name error missing');
+
+        $invalidPhone = AdminUsers::updateProfile($ids['adminActor'], $ids['profile'], [
+            'phone' => 'abc',
+        ]);
+        usersExpect($invalidPhone['reason'] === 'validation', 'invalid phone was accepted');
+
+        $invalidBio = AdminUsers::updateProfile($ids['adminActor'], $ids['profile'], [
+            'bio' => str_repeat('x', 501),
+        ]);
+        usersExpect($invalidBio['reason'] === 'validation', 'oversized bio was accepted');
+
+        $invalidShape = AdminUsers::updateProfile($ids['adminActor'], $ids['profile'], [
+            'first_name' => ['bad'],
+        ]);
+        usersExpect($invalidShape['reason'] === 'validation', 'array name was accepted');
+
+        usersExpect(usersSnapshot($ids['profile']) === $before, 'invalid profile changed the row');
+        usersExpect(usersAuditCount($ids['profile']) === $auditBefore, 'invalid profile audited');
+
+        $noChange = AdminUsers::updateProfile($ids['adminActor'], $ids['profile'], [
+            'first_name' => $before['first_name'],
+            'last_name'  => $before['last_name'],
+            'phone'      => $before['phone'],
+            'bio'        => $before['bio'],
+        ]);
+
+        usersExpect($noChange['ok'] === true && $noChange['changed'] === false, 'no-op was not a no-op');
+        usersExpect(usersSnapshot($ids['profile']) === $before, 'no-op changed the row');
+        usersExpect(usersAuditCount($ids['profile']) === $auditBefore, 'no-op audited');
+
+        $empty = AdminUsers::updateProfile($ids['adminActor'], $ids['profile'], [
+            'phone' => '   ',
+            'bio'   => '   ',
+        ]);
+        usersExpect($empty['ok'] === true && $empty['changed'] === true, 'empty phone/bio update failed');
+
+        $cleared = usersSnapshot($ids['profile']);
+        usersExpect($cleared['phone'] === null, 'empty phone was not stored as null');
+        usersExpect($cleared['bio'] === null, 'empty bio was not stored as null');
+
+        return '4 rejected';
+    });
+
+    // ----------------------------------------------------------------- role
+
+    usersCheck('Admin changes a lower role and bumps session_version once', static function () use (
+        $ids,
+        $roleIds
+    ) {
+        $beforeVersion = usersSetSessionVersion($ids['adminActor']);
+        $before        = usersSnapshot($ids['role']);
+        $auditBefore   = usersAuditCount($ids['role'], AdminAudit::USER_ROLE_UPDATE);
+
+        $result = AdminUsers::changeRole($ids['adminActor'], $ids['role'], 'instructor');
+
+        usersExpect($result['ok'] === true && $result['changed'] === true, 'role change failed');
+        usersExpect(!array_key_exists('user', $result), 'role response leaked a user object');
+        usersExpect(!array_key_exists('email', $result), 'role response leaked e-mail');
+
+        $after = usersSnapshot($ids['role']);
+        usersExpect($after['role_id'] === $roleIds['instructor'], 'role id was not updated');
+        usersExpect(
+            $after['session_version'] === $before['session_version'] + 1,
+            'role change did not bump session_version exactly once'
+        );
+
+        $audit = usersAuditRow($ids['role'], AdminAudit::USER_ROLE_UPDATE);
+        usersExpect($audit !== null, 'role audit missing');
+        usersExpect((int) $audit['actor_user_id'] === $ids['adminActor'], 'role audit actor mismatch');
+
+        $metadata = json_decode((string) $audit['metadata'], true);
+        usersExpect($metadata['old_role'] === 'student', 'old role metadata mismatch');
+        usersExpect($metadata['new_role'] === 'instructor', 'new role metadata mismatch');
+        usersExpect(
+            usersAuditCount($ids['role'], AdminAudit::USER_ROLE_UPDATE) === $auditBefore + 1,
+            'role audit count mismatch'
+        );
+
+        $noOp = AdminUsers::changeRole($ids['adminActor'], $ids['role'], 'instructor');
+        usersExpect($noOp['ok'] === true && $noOp['changed'] === false, 'same-role no-op failed');
+        usersExpect(usersSnapshot($ids['role']) === $after, 'same-role no-op changed the row');
+        usersExpect(
+            usersAuditCount($ids['role'], AdminAudit::USER_ROLE_UPDATE) === $auditBefore + 1,
+            'same-role no-op audited'
+        );
+
+        return 'instructor +1';
+    });
+
+    usersCheck('Role assignment rules reject admin and super_admin', static function () use ($ids) {
+        usersSetSessionVersion($ids['adminActor']);
+
+        $before      = usersSnapshot($ids['role']);
+        $auditBefore = usersAuditCount($ids['role'], AdminAudit::USER_ROLE_UPDATE);
+
+        foreach (['admin', 'super_admin', 'not_a_role'] as $roleName) {
+            $result = AdminUsers::changeRole($ids['adminActor'], $ids['role'], $roleName);
+            usersExpect($result['ok'] === false, 'forbidden role was accepted: ' . $roleName);
+            usersExpect($result['reason'] === 'invalid_role', 'wrong reason for role ' . $roleName);
+        }
+
+        usersExpect(usersSnapshot($ids['role']) === $before, 'invalid role changed the row');
+        usersExpect(
+            usersAuditCount($ids['role'], AdminAudit::USER_ROLE_UPDATE) === $auditBefore,
+            'invalid role audited'
+        );
+
+        return '3 rejected';
+    });
+
+    usersCheck('Super changes a lower role and cannot create super_admin', static function () use (
+        $ids,
+        $roleIds
+    ) {
+        usersSetSessionVersion($ids['superActor']);
+        $before = usersSnapshot($ids['roleSuper']);
+
+        $result = AdminUsers::changeRole($ids['superActor'], $ids['roleSuper'], 'admin');
+        usersExpect($result['ok'] === true && $result['changed'] === true, 'super role change failed');
+
+        $after = usersSnapshot($ids['roleSuper']);
+        usersExpect($after['role_id'] === $roleIds['admin'], 'super role id mismatch');
+        usersExpect(
+            $after['session_version'] === $before['session_version'] + 1,
+            'super role change did not bump session_version'
+        );
+
+        $audit = usersAuditRow($ids['roleSuper'], AdminAudit::USER_ROLE_UPDATE);
+        usersExpect((int) $audit['actor_user_id'] === $ids['superActor'], 'super audit actor mismatch');
+        $metadata = json_decode((string) $audit['metadata'], true);
+        usersExpect($metadata['old_role'] === 'student', 'super old role mismatch');
+        usersExpect($metadata['new_role'] === 'admin', 'super new role mismatch');
+
+        $superRole = AdminUsers::changeRole($ids['superActor'], $ids['roleSuper'], 'super_admin');
+        usersExpect($superRole['ok'] === false, 'super_admin role was assigned');
+        usersExpect($superRole['reason'] === 'invalid_role', 'super_admin reason mismatch');
+
+        usersExpect(usersSnapshot($ids['roleSuper']) === $after, 'rejected super_admin changed the row');
+
+        return 'admin +1';
+    });
+
+    usersCheck('No-op and stale role writes do not write', static function () use ($ids) {
+        usersSetSessionVersion($ids['adminActor']);
+        $before = usersSnapshot($ids['role']);
+
+        $noOp = AdminUsers::changeRole($ids['adminActor'], $ids['role'], 'instructor');
+        usersExpect($noOp['ok'] === true && $noOp['changed'] === false, 'role no-op failed');
+        usersExpect(usersSnapshot($ids['role']) === $before, 'role no-op changed the row');
+
+        $adminVersion = (int) DB::scalar(
+            'SELECT session_version FROM nv_users WHERE id = ?',
+            [$ids['adminActor']]
+        );
+        $_SESSION['auth_session_version'] = max(0, $adminVersion - 1);
+
+        $auditBefore = usersAuditCount($ids['role'], AdminAudit::USER_ROLE_UPDATE);
+        $stale       = AdminUsers::changeRole($ids['adminActor'], $ids['role'], 'student');
+
+        usersExpect($stale['ok'] === false, 'stale role change was accepted');
+        usersExpect($stale['reason'] === 'stale_session', 'stale role reason mismatch');
+        usersExpect(usersSnapshot($ids['role']) === $before, 'stale role change wrote the row');
+        usersExpect(
+            usersAuditCount($ids['role'], AdminAudit::USER_ROLE_UPDATE) === $auditBefore,
+            'stale role change audited'
+        );
+
+        usersSetSessionVersion($ids['adminActor']);
+
+        return 'stale';
+    });
+
+    // --------------------------------------------------------------- status
+
+    usersCheck('Status changes bump session_version and audit each transition', static function () use (
+        $ids
+    ) {
+        usersSetSessionVersion($ids['adminActor']);
+        $before = usersSnapshot($ids['status']);
+
+        $suspend = AdminUsers::suspend($ids['adminActor'], $ids['status']);
+        usersExpect($suspend['ok'] === true && $suspend['changed'] === true, 'suspend failed');
+        usersExpect(!array_key_exists('user', $suspend), 'suspend response leaked a user object');
+
+        $suspended = usersSnapshot($ids['status']);
+        usersExpect($suspended['status'] === 'suspended', 'status was not suspended');
+        usersExpect(
+            $suspended['session_version'] === $before['session_version'] + 1,
+            'suspend did not bump session_version exactly once'
+        );
+
+        $suspendAudit = usersAuditRow($ids['status'], AdminAudit::USER_STATUS_SUSPEND);
+        usersExpect($suspendAudit !== null, 'suspend audit missing');
+        $metadata = json_decode((string) $suspendAudit['metadata'], true);
+        usersExpect($metadata['old_status'] === 'active', 'suspend old status mismatch');
+        usersExpect($metadata['new_status'] === 'suspended', 'suspend new status mismatch');
+
+        $noOp = AdminUsers::suspend($ids['adminActor'], $ids['status']);
+        usersExpect($noOp['ok'] === true && $noOp['changed'] === false, 'suspend no-op failed');
+        usersExpect(usersSnapshot($ids['status']) === $suspended, 'suspend no-op changed the row');
+
+        $activate = AdminUsers::activate($ids['adminActor'], $ids['status']);
+        usersExpect($activate['ok'] === true && $activate['changed'] === true, 'activate failed');
+
+        $active = usersSnapshot($ids['status']);
+        usersExpect($active['status'] === 'active', 'status was not activated');
+        usersExpect(
+            $active['session_version'] === $before['session_version'] + 2,
+            'activate did not bump session_version exactly once'
+        );
+
+        $activateAudit = usersAuditRow($ids['status'], AdminAudit::USER_STATUS_ACTIVATE);
+        usersExpect($activateAudit !== null, 'activate audit missing');
+        $metadata = json_decode((string) $activateAudit['metadata'], true);
+        usersExpect($metadata['old_status'] === 'suspended', 'activate old status mismatch');
+        usersExpect($metadata['new_status'] === 'active', 'activate new status mismatch');
+
+        $noOp = AdminUsers::activate($ids['adminActor'], $ids['status']);
+        usersExpect($noOp['ok'] === true && $noOp['changed'] === false, 'activate no-op failed');
+        usersExpect(usersSnapshot($ids['status']) === $active, 'activate no-op changed the row');
+
+        return '+2';
+    });
+
+    usersCheck('Invalid state and denied status writes do not write', static function () use ($ids) {
+        DB::execute('UPDATE nv_users SET status = ? WHERE id = ?', ['pending', $ids['pending']]);
+        usersSetSessionVersion($ids['adminActor']);
+
+        $pending = usersSnapshot($ids['pending']);
+        $auditBefore = usersAuditCount($ids['pending']);
+
+        $invalid = AdminUsers::activate($ids['adminActor'], $ids['pending']);
+        usersExpect($invalid['ok'] === false, 'invalid state was accepted');
+        usersExpect($invalid['reason'] === 'invalid_state', 'invalid state reason mismatch');
+        usersExpect(usersSnapshot($ids['pending']) === $pending, 'invalid state changed the row');
+        usersExpect(usersAuditCount($ids['pending']) === $auditBefore, 'invalid state audited');
+
+        $denied = [
+            ['self', $ids['adminActor'], $ids['adminActor']],
+            ['peer', $ids['adminActor'], $ids['adminPeer']],
+            ['super', $ids['adminActor'], $ids['superPeer']],
+            ['super peer', $ids['superActor'], $ids['superPeer']],
+            ['instructor', $ids['instructor'], $ids['status']],
+        ];
+
+        foreach ($denied as [$label, $actorId, $targetId]) {
+            usersSetSessionVersion($actorId);
+            $before = usersSnapshot($targetId);
+            $audit  = usersAuditCount($targetId);
+
+            $result = AdminUsers::suspend($actorId, $targetId);
+
+            usersExpect($result['ok'] === false, 'denied status write passed: ' . $label);
+            usersExpect($result['reason'] === 'forbidden', 'wrong reason for ' . $label);
+            usersExpect(usersSnapshot($targetId) === $before, 'denied status changed ' . $label);
+            usersExpect(usersAuditCount($targetId) === $audit, 'denied status audited ' . $label);
+        }
+
+        return 'invalid + 5 denied';
+    });
+
+    usersCheck('Stale actor sessions are rejected before any write', static function () use ($ids) {
+        $before      = usersSnapshot($ids['stale']);
+        $auditBefore = usersAuditCount($ids['stale']);
+
+        $adminVersion = (int) DB::scalar(
+            'SELECT session_version FROM nv_users WHERE id = ?',
+            [$ids['adminActor']]
+        );
+        $_SESSION['auth_session_version'] = max(0, $adminVersion - 1);
+
+        $profile = AdminUsers::updateProfile($ids['adminActor'], $ids['stale'], [
+            'first_name' => 'Stale',
+        ]);
+        usersExpect($profile['ok'] === false, 'stale profile write was accepted');
+        usersExpect($profile['reason'] === 'stale_session', 'stale profile reason mismatch');
+
+        unset($_SESSION['auth_session_version']);
+        $status = AdminUsers::suspend($ids['adminActor'], $ids['stale']);
+        usersExpect($status['ok'] === false, 'session-less status write was accepted');
+        usersExpect($status['reason'] === 'stale_session', 'session-less reason mismatch');
+
+        usersExpect(usersSnapshot($ids['stale']) === $before, 'stale write changed the row');
+        usersExpect(usersAuditCount($ids['stale']) === $auditBefore, 'stale write audited');
+
+        usersSetSessionVersion($ids['adminActor']);
+
+        return '2 denied';
+    });
+
+    usersCheck('A role change invalidates the target old session', static function () use ($ids) {
+        $target   = $ids['role'];
+        $oldRow   = DB::fetch('SELECT session_version FROM nv_users WHERE id = ?', [$target]);
+        usersExpect($oldRow !== null, 'session invalidation fixture missing');
+
+        $oldVersion = (int) $oldRow['session_version'];
+        $current    = usersSnapshot($target);
+
+        Auth::refresh();
+        $_SESSION['auth_user_id']         = $target;
+        $_SESSION['auth_session_version'] = $oldVersion - 1;
+        $_SESSION['auth_started_at']      = time();
+        $_SESSION['auth_last_seen']       = time();
+
+        usersExpect(Auth::user() === null, 'old target session was accepted');
+
+        Auth::refresh();
+        unset(
+            $_SESSION['auth_user_id'],
+            $_SESSION['auth_session_version'],
+            $_SESSION['auth_started_at'],
+            $_SESSION['auth_last_seen']
+        );
+
+        usersExpect($current['session_version'] > $oldVersion - 1, 'fixture session version is invalid');
+
+        return 'old rejected';
+    });
+
+    // ---------------------------------------------------------------- audit
+
+    usersCheck('Audit failures roll back profile, role and status writes', static function () use (
+        $ids
+    ) {
+        usersSetSessionVersion($ids['adminActor']);
+
+        $profileBefore = usersSnapshot($ids['rollbackProfile']);
+        $roleBefore    = usersSnapshot($ids['rollbackRole']);
+        $statusBefore  = usersSnapshot($ids['rollbackStatus']);
+
+        DB::execute('DROP TRIGGER IF EXISTS trg_phase3_users_audit_fail');
+        DB::execute(
+            "CREATE TRIGGER trg_phase3_users_audit_fail
+             BEFORE INSERT ON nv_activity_log
+             FOR EACH ROW
+             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'phase3 users audit failure'"
+        );
+
+        try {
+            usersExpectThrowsType(
+                static fn () => AdminUsers::updateProfile(
+                    $ids['adminActor'],
+                    $ids['rollbackProfile'],
+                    ['first_name' => 'Rollback']
+                ),
+                PDOException::class,
+                'profile audit failure did not propagate'
+            );
+
+            usersExpectThrowsType(
+                static fn () => AdminUsers::changeRole(
+                    $ids['adminActor'],
+                    $ids['rollbackRole'],
+                    'instructor'
+                ),
+                PDOException::class,
+                'role audit failure did not propagate'
+            );
+
+            usersExpectThrowsType(
+                static fn () => AdminUsers::suspend(
+                    $ids['adminActor'],
+                    $ids['rollbackStatus']
+                ),
+                PDOException::class,
+                'status audit failure did not propagate'
+            );
+        } finally {
+            DB::execute('DROP TRIGGER IF EXISTS trg_phase3_users_audit_fail');
+        }
+
+        usersExpect(usersSnapshot($ids['rollbackProfile']) === $profileBefore, 'profile rollback failed');
+        usersExpect(usersSnapshot($ids['rollbackRole']) === $roleBefore, 'role rollback failed');
+        usersExpect(usersSnapshot($ids['rollbackStatus']) === $statusBefore, 'status rollback failed');
+
+        usersExpect(usersAuditCount($ids['rollbackProfile']) === 0, 'profile rollback left an audit row');
+        usersExpect(usersAuditCount($ids['rollbackRole']) === 0, 'role rollback left an audit row');
+        usersExpect(usersAuditCount($ids['rollbackStatus']) === 0, 'status rollback left an audit row');
+
+        return '3 rolled back';
+    });
+
+    usersCheck('Audit rows contain no secrets, e-mail or IP addresses', static function () use (
+        $prefix,
+        $ids,
+        $emails
+    ) {
+        $rows = DB::fetchAll(
+            'SELECT action, metadata, ip
+             FROM nv_activity_log
+             WHERE actor_user_id IN (SELECT id FROM nv_users WHERE email LIKE ?)
+                OR (target_type = ? AND target_id IN (SELECT id FROM nv_users WHERE email LIKE ?))',
+            [$prefix . '%', 'user', $prefix . '%']
+        );
+
+        usersExpect($rows !== [], 'no fixture audit rows found');
+
+        $haystack = json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        usersExpect(is_string($haystack), 'could not encode audit rows');
+
+        foreach (array_values($emails) as $email) {
+            usersExpect(!str_contains($haystack, $email), 'e-mail leaked into audit');
+        }
+
+        foreach (['$2y$', 'token', 'session_id', 'csrf', 'hacked-hash'] as $secret) {
+            usersExpect(!str_contains($haystack, $secret), 'secret leaked into audit: ' . $secret);
+        }
+
+        foreach ($rows as $row) {
+            usersExpect((string) $row['ip'] === '', 'CLI audit stored an IP address');
+        }
+
+        return count($rows) . ' rows clean';
+    });
+
+    // ------------------------------------------------------------ permissions
+
+    usersCheck('Write authorization ignores the Auth permission cache', static function () use (
+        $ids,
+        $roleIds,
+        $permissionIds,
+        $baselinePermissions,
+        $emails
+    ) {
+        usersSetSessionVersion($ids['adminActor']);
+
+        $userProperty        = new ReflectionProperty(Auth::class, 'user');
+        $resolvedProperty    = new ReflectionProperty(Auth::class, 'resolved');
+        $permissionsProperty = new ReflectionProperty(Auth::class, 'permissions');
+
+        $userProperty->setAccessible(true);
+        $resolvedProperty->setAccessible(true);
+        $permissionsProperty->setAccessible(true);
+
+        $before      = usersSnapshot($ids['read']);
+        $auditBefore = usersAuditCount($ids['read']);
+
+        try {
+            $userProperty->setValue(null, [
+                'id'            => $ids['adminActor'],
+                'role_id'       => $roleIds['admin'],
+                'role_name'     => 'admin',
+                'role_label_ar' => 'مدير',
+                'role_label_en' => 'Admin',
+                'status'        => 'active',
+            ]);
+            $resolvedProperty->setValue(null, true);
+            $permissionsProperty->setValue(null, [
+                'admin.access',
+                'users.view',
+                'users.manage',
+            ]);
+
+            usersExpect(Auth::can('users.manage'), 'Auth cache fixture is not stale');
+
+            DB::execute(
+                'DELETE FROM nv_role_permissions WHERE role_id = ? AND permission_id = ?',
+                [$roleIds['admin'], $permissionIds['users.manage']]
+            );
+
+            $assignable = AdminUsers::assignableRoles($ids['adminActor']);
+            usersExpect($assignable['ok'] === false, 'Auth cache granted assignable roles');
+            usersExpect($assignable['reason'] === 'forbidden', 'assignable reason mismatch');
+
+            $write = AdminUsers::updateProfile($ids['adminActor'], $ids['read'], [
+                'first_name' => 'Cached',
+            ]);
+            usersExpect($write['ok'] === false, 'Auth cache granted a write');
+            usersExpect($write['reason'] === 'forbidden', 'cached write reason mismatch');
+
+            $read = AdminUsers::paginate($ids['adminActor'], ['search' => $emails['read']]);
+            usersExpect($read['ok'] === true, 'users.view was lost with users.manage');
+
+            usersExpect(usersSnapshot($ids['read']) === $before, 'cached write changed the target');
+            usersExpect(usersAuditCount($ids['read']) === $auditBefore, 'cached write audited');
+        } finally {
+            usersRestoreRolePermissions($roleIds['admin'], $baselinePermissions[$roleIds['admin']]);
+            $userProperty->setValue(null, null);
+            $resolvedProperty->setValue(null, false);
+            $permissionsProperty->setValue(null, []);
+            Auth::refresh();
+        }
+
+        return 'DB only';
+    });
+
+    usersCheck('Permissions are re-read after the actor role lock', static function () use (
+        $ids,
+        $roleIds,
+        $permissionIds,
+        $baselinePermissions,
+        $suffix
+    ) {
+        usersSetSessionVersion($ids['adminActor']);
+
+        $before      = usersSnapshot($ids['lock']);
+        $auditBefore = usersAuditCount($ids['lock']);
+
+        $ready  = NV_BASE_PATH . '/storage/temp/phase3.users.lock.' . $suffix . '.ready';
+        $roleId = $roleIds['admin'];
+        $permId = $permissionIds['users.manage'];
+
+        if (is_file($ready)) {
+            unlink($ready);
+        }
+
+        $code = 'require ' . var_export(NV_BASE_PATH . '/tests/bootstrap.php', true) . ';'
+            . '$pdo = App\\Core\\Database::connection();'
+            . '$pdo->beginTransaction();'
+            . '$pdo->prepare("SELECT id FROM nv_roles WHERE id = ? FOR UPDATE")->execute([' . $roleId . ']);'
+            . '$pdo->prepare("DELETE FROM nv_role_permissions WHERE role_id = ? AND permission_id = ?")'
+            . '->execute([' . $roleId . ', ' . $permId . ']);'
+            . 'file_put_contents(' . var_export($ready, true) . ', "ready");'
+            . 'usleep(1500000);'
+            . '$pdo->commit();'
+            . 'echo json_encode(["ok" => true]);';
+
+        $process = null;
+        $pipes   = [];
+
+        try {
+            [$process, $pipes] = usersOpenProcess($code);
+
+            $deadline = microtime(true) + 5;
+            while (!is_file($ready) && microtime(true) < $deadline) {
+                usleep(20000);
+            }
+
+            usersExpect(is_file($ready), 'lock helper did not become ready');
+
+            $start  = microtime(true);
+            $result = AdminUsers::changeRole($ids['adminActor'], $ids['lock'], 'instructor');
+            $waited = microtime(true) - $start;
+
+            usersExpect($result['ok'] === false, 'write passed while users.manage was being revoked');
+            usersExpect($result['reason'] === 'forbidden', 'lock race reason mismatch');
+            usersExpect(
+                $waited >= 0.8,
+                'write did not wait for the actor role lock (' . round($waited, 3) . 's)'
+            );
+
+            $read = AdminUsers::paginate($ids['adminActor'], ['per_page' => 1]);
+            usersExpect($read['ok'] === true, 'users.view was lost during the permission race');
+
+            $assignable = AdminUsers::assignableRoles($ids['adminActor']);
+            usersExpect($assignable['ok'] === false, 'revoked users.manage remained active');
+            usersExpect($assignable['reason'] === 'forbidden', 'revoked assignable reason mismatch');
+
+            $helper = usersReadProcess($process, $pipes);
+            $process = null;
+            $pipes   = [];
+
+            usersExpect($helper['ok'] === true, 'lock helper failed');
+            usersExpect(usersSnapshot($ids['lock']) === $before, 'race write changed the target');
+            usersExpect(usersAuditCount($ids['lock']) === $auditBefore, 'race write audited');
+        } finally {
+            if ($process !== null) {
+                usersTerminateProcess($process, $pipes);
+            }
+
+            if (is_file($ready)) {
+                unlink($ready);
+            }
+
+            usersRestoreRolePermissions($roleIds['admin'], $baselinePermissions[$roleIds['admin']]);
+            Auth::refresh();
+        }
+
+        return 'blocked then denied';
+    });
+
+    // ------------------------------------------------------------- concurrency
+
+    usersCheck('Concurrent status writes do not deadlock or double-increment', static function () use (
+        $ids
+    ) {
+        $before = usersSnapshot($ids['concurrency']);
+
+        $helper = 'require ' . var_export(NV_BASE_PATH . '/tests/bootstrap.php', true) . ';'
+            . 'require ' . var_export(NV_BASE_PATH . '/tests/support/admin-test-bypass.php', true) . ';'
+            . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 5");'
+            . '$_SESSION["auth_session_version"] = (int) App\\Core\\Database::scalar('
+            . '"SELECT session_version FROM nv_users WHERE id = ?", [%ACTOR%]);'
+            . 'echo json_encode(App\\Services\\AdminUsers::suspend(%ACTOR%, ' . $ids['concurrency'] . '));';
+
+        $first  = null;
+        $second = null;
+
+        try {
+            $first  = usersOpenProcess(str_replace('%ACTOR%', (string) $ids['adminActor'], $helper));
+            $second = usersOpenProcess(str_replace('%ACTOR%', (string) $ids['adminPeer'], $helper));
+
+            $firstResult  = usersReadProcess($first[0], $first[1]);
+            $secondResult = usersReadProcess($second[0], $second[1]);
+            $first  = null;
+            $second = null;
+
+            usersExpect($firstResult['ok'] === true, 'first concurrent suspend failed');
+            usersExpect($secondResult['ok'] === true, 'second concurrent suspend failed');
+
+            $after = usersSnapshot($ids['concurrency']);
+
+            usersExpect($after['status'] === 'suspended', 'concurrent status mismatch');
+            usersExpect(
+                $after['session_version'] === $before['session_version'] + 1,
+                'concurrent writes incremented session_version more than once'
+            );
+            usersExpect(
+                usersAuditCount($ids['concurrency'], AdminAudit::USER_STATUS_SUSPEND) >= 1,
+                'concurrent suspend was not audited'
+            );
+        } finally {
+            if ($first !== null) {
+                usersTerminateProcess($first[0], $first[1]);
+            }
+
+            if ($second !== null) {
+                usersTerminateProcess($second[0], $second[1]);
+            }
+        }
+
+        return '2 serialized';
+    });
+
+    usersCheck('Writes refuse to nest inside an existing transaction', static function () use ($ids) {
+        usersSetSessionVersion($ids['adminActor']);
+
+        $before      = usersSnapshot($ids['read']);
+        $auditBefore = usersAuditCount($ids['read']);
+
+        usersExpectThrowsType(
+            static function () use ($ids): void {
+                DB::transaction(static function () use ($ids): void {
+                    AdminUsers::updateProfile($ids['adminActor'], $ids['read'], [
+                        'first_name' => 'Nested',
+                    ]);
+                });
+            },
+            LogicException::class,
+            'nested write was accepted'
+        );
+
+        usersExpect(usersSnapshot($ids['read']) === $before, 'nested write changed the target');
+        usersExpect(usersAuditCount($ids['read']) === $auditBefore, 'nested write audited');
+
+        return 'LogicException';
+    });
+} finally {
+    DB::execute('DROP TRIGGER IF EXISTS trg_phase3_users_audit_fail');
+
+    foreach ($baselinePermissions as $roleId => $permissionIds) {
+        usersRestoreRolePermissions((int) $roleId, $permissionIds);
+    }
+
+    Auth::refresh();
+    unset(
+        $_SESSION['auth_user_id'],
+        $_SESSION['auth_session_version'],
+        $_SESSION['auth_started_at'],
+        $_SESSION['auth_last_seen']
+    );
+
+    usersCleanupFixtures($prefix);
+}
+
+// -------------------------------------------------------------------- report
+
+$passed = 0;
+$failed = 0;
+
+echo PHP_EOL . 'Novavix Academy — Phase 3 AdminUsers test suite' . PHP_EOL;
+echo str_repeat('-', 64) . PHP_EOL;
+
+foreach ($results as $result) {
+    if ($result['ok']) {
+        $passed++;
+        echo '[PASS] ' . $result['name'];
+        if ($result['detail'] !== '') {
+            echo ' — ' . $result['detail'];
+        }
+        echo PHP_EOL;
+    } else {
+        $failed++;
+        echo '[FAIL] ' . $result['name'] . ' — ' . $result['detail'] . PHP_EOL;
+    }
+}
+
+echo str_repeat('-', 64) . PHP_EOL;
+echo sprintf('Result: %d passed, %d failed, %d total', $passed, $failed, count($results)) . PHP_EOL;
+
+exit($failed === 0 ? 0 : 1);
