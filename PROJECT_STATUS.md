@@ -238,7 +238,7 @@ php bin/create-admin.php     # إنشاء أول حساب إداري تفاعل�
 | IP خلف Proxy | `Request::ip()`/`isHttps()` يثقان بـXFF/XFP فقط من `trusted_proxies` (فارغة افتراضياً، CIDR مدعوم) | رؤوس مزيفة متجاهلة، وسلسلة موثوقة تُحل للعميل |
 | Session GC | `session.gc_maxlifetime = max(idle, absolute) × 60` قبل `session_start` | 43200s ≥ 43200s |
 | إدخال كلمة المرور في Windows | فحص TTY و`stty` (بما فيه Git Bash)، تحذير صريح قبل الإدخال المرئي، ولا كلمة مرور في argv أو السجلات | تحذير ظاهر عند تعذّر الإخفاء |
-| اختبارات دائمة | أُضيفت 10 فحوص CLI و4 فحوص HTTP تغطي البنود أعلاه | 61/61 إجمالاً |
+| اختبارات دائمة | أُضيفت 8 فحوص CLI و4 فحوص HTTP تغطي البنود أعلاه | 61/61 إجمالاً |
 
 **الملفات الجديدة:** `app/Services/RateLimiter.php`, `database/migrations/003_security_hardening.sql`.  
 **الملفات المعدلة:** `app/Services/{Auth,Mailer,PasswordReset}.php`, `app/Core/{Logger,Request}.php`, `app/Controllers/AuthController.php`, `app/Views/auth/reset.php`, `app/bootstrap.php`, `bin/create-admin.php`, `config/config.php`, `tests/{run,auth,http-auth}.php`.
