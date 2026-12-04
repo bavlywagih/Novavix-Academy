@@ -13,6 +13,9 @@ require dirname(__DIR__) . '/app/bootstrap.php';
 
 use App\Services\GoogleIdToken;
 use App\Services\GoogleOAuth;
+use App\Services\GoogleAccount;
+use App\Services\Auth;
+use App\Core\Database;
 
 $results = [];
 
@@ -332,6 +335,124 @@ unset($_SESSION['_oauth_google']);
 if (is_file($cacheFile)) {
     unlink($cacheFile);
 }
+
+// ---------------------------------------------------------------------------
+// Account creation and linking (real database, mocked Google identity)
+// ---------------------------------------------------------------------------
+
+$suffix = (string) getmypid() . substr((string) time(), -4);
+$emailPrefix = 'phase2.google.' . $suffix;
+
+$identity = static fn (string $subject, string $email, string $first = 'Google', string $last = 'Student'): array => [
+    'provider'       => 'google',
+    'subject'        => $subject,
+    'email'          => $email,
+    'email_verified' => true,
+    'name'           => $first . ' ' . $last,
+    'given_name'     => $first,
+    'family_name'    => $last,
+];
+
+$newUser = GoogleAccount::signIn($identity('sub-' . $suffix . '-one', $emailPrefix . '.one@example.invalid', 'Mona', 'Ali'));
+$newUserRow = $newUser['ok']
+    ? Database::fetch(
+        'SELECT u.id, u.email, u.password_hash, r.name AS role_name
+         FROM nv_users u JOIN nv_roles r ON r.id = u.role_id WHERE u.id = ?',
+        [$newUser['user_id']]
+    )
+    : null;
+
+googleCheck(
+    'A new Google user gets a student account',
+    $newUser['ok'] === true && $newUser['created'] === true
+        && $newUserRow !== null
+        && $newUserRow['role_name'] === 'student'
+        && $newUserRow['email'] === $emailPrefix . '.one@example.invalid'
+        && $newUserRow['password_hash'] !== '',
+    $newUser['ok'] ? 'role: ' . (string) ($newUserRow['role_name'] ?? '?') : 'reason: ' . $newUser['reason']
+);
+
+$repeat = GoogleAccount::signIn($identity('sub-' . $suffix . '-one', $emailPrefix . '.one@example.invalid', 'Mona', 'Ali'));
+$repeatCount = (int) Database::scalar('SELECT COUNT(*) FROM nv_users WHERE email = ?', [$emailPrefix . '.one@example.invalid']);
+
+googleCheck(
+    'A repeated Google subject resolves to the same account',
+    $repeat['ok'] === true && $repeat['created'] === false
+        && $repeat['user_id'] === $newUser['user_id']
+        && $repeatCount === 1,
+    $repeat['ok'] ? 'same user, no duplicate' : 'reason: ' . $repeat['reason']
+);
+
+$local = Auth::createUser([
+    'first_name'            => 'Local',
+    'last_name'             => 'Student',
+    'email'                 => $emailPrefix . '.local@example.invalid',
+    'password'              => 'TestPassw0rd!',
+    'password_confirmation' => 'TestPassw0rd!',
+], 'student');
+$localId = (int) ($local['id'] ?? 0);
+
+$emailExists = GoogleAccount::signIn($identity('sub-' . $suffix . '-local', $emailPrefix . '.local@example.invalid'));
+
+googleCheck(
+    'An existing local email is never auto-linked or duplicated',
+    $local['ok'] === true
+        && $emailExists['ok'] === false
+        && $emailExists['reason'] === 'email_exists'
+        && GoogleAccount::forUser($localId) === null
+        && (int) Database::scalar('SELECT COUNT(*) FROM nv_users WHERE email = ?', [$emailPrefix . '.local@example.invalid']) === 1,
+    $emailExists['ok'] ? 'auto-linked' : 'reason: ' . $emailExists['reason']
+);
+
+$link = GoogleAccount::link($localId, $identity('sub-' . $suffix . '-local-google', $emailPrefix . '.local.google@example.invalid'));
+$linkedRow = GoogleAccount::forUser($localId);
+
+googleCheck(
+    'Google links after an authenticated local login',
+    $link['ok'] === true && $link['already'] === false
+        && $linkedRow !== null
+        && $linkedRow['provider'] === 'google'
+        && $linkedRow['provider_subject'] === 'sub-' . $suffix . '-local-google',
+    $link['ok'] ? 'linked' : 'reason: ' . $link['reason']
+);
+
+$otherLocal = Auth::createUser([
+    'first_name'            => 'Other',
+    'last_name'             => 'Student',
+    'email'                 => $emailPrefix . '.other@example.invalid',
+    'password'              => 'TestPassw0rd!',
+    'password_confirmation' => 'TestPassw0rd!',
+], 'student');
+$otherId = (int) ($otherLocal['id'] ?? 0);
+
+$taken = GoogleAccount::link($otherId, $identity('sub-' . $suffix . '-local-google', $emailPrefix . '.local.google@example.invalid'));
+$secondLink = GoogleAccount::link($localId, $identity('sub-' . $suffix . '-different', $emailPrefix . '.different@example.invalid'));
+
+googleCheck(
+    'A Google identity cannot be linked to two local users',
+    $taken['ok'] === false && $taken['reason'] === 'identity_taken',
+    $taken['ok'] ? 'linked to second user' : 'reason: ' . $taken['reason']
+);
+googleCheck(
+    'One local user cannot hold two Google identities',
+    $secondLink['ok'] === false && $secondLink['reason'] === 'already_linked',
+    $secondLink['ok'] ? 'replaced link' : 'reason: ' . $secondLink['reason']
+);
+
+$wrongUnlink = GoogleAccount::unlink($localId, 'WrongPassw0rd!');
+$unlink = GoogleAccount::unlink($localId, 'TestPassw0rd!');
+
+googleCheck(
+    'Unlinking requires the current password',
+    $wrongUnlink['ok'] === false && $wrongUnlink['reason'] === 'password'
+        && $unlink['ok'] === true
+        && GoogleAccount::forUser($localId) === null,
+    $wrongUnlink['ok'] ? 'accepted wrong password' : 'protected'
+);
+
+// Clean every fixture created above (identities cascade with the users).
+Database::execute('DELETE FROM nv_users WHERE email LIKE ?', [$emailPrefix . '%']);
+Database::execute('DELETE FROM nv_rate_limits WHERE bucket = ?', ['google_register']);
 
 $passed = 0;
 foreach ($results as $row) {

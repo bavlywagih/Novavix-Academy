@@ -8,6 +8,8 @@ use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\Auth;
+use App\Services\GoogleAccount;
+use App\Services\GoogleOAuth;
 
 /**
  * Authenticated account area: profile, password and session controls.
@@ -112,6 +114,8 @@ final class AccountController extends Controller
             'old'       => $old,
             'errors'    => $errors,
             'canAdmin'  => Auth::can('admin.access'),
+            'google'    => GoogleAccount::forUser((int) $user['id']),
+            'googleConfigured' => (new GoogleOAuth())->configured(),
             'joined'    => date('Y-m-d', strtotime((string) $user['created_at'])),
             'bodyClass' => 'page-account',
         ], $status);

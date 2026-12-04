@@ -32,6 +32,11 @@ $router->get('/register', 'AuthController@registerForm', [$guest]);
 $router->post('/register', 'AuthController@register', [$guest, $csrf]);
 $router->post('/logout', 'AuthController@logout', [$auth, $csrf]);
 
+// Google OpenID Connect. The callback is reachable without the guest/auth
+// middleware because the signed, single-use state decides what it may do.
+$router->get('/auth/google', 'GoogleAuthController@start', [$guest]);
+$router->get('/auth/google/callback', 'GoogleAuthController@callback');
+
 // Password recovery
 $router->get('/forgot-password', 'AuthController@forgotForm');
 $router->post('/forgot-password', 'AuthController@forgot', [$csrf]);
@@ -42,6 +47,8 @@ $router->post('/reset-password', 'AuthController@reset', [$csrf]);
 $router->get('/account', 'AccountController@show', [$auth]);
 $router->post('/account/profile', 'AccountController@updateProfile', [$auth, $csrf]);
 $router->post('/account/password', 'AccountController@changePassword', [$auth, $csrf]);
+$router->get('/account/google/link', 'GoogleAuthController@link', [$auth]);
+$router->post('/account/google/unlink', 'GoogleAuthController@unlink', [$auth, $csrf]);
 
 // Phase 1 authorization checkpoint (full dashboard starts in Phase 2)
 $router->get('/admin', 'AdminController@index', [
