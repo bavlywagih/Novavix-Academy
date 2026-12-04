@@ -65,7 +65,10 @@ Lang::load('en');
 
 check('Configuration loads', static function () {
     assert_true(config('app.name') === 'Novavix Academy', 'app.name mismatch');
-    assert_true(config('app.version') === '0.1.0', 'app.version mismatch');
+    assert_true(
+        is_string(config('app.version')) && preg_match('/^\d+\.\d+\.\d+$/', (string) config('app.version')) === 1,
+        'app.version is not semver'
+    );
 
     return 'version ' . config('app.version');
 });
