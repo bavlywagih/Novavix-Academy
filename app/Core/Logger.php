@@ -98,7 +98,7 @@ final class Logger
 
     private static function isSensitiveKey(string $key): bool
     {
-        return preg_match('/(pass|secret|token|api[_-]?key|authorization|cookie|csrf|session)/i', $key) === 1;
+        return preg_match('/(pass|secret|token|api[_-]?key|authorization|cookie|csrf|session|trace|args)/i', $key) === 1;
     }
 
     /**
@@ -125,13 +125,48 @@ final class Logger
         self::log('info', $message, $context);
     }
 
-    public static function exception(Throwable $exception): void
+    /**
+     * Log an exception without ever persisting stack-trace arguments.
+     *
+     * PHP's getTraceAsString() (and getTrace()) can include function arguments.
+     * Those arguments may contain passwords, reset tokens, CSRF tokens or
+     * session identifiers, so they must never reach the log. We therefore build
+     * frames from the safe fields only: file, line, class, type and function.
+     *
+     * @param array<string, mixed> $context Extra diagnostics, scrubbed by log().
+     */
+    public static function exception(Throwable $exception, array $context = []): void
     {
-        self::error($exception->getMessage(), [
-            'type'  => get_class($exception),
-            'file'  => $exception->getFile(),
-            'line'  => $exception->getLine(),
-            'trace' => $exception->getTraceAsString(),
-        ]);
+        // A caller-supplied trace/args/frames value must not reintroduce raw
+        // arguments, so drop those keys before adding our safe frame list.
+        unset($context['trace'], $context['args'], $context['frames']);
+
+        self::error($exception->getMessage(), array_merge($context, [
+            'type'   => get_class($exception),
+            'file'   => $exception->getFile(),
+            'line'   => $exception->getLine(),
+            'frames' => self::traceFrames($exception),
+        ]));
+    }
+
+    /**
+     * @return array<int, array{file: string|null, line: int|null, class: string|null, type: string|null, function: string|null}>
+     */
+    private static function traceFrames(Throwable $exception): array
+    {
+        $frames = [];
+
+        foreach ($exception->getTrace() as $frame) {
+            $frames[] = [
+                'file'     => isset($frame['file']) ? self::redact((string) $frame['file']) : null,
+                'line'     => isset($frame['line']) ? (int) $frame['line'] : null,
+                'class'    => isset($frame['class']) ? (string) $frame['class'] : null,
+                'type'     => isset($frame['type']) ? (string) $frame['type'] : null,
+                'function' => isset($frame['function']) ? (string) $frame['function'] : null,
+                // Deliberately no 'args': they can contain secrets.
+            ];
+        }
+
+        return $frames;
     }
 }

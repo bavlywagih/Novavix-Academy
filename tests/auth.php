@@ -62,6 +62,24 @@ function cleanup(string $prefix = 'phase1.qa.'): void
     );
 }
 
+/**
+ * Throw from a function that received a password. With argument capture
+ * enabled, the raw trace would contain this value.
+ */
+function qa_exception_with_password(string $password): void
+{
+    throw new RuntimeException('qa exception password probe');
+}
+
+/**
+ * Throw from a function that received a reset token. With argument capture
+ * enabled, the raw trace would contain this value.
+ */
+function qa_exception_with_token(string $token): void
+{
+    throw new RuntimeException('qa exception token probe');
+}
+
 $email       = testEmail('main');
 $password    = 'Secret12345';
 $newPassword = 'Changed98765';
@@ -394,6 +412,123 @@ try {
         expect(!isset(json_decode($mailRecord, true)['body']), 'mail body was logged');
 
         return 'app context + URI + mail metadata redacted';
+    });
+
+    check('Exception logs omit password and reset-token arguments', static function () {
+        $password = 'QaExcPass.' . bin2hex(random_bytes(8));
+        $token    = bin2hex(random_bytes(32));
+        $marker   = 'qa.exception.args.' . bin2hex(random_bytes(4));
+
+        // Simulate the vulnerable server setting to prove Logger::exception()
+        // is safe on its own, not merely because PHP omits arguments.
+        $previousArgs = ini_get('zend.exception_ignore_args');
+        ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            try {
+                qa_exception_with_password($password);
+            } catch (Throwable $exception) {
+                Logger::exception($exception, ['marker' => $marker]);
+            }
+
+            try {
+                qa_exception_with_token($token);
+            } catch (Throwable $exception) {
+                Logger::exception($exception, ['marker' => $marker]);
+            }
+        } finally {
+            ini_set('zend.exception_ignore_args', $previousArgs === false ? '0' : (string) $previousArgs);
+        }
+
+        $appFile = NV_BASE_PATH . '/storage/logs/app-' . date('Y-m-d') . '.log';
+        expect(is_file($appFile), 'application log missing');
+
+        $records = [];
+        foreach (array_reverse(file($appFile, FILE_IGNORE_NEW_LINES) ?: []) as $line) {
+            $record = json_decode($line, true);
+            if (is_array($record) && ($record['context']['marker'] ?? '') === $marker) {
+                $records[] = $record;
+            }
+        }
+
+        expect(count($records) === 2, 'expected two exception log records');
+
+        $payload = (string) json_encode($records, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        expect(strpos($payload, $password) === false, 'password leaked into the exception log');
+        expect(strpos($payload, substr($password, 0, 15)) === false, 'password prefix leaked into the exception log');
+        expect(strpos($payload, $token) === false, 'reset token leaked into the exception log');
+        expect(strpos($payload, substr($token, 0, 15)) === false, 'reset token prefix leaked into the exception log');
+        expect(strpos($payload, '"args"') === false, 'trace arguments were retained');
+        expect(strpos($payload, '"trace"') === false, 'raw trace string was retained');
+
+        foreach ($records as $record) {
+            $context = $record['context'] ?? [];
+
+            expect(($context['type'] ?? '') === RuntimeException::class, 'exception class missing');
+            expect(($context['file'] ?? '') !== '', 'exception file missing');
+            expect((int) ($context['line'] ?? 0) > 0, 'exception line missing');
+            expect(isset($context['frames']) && is_array($context['frames']) && $context['frames'] !== [], 'safe frames missing');
+
+            foreach ($context['frames'] as $frame) {
+                expect(is_array($frame), 'invalid trace frame');
+                expect(!array_key_exists('args', $frame), 'trace frame contains arguments');
+            }
+        }
+
+        return 'arguments dropped; class, file, line and frames kept';
+    });
+
+    check('Exception context is scrubbed without losing diagnostics', static function () {
+        $password = 'QaCtxPass.' . bin2hex(random_bytes(8));
+        $token    = bin2hex(random_bytes(32));
+        $marker   = 'qa.exception.context.' . bin2hex(random_bytes(4));
+
+        try {
+            qa_exception_with_password($password);
+        } catch (Throwable $exception) {
+            Logger::exception($exception, [
+                'marker'   => $marker,
+                'password' => $password,
+                'token'    => $token,
+                'note'     => 'https://example.test/reset?token=' . $token . '#token=' . $token,
+                'nested'   => ['secret' => $password],
+                // Caller-supplied raw traces must not override safe frames.
+                'trace'    => 'raw args ' . $password,
+                'args'     => [$password],
+                'frames'   => [['args' => [$password]]],
+            ]);
+        }
+
+        $appFile = NV_BASE_PATH . '/storage/logs/app-' . date('Y-m-d') . '.log';
+        expect(is_file($appFile), 'application log missing');
+
+        $record = null;
+        foreach (array_reverse(file($appFile, FILE_IGNORE_NEW_LINES) ?: []) as $line) {
+            $decoded = json_decode($line, true);
+            if (is_array($decoded) && ($decoded['context']['marker'] ?? '') === $marker) {
+                $record = $decoded;
+                break;
+            }
+        }
+
+        expect($record !== null, 'exception context record not found');
+
+        $payload = (string) json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        expect(strpos($payload, $password) === false, 'password leaked into exception context');
+        expect(strpos($payload, substr($password, 0, 15)) === false, 'password prefix leaked into exception context');
+        expect(strpos($payload, $token) === false, 'reset token leaked into exception context');
+        expect(strpos($payload, substr($token, 0, 15)) === false, 'reset token prefix leaked into exception context');
+        expect(strpos($payload, '[redacted]') !== false, 'redaction marker missing');
+        expect(strpos($payload, '"trace"') === false, 'caller-supplied raw trace was retained');
+        expect(strpos($payload, '"args"') === false, 'caller-supplied arguments were retained');
+
+        $context = $record['context'] ?? [];
+        expect(($context['type'] ?? '') === RuntimeException::class, 'exception class missing');
+        expect(($context['file'] ?? '') !== '', 'exception file missing');
+        expect((int) ($context['line'] ?? 0) > 0, 'exception line missing');
+        expect(isset($context['frames']) && is_array($context['frames']), 'safe frames missing');
+
+        return 'context redacted; class, file, line and frames kept';
     });
 
     check('Rate limiter blocks and expires', static function () {

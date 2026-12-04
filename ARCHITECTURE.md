@@ -1,6 +1,6 @@
 # Novavix Academy — البنية المعمارية
 
-> آخر تحديث: 2026-12-04 · الإصدار 0.2.1 · المرحلة 1 + تقوية الأمان
+> آخر تحديث: 2026-12-04 · الإصدار 0.2.2 · المرحلة 1 + تقوية الأمان
 
 مرجع القرارات التقنية للمنصة، ومخطط قاعدة البيانات الكامل، وخطة النشر.
 
@@ -351,7 +351,7 @@ POST /{locale}/login
 
 ### 17.4 إعدادات جديدة (`config/config.php`)
 
-`app.version=0.2.1`، وضمن `security`: `login_max_attempts=5`, `login_lockout_minutes=15`, `session_idle_minutes=120`, `session_absolute_minutes=720`, `reset_ttl_minutes=60`, `password_min_length=8`, `reset_request_max_attempts=3`, `reset_request_ip_max_attempts=10`, `reset_request_window_minutes=15`, `registration_max_attempts=10`, `registration_window_minutes=60`, `trusted_proxies=[]`.
+`app.version=0.2.2`، وضمن `security`: `login_max_attempts=5`, `login_lockout_minutes=15`, `session_idle_minutes=120`, `session_absolute_minutes=720`, `reset_ttl_minutes=60`, `password_min_length=8`, `reset_request_max_attempts=3`, `reset_request_ip_max_attempts=10`, `reset_request_window_minutes=15`, `registration_max_attempts=10`, `registration_window_minutes=60`, `trusted_proxies=[]`.
 
 ### 17.5 الخصوصية في استعادة كلمة المرور
 
@@ -369,6 +369,18 @@ POST /{locale}/login
 - `Request::ip()` يثق بـ`X-Forwarded-For` فقط إذا كان `REMOTE_ADDR` ضمن `security.trusted_proxies` (فارغة افتراضياً، وتدعم CIDR)، ويقرأ السلسلة من اليمين لليسار.
 - `session.gc_maxlifetime` يُضبط في `bootstrap.php` على `max(idle, absolute) × 60` قبل بدء الجلسة، فلا يحذف PHP ملفات جلسات ما زالت صالحة وفق سياسة التطبيق.
 
+### 17.5.2 تسجيل الاستثناءات الآمن (0.2.2)
+
+`Logger::exception(Throwable $e, array $context = [])` لا يستخدم `getTraceAsString()` مطلقاً. السبب أن التتبّع النصي (وكذلك `getTrace()`) يتضمن قيم Arguments عندما يكون `zend.exception_ignore_args=Off`، وقد تكون كلمة مرور أو رمز استعادة أو رمز CSRF أو معرف جلسة، ولا يستطيع `Logger::redact()` تنقيح قيم حرة داخل النص.
+
+البديل المنفّذ:
+
+- بناء `frames` من الحقول الآمنة فقط: `file`, `line`, `class`, `type`, `function`. لا يوجد مفتاح `args`.
+- تسجيل `type` (اسم الصنف)، ورسالة الاستثناء بعد `redact()`، و`file`، و`line`، و`frames`، وبقية السياق بعد `scrub()`.
+- حذف أي `trace` أو `args` أو `frames` يمررها المستدعي قبل إضافة الإطارات الآمنة، فلا يمكن إعادة إدخال Arguments عبر السياق.
+- `app/bootstrap.php` يضبط `ini_set('zend.exception_ignore_args', '1')` قبل معالجات الأخطاء كطبقة دفاع إضافية. الإعداد `PHP_INI_ALL`، ويُوصى بضبطه `On` في `php.ini`/FPM أيضاً، لكن **الإصلاح لا يعتمد عليه**: الاختبار يعطّله مؤقتاً ويظل السجل آمناً.
+- المعالج العام يمرر الاستثناء لصفحة 500 فقط عند `debug`، ولوحة التتبّع في `errors/500.php` لا تُعرض إلا عندما `app.env=local`؛ الإنتاج لا يعرض Trace حتى مع إعداد `debug` خاطئ.
+
 ### 17.6 أدوات CLI
 
 - `bin/migrate.php`: ينشئ `nv_schema_migrations` إن لزم، وينفّذ الملفات غير المسجلة بالترتيب، ويطبع النتيجة. آمن للتكرار.
@@ -381,13 +393,15 @@ POST /{locale}/login
 - `tests/http-auth.php` يغطي التدفقات عبر HTTP ويعمل cleanup لبيانات `phase1.http.*` ويحذف ملف الكوكيز.
 - فحوص المتصفح تستخدم viewport حقيقياً عبر CDP (لا تصغير نافذة)، وتنشئ حساب `phase1.ui.*` ثم يُحذف.
 
-### 17.8 اختبارات تقوية الأمان (0.2.1)
+### 17.8 اختبارات تقوية الأمان (0.2.1 و0.2.2)
 
-المجموع **61/61**: `tests/run.php` 21، `tests/auth.php` 21، `tests/http-auth.php` 19.
+المجموع **63/63**: `tests/run.php` 21، `tests/auth.php` 23، `tests/http-auth.php` 19.
 
 أُضيف تحديداً: التحقق الزمني المتكافئ للبريد غير الموجود (7 عينات، 0.97x)، غياب الرمز من سجلي التطبيق والبريد، حد طلبات الاستعادة وإبطال الرمز السابق، انتهاء نافذة الحد، تجديد الجلسة ورفض الكوكي القديم، وصول كل دور لـ`/admin`، تجاهل/احترام رؤوس الـProxy، إبطال الجلسة بعد المهلة المطلقة، تقييد التسجيل، وحجب أدوات CLI الداخلية عبر الويب.
 
-### 17.9 تشغيل ما بعد 0.2.1
+في 0.2.2 أُضيف فحصان: استثناء داخل دالة تستقبل كلمة مرور، واستثناء آخر يستقبل رمز استعادة، مع تعطيل `zend.exception_ignore_args` مؤقتاً لمحاكاة الإعداد الخطر. يُقرأ السجل الفعلي ويُتحقق من خلوّه من القيمة الكاملة ومن أول 15 حرفاً، ومن خلوّ السياق من `trace`/`args`، مع بقاء `type`/`file`/`line`/`frames`. فحص ثانٍ يمرر كلمة مرور ورمزاً وسياقاً متداخلاً ورابط `token=` و`trace` خاماً، ويتحقق من تنقيحها جميعاً.
+
+### 17.9 تشغيل ما بعد 0.2.2
 
 ```bash
 php bin/migrate.php        # يطبّق 003_security_hardening.sql (nv_rate_limits)
@@ -396,4 +410,4 @@ php tests/auth.php
 php tests/http-auth.php
 ```
 
-> **قبل الإنتاج:** وصّل SMTP (لأن سجل البريد لم يعد يحوي الرابط)، دوّر سجل Apache القديم، واستخدم `%U` في `LogFormat`، وأضف عناوين الـProxy الحقيقية إلى `trusted_proxies` عند الحاجة.
+> **قبل الإنتاج:** ضع `zend.exception_ignore_args=On` في `php.ini`/FPM (طبقة إضافية فوق حماية `Logger`)، وصّل SMTP (لأن سجل البريد لم يعد يحوي الرابط)، دوّر سجل Apache القديم، واستخدم `%U` في `LogFormat`، وأضف عناوين الـProxy الحقيقية إلى `trusted_proxies` عند الحاجة.

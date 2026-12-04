@@ -14,7 +14,8 @@ $exception = $exception ?? null;
             <a class="btn btn-nv" href="<?= e(url()) ?>"><?= icon('home', 'btn-icon') ?><?= e(__('common.back_home')) ?></a>
         </div>
 
-        <?php if ($exception instanceof Throwable): ?>
+        <?php // Local development only: production must never expose a trace, even if debug is misconfigured. ?>
+        <?php if ($exception instanceof Throwable && config('app.env') === 'local'): ?>
             <div class="debug-panel">
                 <h2><?= e(__('errors.500_debug')) ?></h2>
                 <p class="mono"><?= e(get_class($exception)) ?>: <?= e($exception->getMessage()) ?></p>

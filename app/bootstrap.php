@@ -57,6 +57,12 @@ ini_set('display_errors', $isDebug ? '1' : '0');
 ini_set('display_startup_errors', $isDebug ? '1' : '0');
 ini_set('log_errors', '0');
 
+// Defense in depth: never capture function arguments inside exception traces.
+// Logger::exception() already omits arguments, so this is not the only guard,
+// but it also protects traces built by third-party code. PHP_INI_ALL, so it
+// can be applied at runtime and should also be set in the server's php.ini.
+ini_set('zend.exception_ignore_args', '1');
+
 // Convert PHP warnings/notices into exceptions so nothing is silently ignored.
 set_error_handler(static function (int $severity, string $message, string $file = '', int $line = 0): bool {
     if (!(error_reporting() & $severity)) {
