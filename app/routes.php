@@ -9,6 +9,7 @@ declare(strict_types=1);
  */
 
 use App\Core\Router;
+use App\Http\Middleware\AdminApiGate;
 use App\Http\Middleware\Authenticate;
 use App\Http\Middleware\Guest;
 use App\Http\Middleware\Permission;
@@ -50,11 +51,25 @@ $router->post('/account/password', 'AccountController@changePassword', [$auth, $
 $router->post('/account/google/link', 'GoogleAuthController@link', [$auth, $csrf]);
 $router->post('/account/google/unlink', 'GoogleAuthController@unlink', [$auth, $csrf]);
 
-// Phase 1 authorization checkpoint (full dashboard starts in Phase 2)
+// Admin area
 $router->get('/admin', 'AdminController@index', [
     $auth,
     new Role(['super_admin', 'admin']),
     new Permission('admin.access'),
+]);
+
+// Read-only user directory. Both endpoints require admin.access and users.view;
+// the JSON endpoint repeats every check and answers with structured errors
+// instead of an HTML redirect/error page.
+$router->get('/admin/users', 'AdminUsersController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('users.view'),
+]);
+
+$router->get('/admin/users/data', 'AdminUsersController@data', [
+    new AdminApiGate(['admin.access', 'users.view']),
 ]);
 
 $router->fallback('SiteController@notFound');

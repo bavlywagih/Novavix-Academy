@@ -9,7 +9,7 @@ use App\Core\Response;
 use App\Services\Auth;
 
 /**
- * Phase 1 authorization checkpoint. The full dashboard is Phase 2.
+ * Admin area landing page: the authenticated actor's role and permissions.
  */
 final class AdminController extends Controller
 {
@@ -36,10 +36,11 @@ final class AdminController extends Controller
         }
 
         return $this->view('admin.index', [
-            'seo'       => $this->seo(__('auth.admin.title'), __('auth.admin.lead')),
-            'roleLabel' => locale() === 'ar' ? $role['label_ar'] : $role['label_en'],
-            'permissions' => $labels,
-            'bodyClass' => 'page-admin',
+            'seo'          => $this->seo(__('auth.admin.title'), __('auth.admin.lead')),
+            'roleLabel'    => locale() === 'ar' ? $role['label_ar'] : $role['label_en'],
+            'permissions'  => $labels,
+            'canViewUsers' => Auth::can('admin.access') && Auth::can('users.view'),
+            'bodyClass'    => 'page-admin page-admin-dashboard',
         ]);
     }
 }

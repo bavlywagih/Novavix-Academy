@@ -96,5 +96,8 @@ $bootstrap  = is_rtl()
     <script src="<?= e(asset('assets/vendor/jquery.min.js')) ?>"></script>
     <script src="<?= e(asset('assets/vendor/bootstrap/bootstrap.bundle.min.js')) ?>"></script>
     <script src="<?= e(asset('assets/js/app.js')) ?>"></script>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-users ') !== false): ?>
+        <script src="<?= e(asset('assets/js/admin-users.js')) ?>"></script>
+    <?php endif; ?>
 </body>
 </html>
