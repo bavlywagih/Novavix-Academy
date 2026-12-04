@@ -20,6 +20,10 @@ use App\Services\AdminPolicy;
 use App\Services\AdminUsers;
 use App\Services\Auth;
 
+final class UsersSkip extends RuntimeException
+{
+}
+
 $results = [];
 
 function usersCheck(string $name, callable $test): void
@@ -29,6 +33,13 @@ function usersCheck(string $name, callable $test): void
     try {
         $detail    = $test();
         $results[] = ['name' => $name, 'ok' => true, 'detail' => is_string($detail) ? $detail : ''];
+    } catch (UsersSkip $exception) {
+        $results[] = [
+            'name'    => $name,
+            'ok'      => true,
+            'skipped' => true,
+            'detail'  => $exception->getMessage(),
+        ];
     } catch (Throwable $exception) {
         $results[] = ['name' => $name, 'ok' => false, 'detail' => $exception->getMessage()];
     }
@@ -56,6 +67,38 @@ function usersExpectThrowsType(callable $callback, string $class, string $messag
     }
 
     throw new RuntimeException($message);
+}
+
+/**
+ * The audit and overlap tests create temporary triggers. Check the account's
+ * grants before any CREATE TRIGGER so an environment without the privilege
+ * produces an explicit skip instead of a half-run test.
+ */
+function usersCanCreateTrigger(): bool
+{
+    static $allowed = null;
+
+    if ($allowed !== null) {
+        return $allowed;
+    }
+
+    try {
+        $grants = DB::connection()->query('SHOW GRANTS')->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $exception) {
+        return $allowed = false;
+    }
+
+    foreach ($grants as $grant) {
+        $line = strtoupper(implode(' ', array_map('strval', array_values($grant))));
+
+        if (str_contains($line, 'ALL PRIVILEGES')
+            || preg_match('/\bTRIGGER\b/', $line) === 1
+        ) {
+            return $allowed = true;
+        }
+    }
+
+    return $allowed = false;
 }
 
 /**
@@ -355,6 +398,9 @@ try {
     $ids['rollbackStatus']   = usersCreateUser($roleIds['student'], 'active', 'rollbackStatus', $prefix);
     $ids['lock']             = usersCreateUser($roleIds['student'], 'active', 'lock', $prefix);
     $ids['concurrency']      = usersCreateUser($roleIds['student'], 'active', 'concurrency', $prefix);
+    $ids['concurrencyA']     = usersCreateUser($roleIds['student'], 'active', 'concurrencyA', $prefix);
+    $ids['concurrencyB']     = usersCreateUser($roleIds['student'], 'active', 'concurrencyB', $prefix);
+    $ids['sessionTarget']    = usersCreateUser($roleIds['student'], 'active', 'sessionTarget', $prefix);
     $ids['suspended']        = usersCreateUser($roleIds['student'], 'suspended', 'suspended', $prefix);
 
     $ids['read'] = usersCreateUser(
@@ -1139,21 +1185,105 @@ try {
         return '2 denied';
     });
 
-    usersCheck('A role change invalidates the target old session', static function () use ($ids) {
-        $target   = $ids['role'];
-        $oldRow   = DB::fetch('SELECT session_version FROM nv_users WHERE id = ?', [$target]);
-        usersExpect($oldRow !== null, 'session invalidation fixture missing');
+    usersCheck('Session version must be present, integer and positive', static function () use ($ids) {
+        $target      = $ids['stale'];
+        $before      = usersSnapshot($target);
+        $auditBefore = usersAuditCount($target);
 
-        $oldVersion = (int) $oldRow['session_version'];
-        $current    = usersSnapshot($target);
+        $cases = [
+            ['missing', null, false],
+            ['zero', 0, true],
+            ['negative', -1, true],
+            ['invalid string', 'not-a-version', true],
+            ['float', 1.5, true],
+            ['array', [1], true],
+            ['boolean', true, true],
+        ];
+
+        foreach ($cases as $case) {
+            [$label, $value, $set] = $case;
+
+            unset($_SESSION['auth_session_version']);
+
+            if ($set) {
+                $_SESSION['auth_session_version'] = $value;
+            }
+
+            $result = AdminUsers::suspend($ids['adminActor'], $target);
+
+            usersExpect($result['ok'] === false, 'invalid session was accepted: ' . $label);
+            usersExpect(
+                $result['reason'] === 'stale_session',
+                'wrong rejection reason for ' . $label
+            );
+            usersExpect(usersSnapshot($target) === $before, 'invalid session changed ' . $label);
+            usersExpect(usersAuditCount($target) === $auditBefore, 'invalid session audited ' . $label);
+        }
+
+        usersSetSessionVersion($ids['adminActor']);
+
+        return count($cases) . ' rejected';
+    });
+
+    usersCheck('A role change invalidates only the target old session end-to-end', static function () use (
+        $ids,
+        $roleIds
+    ) {
+        $target      = $ids['sessionTarget'];
+        $before      = usersSnapshot($target);
+        $actorBefore = usersSnapshot($ids['adminActor']);
+        $auditBefore = usersAuditCount($target);
+
+        usersSetSessionVersion($ids['adminActor']);
 
         Auth::refresh();
         $_SESSION['auth_user_id']         = $target;
-        $_SESSION['auth_session_version'] = $oldVersion - 1;
+        $_SESSION['auth_session_version'] = $before['session_version'];
         $_SESSION['auth_started_at']      = time();
         $_SESSION['auth_last_seen']       = time();
 
-        usersExpect(Auth::user() === null, 'old target session was accepted');
+        $targetUser = Auth::user();
+        usersExpect(
+            $targetUser !== null && (int) $targetUser['id'] === $target,
+            'target session was not valid before the role change'
+        );
+
+        $result = AdminUsers::changeRole($ids['adminActor'], $target, 'instructor');
+        usersExpect($result['ok'] === true && $result['changed'] === true, 'role change failed');
+
+        $after      = usersSnapshot($target);
+        $actorAfter = usersSnapshot($ids['adminActor']);
+
+        usersExpect($after['role_id'] === $roleIds['instructor'], 'target role was not changed');
+        usersExpect(
+            $after['session_version'] === $before['session_version'] + 1,
+            'target session was not invalidated exactly once'
+        );
+        usersExpect(
+            $actorAfter['session_version'] === $actorBefore['session_version'],
+            'actor session version changed'
+        );
+        usersExpect(usersAuditCount($target) === $auditBefore + 1, 'role audit count mismatch');
+
+        Auth::refresh();
+        $_SESSION['auth_user_id']         = $target;
+        $_SESSION['auth_session_version'] = $before['session_version'];
+        $_SESSION['auth_started_at']      = time();
+        $_SESSION['auth_last_seen']       = time();
+
+        usersExpect(Auth::user() === null, 'old target session was accepted after the role change');
+
+        Auth::refresh();
+        $_SESSION['auth_user_id']         = $ids['adminActor'];
+        $_SESSION['auth_session_version'] = $actorAfter['session_version'];
+        $_SESSION['auth_started_at']      = time();
+        $_SESSION['auth_last_seen']       = time();
+
+        $actorUser = Auth::user();
+        usersExpect(
+            $actorUser !== null && (int) $actorUser['id'] === $ids['adminActor'],
+            'actor session was invalidated'
+        );
 
         Auth::refresh();
         unset(
@@ -1163,9 +1293,7 @@ try {
             $_SESSION['auth_last_seen']
         );
 
-        usersExpect($current['session_version'] > $oldVersion - 1, 'fixture session version is invalid');
-
-        return 'old rejected';
+        return 'target +1, actor intact';
     });
 
     // ---------------------------------------------------------------- audit
@@ -1173,6 +1301,10 @@ try {
     usersCheck('Audit failures roll back profile, role and status writes', static function () use (
         $ids
     ) {
+        if (!usersCanCreateTrigger()) {
+            throw new UsersSkip('TRIGGER privilege unavailable; audit rollback test skipped.');
+        }
+
         usersSetSessionVersion($ids['adminActor']);
 
         $profileBefore = usersSnapshot($ids['rollbackProfile']);
@@ -1473,6 +1605,169 @@ try {
         return '2 serialized';
     });
 
+    usersCheck('Concurrent writes on different targets overlap without deadlock', static function () use (
+        $ids,
+        $suffix
+    ) {
+        if (!usersCanCreateTrigger()) {
+            throw new UsersSkip('TRIGGER privilege unavailable; overlap concurrency test skipped.');
+        }
+
+        $firstTarget  = $ids['concurrencyA'];
+        $secondTarget = $ids['concurrencyB'];
+        $firstActor   = $ids['adminActor'];
+        $secondActor  = $ids['superActor'];
+
+        $firstBefore  = usersSnapshot($firstTarget);
+        $secondBefore = usersSnapshot($secondTarget);
+        $firstAudit   = usersAuditCount($firstTarget, AdminAudit::USER_STATUS_SUSPEND);
+        $secondAudit  = usersAuditCount($secondTarget, AdminAudit::USER_STATUS_SUSPEND);
+
+        $base    = NV_BASE_PATH . '/storage/temp/phase3.users.overlap.' . $suffix;
+        $barrier = $base . '.barrier';
+        $readyA  = $base . '.readyA';
+        $readyB  = $base . '.readyB';
+        $files   = [$barrier, $readyA, $readyB];
+
+        foreach ($files as $file) {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+
+        $trigger = 'trg_phase3_users_overlap_sleep';
+
+        $helper = static function (int $actorId, int $targetId, string $readyFile) use ($barrier): string {
+            return 'require ' . var_export(NV_BASE_PATH . '/tests/bootstrap.php', true) . ';'
+                . 'require ' . var_export(NV_BASE_PATH . '/tests/support/admin-test-bypass.php', true) . ';'
+                . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 5");'
+                . '$_SESSION["auth_session_version"] = (int) App\\Core\\Database::scalar('
+                . '"SELECT session_version FROM nv_users WHERE id = ?", [' . $actorId . ']);'
+                . 'file_put_contents(' . var_export($readyFile, true) . ', "ready");'
+                . '$deadline = microtime(true) + 5;'
+                . 'while (!is_file(' . var_export($barrier, true) . ')) {'
+                . '    if (microtime(true) >= $deadline) {'
+                . '        echo json_encode(["ok" => false, "reason" => "barrier_timeout"]);'
+                . '        exit(1);'
+                . '    }'
+                . '    usleep(10000);'
+                . '}'
+                . '$start = microtime(true);'
+                . '$result = App\\Services\\AdminUsers::suspend(' . $actorId . ', ' . $targetId . ');'
+                . '$end = microtime(true);'
+                . 'echo json_encode(["result" => $result, "start" => $start, "end" => $end]);';
+        };
+
+        $first  = null;
+        $second = null;
+
+        try {
+            DB::execute('DROP TRIGGER IF EXISTS ' . $trigger);
+            DB::execute(
+                'CREATE TRIGGER ' . $trigger . '
+                 BEFORE UPDATE ON nv_users
+                 FOR EACH ROW
+                 SET @phase3_overlap_sleep = IF(
+                     NEW.id IN (' . $firstTarget . ', ' . $secondTarget . '),
+                     SLEEP(0.8),
+                     0
+                 )'
+            );
+
+            $first  = usersOpenProcess($helper($firstActor, $firstTarget, $readyA));
+            $second = usersOpenProcess($helper($secondActor, $secondTarget, $readyB));
+
+            $deadline = microtime(true) + 5;
+
+            while ((!is_file($readyA) || !is_file($readyB)) && microtime(true) < $deadline) {
+                usleep(20000);
+            }
+
+            usersExpect(is_file($readyA) && is_file($readyB), 'overlap helpers did not become ready');
+
+            file_put_contents($barrier, 'go');
+
+            $firstResult  = usersReadProcess($first[0], $first[1]);
+            $first        = null;
+            $secondResult = usersReadProcess($second[0], $second[1]);
+            $second       = null;
+
+            usersExpect(
+                ($firstResult['result']['ok'] ?? false) === true,
+                'first overlap write failed'
+            );
+            usersExpect(
+                ($secondResult['result']['ok'] ?? false) === true,
+                'second overlap write failed'
+            );
+            usersExpect(
+                ($firstResult['result']['changed'] ?? false) === true,
+                'first overlap write was a no-op'
+            );
+            usersExpect(
+                ($secondResult['result']['changed'] ?? false) === true,
+                'second overlap write was a no-op'
+            );
+
+            $startA = (float) ($firstResult['start'] ?? 0);
+            $endA   = (float) ($firstResult['end'] ?? 0);
+            $startB = (float) ($secondResult['start'] ?? 0);
+            $endB   = (float) ($secondResult['end'] ?? 0);
+            $waited = $endA - $startA;
+            $other  = $endB - $startB;
+            $overlap = min($endA, $endB) - max($startA, $startB);
+
+            usersExpect($waited >= 0.6, 'first write did not wait on the overlap trigger');
+            usersExpect($other >= 0.6, 'second write did not wait on the overlap trigger');
+            usersExpect($overlap > 0.4, 'writes did not overlap in time');
+
+            $firstAfter  = usersSnapshot($firstTarget);
+            $secondAfter = usersSnapshot($secondTarget);
+
+            usersExpect($firstAfter['status'] === 'suspended', 'first overlap target status mismatch');
+            usersExpect($secondAfter['status'] === 'suspended', 'second overlap target status mismatch');
+            usersExpect(
+                $firstAfter['session_version'] === $firstBefore['session_version'] + 1,
+                'first overlap target session version mismatch'
+            );
+            usersExpect(
+                $secondAfter['session_version'] === $secondBefore['session_version'] + 1,
+                'second overlap target session version mismatch'
+            );
+            usersExpect(
+                usersAuditCount($firstTarget, AdminAudit::USER_STATUS_SUSPEND) === $firstAudit + 1,
+                'first overlap target audit count mismatch'
+            );
+            usersExpect(
+                usersAuditCount($secondTarget, AdminAudit::USER_STATUS_SUSPEND) === $secondAudit + 1,
+                'second overlap target audit count mismatch'
+            );
+
+            return sprintf(
+                'overlap %.2fs; waits %.2fs/%.2fs',
+                $overlap,
+                $waited,
+                $other
+            );
+        } finally {
+            if ($first !== null) {
+                usersTerminateProcess($first[0], $first[1]);
+            }
+
+            if ($second !== null) {
+                usersTerminateProcess($second[0], $second[1]);
+            }
+
+            foreach ($files as $file) {
+                if (is_file($file)) {
+                    unlink($file);
+                }
+            }
+
+            DB::execute('DROP TRIGGER IF EXISTS ' . $trigger);
+        }
+    });
+
     usersCheck('Writes refuse to nest inside an existing transaction', static function () use ($ids) {
         usersSetSessionVersion($ids['adminActor']);
 
@@ -1493,11 +1788,71 @@ try {
 
         usersExpect(usersSnapshot($ids['read']) === $before, 'nested write changed the target');
         usersExpect(usersAuditCount($ids['read']) === $auditBefore, 'nested write audited');
+        usersExpect(!DB::connection()->inTransaction(), 'nested profile left a transaction open');
+
+        return 'LogicException';
+    });
+
+    usersCheck('Role changes refuse to nest inside an existing transaction', static function () use ($ids) {
+        usersSetSessionVersion($ids['adminActor']);
+
+        $target      = $ids['rollbackRole'];
+        $before      = usersSnapshot($target);
+        $auditBefore = usersAuditCount($target);
+
+        usersExpectThrowsType(
+            static function () use ($ids, $target): void {
+                DB::transaction(static function () use ($ids, $target): void {
+                    AdminUsers::changeRole($ids['adminActor'], $target, 'instructor');
+                });
+            },
+            LogicException::class,
+            'nested role change was accepted'
+        );
+
+        usersExpect(usersSnapshot($target) === $before, 'nested role change modified the target');
+        usersExpect(usersAuditCount($target) === $auditBefore, 'nested role change audited');
+        usersExpect(!DB::connection()->inTransaction(), 'nested role change left a transaction open');
+
+        return 'LogicException';
+    });
+
+    usersCheck('Status changes refuse to nest inside an existing transaction', static function () use ($ids) {
+        usersSetSessionVersion($ids['adminActor']);
+
+        $target      = $ids['rollbackStatus'];
+        $before      = usersSnapshot($target);
+        $auditBefore = usersAuditCount($target);
+
+        usersExpectThrowsType(
+            static function () use ($ids, $target): void {
+                DB::transaction(static function () use ($ids, $target): void {
+                    AdminUsers::suspend($ids['adminActor'], $target);
+                });
+            },
+            LogicException::class,
+            'nested status change was accepted'
+        );
+
+        usersExpect(usersSnapshot($target) === $before, 'nested status change modified the target');
+        usersExpect(usersAuditCount($target) === $auditBefore, 'nested status change audited');
+        usersExpect(!DB::connection()->inTransaction(), 'nested status change left a transaction open');
 
         return 'LogicException';
     });
 } finally {
-    DB::execute('DROP TRIGGER IF EXISTS trg_phase3_users_audit_fail');
+    if (usersCanCreateTrigger()) {
+        DB::execute('DROP TRIGGER IF EXISTS trg_phase3_users_audit_fail');
+        DB::execute('DROP TRIGGER IF EXISTS trg_phase3_users_overlap_sleep');
+    }
+
+    foreach (['.barrier', '.readyA', '.readyB'] as $extension) {
+        $file = NV_BASE_PATH . '/storage/temp/phase3.users.overlap.' . $suffix . $extension;
+
+        if (is_file($file)) {
+            unlink($file);
+        }
+    }
 
     foreach ($baselinePermissions as $roleId => $permissionIds) {
         usersRestoreRolePermissions((int) $roleId, $permissionIds);
@@ -1516,13 +1871,20 @@ try {
 
 // -------------------------------------------------------------------- report
 
-$passed = 0;
-$failed = 0;
+$passed  = 0;
+$failed  = 0;
+$skipped = 0;
 
 echo PHP_EOL . 'Novavix Academy — Phase 3 AdminUsers test suite' . PHP_EOL;
 echo str_repeat('-', 64) . PHP_EOL;
 
 foreach ($results as $result) {
+    if (!empty($result['skipped'])) {
+        $skipped++;
+        echo '[SKIP] ' . $result['name'] . ' — ' . $result['detail'] . PHP_EOL;
+        continue;
+    }
+
     if ($result['ok']) {
         $passed++;
         echo '[PASS] ' . $result['name'];
@@ -1537,6 +1899,12 @@ foreach ($results as $result) {
 }
 
 echo str_repeat('-', 64) . PHP_EOL;
-echo sprintf('Result: %d passed, %d failed, %d total', $passed, $failed, count($results)) . PHP_EOL;
+echo sprintf(
+    'Result: %d passed, %d failed, %d skipped, %d total',
+    $passed,
+    $failed,
+    $skipped,
+    count($results)
+) . PHP_EOL;
 
 exit($failed === 0 ? 0 : 1);

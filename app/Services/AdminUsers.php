@@ -262,7 +262,7 @@ final class AdminUsers
                 return ['ok' => true, 'changed' => false];
             }
 
-            Database::execute(
+            $affected = Database::execute(
                 'UPDATE nv_users
                  SET first_name = ?, last_name = ?, phone = ?, bio = ?
                  WHERE id = ?',
@@ -274,6 +274,10 @@ final class AdminUsers
                     $targetUserId,
                 ]
             );
+
+            if ($affected !== 1) {
+                throw new RuntimeException('Administrative profile update changed an unexpected row count.');
+            }
 
             AdminAudit::record(
                 $actorUserId,
@@ -532,7 +536,9 @@ final class AdminUsers
             return self::failure('not_found');
         }
 
-        if (self::sessionVersion() !== (int) $actor['session_version']) {
+        $sessionVersion = self::sessionVersion();
+
+        if ($sessionVersion === null || $sessionVersion !== (int) $actor['session_version']) {
             return self::failure('stale_session');
         }
 
@@ -839,9 +845,22 @@ final class AdminUsers
         return trim((string) preg_replace('/\s+/u', ' ', $name));
     }
 
-    private static function sessionVersion(): int
+    private static function sessionVersion(): ?int
     {
-        return (int) ($_SESSION['auth_session_version'] ?? 0);
+        if (!isset($_SESSION)
+            || !is_array($_SESSION)
+            || !array_key_exists('auth_session_version', $_SESSION)
+        ) {
+            return null;
+        }
+
+        $version = $_SESSION['auth_session_version'];
+
+        if (!is_int($version) || $version <= 0) {
+            return null;
+        }
+
+        return $version;
     }
 
     private static function assertNoActiveTransaction(): void
