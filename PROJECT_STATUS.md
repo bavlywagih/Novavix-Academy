@@ -1,8 +1,8 @@
 # Novavix Academy — حالة المشروع
 
 > آخر تحديث: 2026-12-04
-> الإصدار: **0.3.0** — المرحلة 1 + Google OAuth (المرحلة 2)
-> الحالة: **Google OAuth مكتمل ومُختبر، بانتظار مراجعتك وموافقتك الصريحة قبل أي مرحلة تالية**
+> الإصدار: **0.3.1** — المرحلة 1 + Google OAuth (المرحلة 2) + إصلاح تسجيل الـquery
+> الحالة: **Google OAuth مكتمل ومُختبر، مع إصلاح مسجّل لـAuthorization Code، بانتظار مراجعتك وموافقتك الصريحة قبل أي مرحلة تالية**
 
 ---
 
@@ -239,7 +239,7 @@ php bin/create-admin.php     # إنشاء أول حساب إداري تفاعل�
 | IP خلف Proxy | `Request::ip()`/`isHttps()` يثقان بـXFF/XFP فقط من `trusted_proxies` (فارغة افتراضياً، CIDR مدعوم) | رؤوس مزيفة متجاهلة، وسلسلة موثوقة تُحل للعميل |
 | Session GC | `session.gc_maxlifetime = max(idle, absolute) × 60` قبل `session_start` | 43200s ≥ 43200s |
 | إدخال كلمة المرور في Windows | فحص TTY و`stty` (بما فيه Git Bash)، تحذير صريح قبل الإدخال المرئي، ولا كلمة مرور في argv أو السجلات | تحذير ظاهر عند تعذّر الإخفاء |
-| اختبارات دائمة | أُضيفت 8 فحوص CLI و4 فحوص HTTP تغطي البنود أعلاه | 61/61 وقتها (الإجمالي الحالي 93/93 بعد المرحلة 2) |
+| اختبارات دائمة | أُضيفت 8 فحوص CLI و4 فحوص HTTP تغطي البنود أعلاه | 61/61 وقتها (الإجمالي الحالي 97/97 بعد المرحلة 2 وإصلاح 0.3.1) |
 
 **الملفات الجديدة:** `app/Services/RateLimiter.php`, `database/migrations/003_security_hardening.sql`.
 **الملفات المعدلة:** `app/Services/{Auth,Mailer,PasswordReset}.php`, `app/Core/{Logger,Request}.php`, `app/Controllers/AuthController.php`, `app/Views/auth/reset.php`, `app/bootstrap.php`, `bin/create-admin.php`, `config/config.php`, `tests/{run,auth,http-auth}.php`.
@@ -320,7 +320,7 @@ GET  /{locale}/auth/google/callback?code&state
 | المطالبات | `iss` (Google فقط)، `aud`/`azp`، `exp`، `iat`، `nonce`، `email_verified=true`، `sub` |
 | الصلاحيات | لا يُقرأ أي دور من Google؛ الإنشاء `student` دائماً، و`Auth::can()` يبقى مصدر الحقيقة |
 | الأسرار | `client_id`/`client_secret`/`redirect_uri` في `config.local.php` فقط، والقيم الافتراضية فارغة |
-| السجلات | لا تُسجَّل الأكواد أو الرموز أو الأسرار أو `state`/`nonce`؛ فقط الحدث ومعرّف المستخدم وسبب آمن |
+| السجلات | `Logger` يسجّل **مسار الطلب فقط** بلا Query String أو Fragment، فلا يظهر `code`/`state`/`nonce`/الرموز/الأسرار حتى لو أضافها Google إلى الرابط؛ ويبقى الحدث التشغيلي وسبب آمن ومعرّف المستخدم |
 | الحدود | إنشاء حسابات Google الجديدة محدود بنفس حد التسجيل (10/IP لكل 60 دقيقة) |
 
 **الملفات الجديدة:** `database/migrations/004_google_oauth.sql`, `app/Services/{GoogleOAuth,GoogleIdToken,GoogleAccount}.php`, `app/Controllers/GoogleAuthController.php`, `tests/google-oauth.php`.
@@ -343,6 +343,41 @@ GET  /{locale}/auth/google/callback?code&state
 ```
 
 بدون هذه القيم يظل الزر ظاهراً ويعيد رسالة آمنة «غير مفعّل بعد» ولا يحاول أي اتصال. لا توجد أي بيانات تجريبية في الكود.
+
+### 4.10 إصلاح تسجيل Authorization Code في سجل التطبيق (0.3.1)
+
+اكتُشف في المراجعة أن `Logger` كان يحفظ `REQUEST_URI` كاملاً، وأن قائمة المفاتيح الحساسة في `Logger::redact()` لا تشمل `code`. لذلك كان callback حقيقي مثل
+`/en/auth/google/callback?code=…&state=…` يكتب الـAuthorization Code في `storage/logs/app-*.log`. لم تكتشفه الاختبارات السابقة لأنها تعمل في CLI حيث `uri = null`، ولأنها لا تمرّ على Apache.
+
+**الإصلاح:**
+
+- `Logger` صار يسجّل **مسار الطلب فقط** عبر `requestPath()` و`parse_url(..., PHP_URL_PATH)`، مع fallback يحذف أي `?query` أو `#fragment` من هدف طلب مشوّه.
+- لم يُعتمد على إضافة `code` إلى قائمة المفاتيح الحساسة؛ حتى لو أضاف Google معاملات جديدة فلن يصل أي Query String إلى السجل.
+- بقي سلوك `redact()` و`scrub()` وسجلات الأخطاء والاستثناءات كما هو، ولم تُغيَّر معمارية OAuth أو المصادقة.
+
+**اختبار HTTP حقيقي دائم — `tests/http-oauth-log.php`:**
+
+1. يفتح `/en/login` عبر cURL ويحصل على جلسة `nv_session` حقيقية.
+2. يزرع `state` اصطناعياً في نفس ملف الجلسة (بدون verifier) ويستدعي `/en/auth/google/callback` عبر HTTP بقيم فريدة: code وstate وnonce وaccess_token وclient_secret.
+3. لأن verifier غائب، يعيد `GoogleOAuth::complete()` السبب `malformed` قبل أي اتصال Google؛ الاختبار لا يحتاج شبكة أو أسراراً حقيقية.
+4. يقرأ **كل** ملف `app-*.log` بعد الطلب ويتحقق من أربعة أمور: وصول callback إلى مسار آمن، وجود حدث `auth.google_failed` التشغيلي، غياب القيم الخمس كاملة، وأن `uri` مسار فقط بلا `?` أو `#`.
+
+**النتيجة الفعلية:** `4/4`، والحدث المسجّل كان:
+
+```json
+{"level":"WARNING","message":"auth.google_failed","context":{"reason":"malformed","mode":"login"},"uri":"/Novavix%20Academy/en/auth/google/callback"}
+```
+
+**ملاحظة Apache (لم تُعدَّل إعداداته):** إعداد XAMPP الحالي يستخدم `combined` مع `"%r"`، و`%r` هو سطر الطلب كاملاً **ويتضمن Query String**. لذلك قد تظهر قيم الاختبار الاصطناعية `oauth-code-…` في `apache/logs/access.log`، وهذا لا علاقة له بسجل التطبيق. لم يُحذف أو يُعدَّل أي سجل تاريخي. للإنتاج استخدم المسار فقط:
+
+```apache
+LogFormat "%h %l %u %t \"%m %U %H\" %>s %b" combined_path
+CustomLog "logs/access.log" combined_path
+```
+
+`%m` هو method و`%U` هو المسار بلا Query، و`%H` هو البروتوكول. إن احتجت الـquery لأغراض تشخيصية أضف `%q` صراحةً وليس ضمن `%r`. قبل النشر: أوقف Apache، دوّر/أرشِف السجلات القديمة، ثم بدّل `LogFormat`/`CustomLog`.
+
+**الملفات في 0.3.1:** `app/Core/Logger.php` (مسار فقط)، `tests/http-oauth-log.php` (جديد)، `config/config.php` (الإصدار)، `PROJECT_STATUS.md`, `ARCHITECTURE.md`. لا مايغريشن ولا تغيير في قاعدة البيانات.
 
 ## 5. نتائج الاختبارات
 
@@ -434,7 +469,20 @@ Result: 21 passed, 0 failed, 21 total
 - على مستوى المتحكم: callback وهمي ينشئ/يدخل ويعيد التوجيه؛ وربط من الحساب ينجح.
 - فحص السجل الفعلي: لا `code`/`access_token`/`client_secret`/`id_token`/`state`/`nonce`، ويوجد `auth.google_login`.
 
-**الإجمالي: 21 + 23 + 22 + 27 = 93/93.**
+### 5.4.1 اختبار HTTP حقيقي لتسريب الـquery (0.3.1)
+
+الأمر: `C:\xampp\php\php.exe tests\http-oauth-log.php`
+
+```
+4/4 HTTP OAuth log checks passed
+```
+
+- Callback حقيقي عبر Apache/HTTP، وليس CLI: 302 إلى `/en/login` بلا كشف تفاصيل.
+- الحدث التشغيلي `auth.google_failed` ما زال يُكتب، بكلمة `malformed` فقط.
+- البحث في **كامل** `app-*.log` لم يجد code/state/nonce/access token/client secret الاصطناعية.
+- `uri` المسجّل هو `/Novavix%20Academy/en/auth/google/callback` بلا `?` أو `#`.
+
+**الإجمالي: 21 + 23 + 22 + 27 + 4 = 97/97.**
 
 ### 5.5 عرض المتصفح والاستجابة (Chrome/CDP)
 
@@ -519,7 +567,7 @@ Result: 21 passed, 0 failed, 21 total
 - شعار YouTube لا يمكن إزالته قانونياً من مشغّل YouTube؛ التحكمات ستكون مخصّصة للموقع (المرحلة 3).
 - `intl` غير مطلوب؛ التنسيق العربي داخلي.
 - **البريد محلياً:** driver=`log` أصبح يحفظ **بيانات وصفية فقط** بلا جسم أو رابط، لذا لا يمكن استخراج رابط الاستعادة محلياً من السجل؛ افتح الرابط من بريد حقيقي بعد توصيل SMTP، أو استخدم `PasswordReset::createToken()` في اختباراتك. قبل الإنتاج يجب توصيل SMTP.
-- **سجل Apache القديم:** يحتوي 31 تكراراً تاريخياً لرموز استعادة **اختبارية** (حساباتها حُذفت فصارت غير صالحة). الملف 383MB ومفتوح لدى Apache، فلم يُعدَّل أثناء التشغيل. قبل النشر: أوقف Apache، دوّر/أرشِف السجل، واستخدم `LogFormat` يحوي `%U` (المسار فقط) بدل `%r` لإسقاط الـquery من السجلات الجديدة.
+- **سجل Apache (منفصل عن سجل التطبيق):** يحتوي 31 تكراراً تاريخياً لرموز استعادة **اختبارية** (حساباتها حُذفت فصارت غير صالحة)، كما سجّل تشغيل اختبار 0.3.1 قيم `oauth-code-…` **اصطناعية** بسبب `%r` في إعداد `combined` الحالي. الملف 383MB ومفتوح لدى Apache، فلم يُعدَّل أو يُحذف أثناء التشغيل. سجل التطبيق `storage/logs/app-*.log` أصبح مساراً فقط بلا Query String. قبل النشر: أوقف Apache، دوّر/أرشِف السجل، واستخدم `%U` (المسار فقط) بدل `%r` كما في القسم 4.10.
 - **Trusted proxies:** القائمة فارغة افتراضياً، فإن كان الموقع خلف CDN/Proxy حقيقي أضف عنوانه وإلا سيُسجَّل IP الـProxy وتتأثر حدود المعدل.
 - **إعداد PHP للإنتاج:** يُفضّل ضبط `zend.exception_ignore_args=On` في `php.ini` (أو FPM pool) كطبقة إضافية. التطبيق يفعّله وقت التشغيل في `app/bootstrap.php`، لكن `Logger::exception()` آمن حتى لو كان الإعداد `Off`.
 - **«تذكرني»** غير منفّذ في المرحلة 1 (الجدول `nv_remember_tokens` مخطط لمرحلة لاحقة)؛ الجلسة تنتهي بالخمول أو بتغيير كلمة المرور.
@@ -530,7 +578,7 @@ Result: 21 passed, 0 failed, 21 total
 
 ## 8. الخطوة التالية
 
-**بانتظار مراجعتك لنتيجة المرحلة 2 — Google OAuth.**
+**بانتظار مراجعتك لنتيجة المرحلة 2 — Google OAuth بعد إصلاح تسجيل Authorization Code (0.3.1).**
 لم تبدأ أعمال لوحة التحكم أو إدارة الكورسات أو بوابة الطالب أو المدفوعات — وسألتزم بعدم البدء قبل موافقتك الصريحة.
 
 ---
@@ -542,5 +590,5 @@ Result: 21 passed, 0 failed, 21 total
 3. بعد التثبيت: `http://localhost/Novavix%20Academy/` يحوّلك إلى `/ar`.
 4. طبّق المايغريشنز: `C:\xampp\php\php.exe bin\migrate.php`.
 5. أنشئ حساباً إدارياً: `C:\xampp\php\php.exe bin\create-admin.php`.
-6. اختبارات: `tests\run.php` ثم `tests\auth.php` ثم `tests\http-auth.php` ثم `tests\google-oauth.php` (الإجمالي 93/93).
+6. اختبارات: `tests\run.php` ثم `tests\auth.php` ثم `tests\http-auth.php` ثم `tests\google-oauth.php` ثم `tests\http-oauth-log.php` (الإجمالي 97/97).
 7. التشخيص (تطوير فقط): `/ar/skeleton`.

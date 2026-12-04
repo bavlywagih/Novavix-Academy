@@ -53,9 +53,7 @@ final class Logger
             'message' => self::redact($message),
             'context' => self::scrub($context),
             'ip'      => PHP_SAPI === 'cli' ? 'cli' : Request::ip(),
-            'uri'     => PHP_SAPI === 'cli'
-                ? null
-                : self::redact((string) ($_SERVER['REQUEST_URI'] ?? '')),
+            'uri'     => self::requestPath(),
         ];
 
         $line = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -69,6 +67,30 @@ final class Logger
             $line . PHP_EOL,
             FILE_APPEND | LOCK_EX
         );
+    }
+
+    /**
+     * Request path only. Query strings and fragments are never persisted:
+     * OAuth callbacks carry authorization codes, state and nonce values there.
+     */
+    private static function requestPath(): ?string
+    {
+        if (PHP_SAPI === 'cli') {
+            return null;
+        }
+
+        $uri = (string) ($_SERVER['REQUEST_URI'] ?? '');
+        if ($uri === '') {
+            return '';
+        }
+
+        $path = parse_url($uri, PHP_URL_PATH);
+        if (!is_string($path)) {
+            // Defensive fallback for malformed request targets.
+            $path = (string) (preg_split('/[?#]/', $uri, 2)[0] ?? '');
+        }
+
+        return self::redact($path);
     }
 
     /**

@@ -1,6 +1,6 @@
 # Novavix Academy — البنية المعمارية
 
-> آخر تحديث: 2026-12-04 · الإصدار 0.3.0 · المرحلة 1 + Google OAuth (المرحلة 2)
+> آخر تحديث: 2026-12-04 · الإصدار 0.3.1 · المرحلة 1 + Google OAuth (المرحلة 2) + إصلاح تسجيل الـquery
 
 مرجع القرارات التقنية للمنصة، ومخطط قاعدة البيانات الكامل، وخطة النشر.
 
@@ -287,6 +287,7 @@ HTTP Request
 - `tests/auth.php` خدمات المصادقة/RBAC/الاستعادة (23/23).
 - `tests/http-auth.php` تدفقات HTTP كاملة عبر الواجهة (22/22).
 - `tests/google-oauth.php` OAuth وID Token والحسابات بلا اتصال Google (27/27).
+- `tests/http-oauth-log.php` callback حقيقي عبر HTTP وفحص كامل سجل التطبيق من الـquery (4/4).
 - فحص متصفح فعلي بـChrome/CDP عند 320/390px، AR/EN، Dark/Light، وقائمة الموبايل.
 - صفحة `/skeleton` تشخيص حي (تطوير فقط): بيئة، DB، i18n، أمان، صلاحيات مجلدات، ffmpeg.
 - مع كل مرحلة: اختبارات HTTP يدوية/آلية للمسارات الحرجة + اختبارات CLI جديدة.
@@ -369,13 +370,14 @@ POST /{locale}/login
 
 ### 17.4 إعدادات جديدة (`config/config.php`)
 
-`app.version=0.3.0`، وضمن `security`: `login_max_attempts=5`, `login_lockout_minutes=15`, `session_idle_minutes=120`, `session_absolute_minutes=720`, `reset_ttl_minutes=60`, `password_min_length=8`, `reset_request_max_attempts=3`, `reset_request_ip_max_attempts=10`, `reset_request_window_minutes=15`, `registration_max_attempts=10`, `registration_window_minutes=60`, `trusted_proxies=[]`.
+`app.version=0.3.1`، وضمن `security`: `login_max_attempts=5`, `login_lockout_minutes=15`, `session_idle_minutes=120`, `session_absolute_minutes=720`, `reset_ttl_minutes=60`, `password_min_length=8`, `reset_request_max_attempts=3`, `reset_request_ip_max_attempts=10`, `reset_request_window_minutes=15`, `registration_max_attempts=10`, `registration_window_minutes=60`, `trusted_proxies=[]`.
 
 ### 17.5 الخصوصية في استعادة كلمة المرور
 
 - الرمز الخام لا يُخزَّن؛ يُرسل فقط داخل جسم رسالة البريد.
 - **الرابط يستخدم Fragment:** `…/{locale}/reset-password#token=…`، والـFragment لا يُرسل إلى السيرفر ولا يظهر في Apache access log. صفحة الاستعادة تنقل الرمز إلى حقل مخفي عبر JS ثم تحذفه من شريط العنوان، والإرسال النهائي POST.
-- `Logger::redact()` يخفي المفاتيح الحساسة (`pass|secret|token|api_key|authorization|cookie|csrf|session`) وقيم 64-hex من الرسالة والسياق وURI.
+- `Logger::redact()` يخفي المفاتيح الحساسة (`pass|secret|token|api_key|authorization|cookie|csrf|session`) وقيم 64-hex من الرسالة والسياق والمسار.
+- `Logger` لا يحفظ `REQUEST_URI` الخام: حقل `uri` هو **المسار فقط** بعد إزالة Query String وFragment. لذلك لا يصل `code` أو `state` أو `nonce` أو أي رمز في رابط OAuth إلى `app-*.log`.
 - سجل البريد (`driver=log`) يحفظ بيانات وصفية فقط: المستلم/المرسل/الموضوع/طول الجسم — **لا جسم ولا رابط**؛ والمجلد محمي بـ403.
 - الاستعلام عن بريد غير موجود يعيد نفس الاستجابة الظاهرية، ويُسجّل حدثاً داخلياً فقط.
 
@@ -413,13 +415,13 @@ POST /{locale}/login
 
 ### 17.8 اختبارات تقوية الأمان (0.2.1 و0.2.2)
 
-المجموع وقتها **63/63**، ثم أصبح بعد المرحلة 2 **93/93**: `tests/run.php` 21، `tests/auth.php` 23، `tests/http-auth.php` 22، `tests/google-oauth.php` 27.
+المجموع وقتها **63/63**، ثم أصبح بعد المرحلة 2 **93/93**، وبعد اختبار 0.3.1 **97/97**: `tests/run.php` 21، `tests/auth.php` 23، `tests/http-auth.php` 22، `tests/google-oauth.php` 27، `tests/http-oauth-log.php` 4.
 
 أُضيف تحديداً: التحقق الزمني المتكافئ للبريد غير الموجود (7 عينات، 0.97x)، غياب الرمز من سجلي التطبيق والبريد، حد طلبات الاستعادة وإبطال الرمز السابق، انتهاء نافذة الحد، تجديد الجلسة ورفض الكوكي القديم، وصول كل دور لـ`/admin`، تجاهل/احترام رؤوس الـProxy، إبطال الجلسة بعد المهلة المطلقة، تقييد التسجيل، وحجب أدوات CLI الداخلية عبر الويب.
 
 في 0.2.2 أُضيف فحصان: استثناء داخل دالة تستقبل كلمة مرور، واستثناء آخر يستقبل رمز استعادة، مع تعطيل `zend.exception_ignore_args` مؤقتاً لمحاكاة الإعداد الخطر. يُقرأ السجل الفعلي ويُتحقق من خلوّه من القيمة الكاملة ومن أول 15 حرفاً، ومن خلوّ السياق من `trace`/`args`، مع بقاء `type`/`file`/`line`/`frames`. فحص ثانٍ يمرر كلمة مرور ورمزاً وسياقاً متداخلاً ورابط `token=` و`trace` خاماً، ويتحقق من تنقيحها جميعاً.
 
-### 17.9 تشغيل الاختبارات (حتى 0.3.0)
+### 17.9 تشغيل الاختبارات (حتى 0.3.1)
 
 ```bash
 php bin/migrate.php        # يطبّق 003 (nv_rate_limits) و004 (nv_oauth_identities)
@@ -427,6 +429,7 @@ php tests/run.php
 php tests/auth.php
 php tests/http-auth.php
 php tests/google-oauth.php
+php tests/http-oauth-log.php
 ```
 
 ### 17.10 قرارات تكامل Google (المرحلة 2)
@@ -438,4 +441,25 @@ php tests/google-oauth.php
 - إعدادات Google الثلاثة من `config.local.php` فقط. Redirect URI المطلوب في Google Console يجب أن يطابق القيمة حرفياً، بما فيها ترميز `%20` في مسار XAMPP.
 - اختبارات المرحلة تستخدم HTTP/JWKS وهميين ومفاتيح RSA مؤقتة، وتنظّف كل بيانات `phase2.*` و`google_register` في `finally`.
 
-> **قبل الإنتاج:** ضع `zend.exception_ignore_args=On` في `php.ini`/FPM (طبقة إضافية فوق حماية `Logger`)، وصّل SMTP (لأن سجل البريد لم يعد يحوي الرابط)، دوّر سجل Apache القديم، واستخدم `%U` في `LogFormat`، وأضف عناوين الـProxy الحقيقية إلى `trusted_proxies` عند الحاجة.
+### 17.11 خصوصية الـQuery في سجل التطبيق (0.3.1)
+
+**المشكلة:** كان `Logger` يبني حقل `uri` من `$_SERVER['REQUEST_URI']` كاملاً. `Logger::redact()` كان يخفي مفاتيح مثل `token` و`state` لا `code`، فسجّل callback حقيقي الـAuthorization Code داخل `storage/logs/app-*.log`. اختبارات CLI لم تكتشف ذلك لأن `uri = null` في CLI.
+
+**الإصلاح:** `Logger::requestPath()` يستخرج `parse_url($uri, PHP_URL_PATH)` ويمرره على `redact()`؛ عند فشل التحليل يحذف كل ما بعد `?` أو `#`. لا يعتمد الأمان على قائمة أسماء مفاتيح، لذلك أي معامل جديد من Google لا يصل إلى السجل. لم يتغيّر تنسيق السجل ولا `scrub()` ولا `exception()` ولا مسار OAuth.
+
+**الاختبار الدائم `tests/http-oauth-log.php`:** يفتح `/en/login` عبر cURL للحصول على جلسة `nv_session` حقيقية، يكتب `state` اصطناعياً في ملف الجلسة نفسه (بلا verifier)، ثم يستدعي callback عبر HTTP بقيم فريدة. `complete()` يعيد `malformed` محلياً بلا أي اتصال Google. بعد الطلب يقرأ **كامل** سجل التطبيق ويتحقق من: 302 آمن، وجود `auth.google_failed`، غياب code/state/nonce/access token/client secret، وأن `uri` مسار فقط. النتيجة `4/4`، والحدث الفعلي:
+
+```json
+{"level":"WARNING","message":"auth.google_failed","context":{"reason":"malformed","mode":"login"},"uri":"/Novavix%20Academy/en/auth/google/callback"}
+```
+
+**Apache:** إعداد XAMPP الحالي `combined` يستخدم `"%r"`، وهو سطر الطلب كاملاً **بما فيه Query String**. إصلاح `Logger` لا يغيّر access log. لذلك قد تظهر قيم الاختبار الاصطناعية `oauth-code-…` في `apache/logs/access.log`؛ لم تُحذف أو تُعدَّل أي سجلات تاريخية. للإنتاج، بعد إيقاف Apache وتدوير السجل:
+
+```apache
+LogFormat "%h %l %u %t \"%m %U %H\" %>s %b" combined_path
+CustomLog "logs/access.log" combined_path
+```
+
+`%U` يسجّل المسار فقط، و`%m`/`%H` يحفظان method والبروتوكول. لا تضف `%q` إلا إذا كان الـquery مطلوباً صراحةً للتشخيص. لم تُعدَّل إعدادات Apache الحالية في هذا الإصلاح.
+
+> **قبل الإنتاج:** ضع `zend.exception_ignore_args=On` في `php.ini`/FPM (طبقة إضافية فوق حماية `Logger`)، وصّل SMTP (لأن سجل البريد لم يعد يحوي الرابط)، دوّر سجل Apache القديم، واستخدم `%U` في `LogFormat` بدل `%r` (سجل التطبيق نفسه يسجّل المسار فقط منذ 0.3.1)، وأضف عناوين الـProxy الحقيقية إلى `trusted_proxies` عند الحاجة.
