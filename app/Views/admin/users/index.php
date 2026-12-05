@@ -6,6 +6,7 @@ declare(strict_types=1);
 /** @var array{page: int, per_page: int, total: int, pages: int} $pagination */
 /** @var array{q: string, role: string, status: string, page: int} $query */
 /** @var array<int, array{id: int, name: string, label_ar: string, label_en: string}> $roles */
+/** @var array<int, array{id: int, name: string, label_ar: string, label_en: string}> $assignableRoles */
 /** @var array<int, array{value: string, label: string}> $statuses */
 /** @var string $summary */
 /** @var bool $canViewUsers */
@@ -62,13 +63,36 @@ $hasRows   = $items !== [];
         <div class="admin-users"
              id="admin-users"
              data-endpoint="<?= e(url('admin/users/data')) ?>"
+             data-detail-base="<?= e(url('admin/users')) ?>"
+             data-login-url="<?= e(url('login')) ?>"
+             data-detail-error="<?= e(__('admin.users.detail.error_lead')) ?>"
+             data-detail-not-found="<?= e(__('admin.users.detail.not_found_lead')) ?>"
+             data-detail-error-title="<?= e(__('admin.users.detail.error_title') . ' — ' . setting('brand.name', 'Novavix Academy')) ?>"
+             data-detail-not-found-title="<?= e(__('admin.users.detail.not_found_title') . ' — ' . setting('brand.name', 'Novavix Academy')) ?>"
+             data-detail-not-provided="<?= e(__('admin.users.detail.not_provided')) ?>"
              data-page="<?= (int) $pagination['page'] ?>"
              data-pages="<?= (int) $pagination['pages'] ?>"
              data-label-prev="<?= e(__('admin.users.pagination.prev')) ?>"
              data-label-next="<?= e(__('admin.users.pagination.next')) ?>"
              data-label-page="<?= e(__('admin.users.pagination.page')) ?>"
+             data-label-saving="<?= e(__('admin.users.detail.saving')) ?>"
+             data-label-verifying="<?= e(__('admin.users.detail.verifying')) ?>"
+             data-label-uncertain="<?= e(__('admin.users.actions.result_uncertain')) ?>"
+             data-label-no-change="<?= e(__('admin.users.actions.no_change')) ?>"
+             data-label-profile-saved="<?= e(__('admin.users.actions.profile_saved')) ?>"
+             data-label-role-updated="<?= e(__('admin.users.actions.role_updated')) ?>"
+             data-label-suspended="<?= e(__('admin.users.actions.suspended')) ?>"
+             data-label-activated="<?= e(__('admin.users.actions.activated')) ?>"
+             data-confirm-role="<?= e(__('admin.users.detail.confirm_role')) ?>"
+             data-confirm-suspend="<?= e(__('admin.users.detail.confirm_suspend')) ?>"
              data-error-default="<?= e(__('admin.users.error_lead')) ?>">
 
+            <input type="hidden"
+                   id="admin-users-csrf"
+                   name="_token"
+                   value="<?= e(csrf_token()) ?>">
+
+            <div class="admin-users-list" id="admin-users-list">
             <form class="admin-filters"
                   id="admin-users-filters"
                   method="get"
@@ -165,25 +189,29 @@ $hasRows   = $items !== [];
                                 <tr class="admin-user-row">
                                     <td data-label="<?= e(__('admin.users.columns.user')) ?>">
                                         <div class="admin-user-cell">
-                                            <span class="admin-user-avatar" aria-hidden="true"><?= e((string) $user['initial']) ?></span>
+                                            <span class="admin-user-avatar" aria-hidden="true" data-field="initial"><?= e((string) $user['initial']) ?></span>
                                             <span class="admin-user-identity">
-                                                <strong><?= e((string) $user['name']) ?></strong>
-                                                <span class="admin-user-email" dir="ltr"><?= e((string) $user['email']) ?></span>
+                                                <a class="admin-user-name"
+                                                   href="<?= e(url('admin/users/' . (int) $user['id'])) ?>"
+                                                   data-detail-link>
+                                                    <strong data-field="name"><?= e((string) $user['name']) ?></strong>
+                                                </a>
+                                                <span class="admin-user-email" dir="ltr" data-field="email"><?= e((string) $user['email']) ?></span>
                                             </span>
                                         </div>
                                     </td>
                                     <td data-label="<?= e(__('admin.users.columns.role')) ?>">
-                                        <span class="admin-role-label"><?= e((string) $user['role']) ?></span>
+                                        <span class="admin-role-label" data-field="role"><?= e((string) $user['role']) ?></span>
                                     </td>
                                     <td data-label="<?= e(__('admin.users.columns.status')) ?>">
                                         <?php $tone = (string) ($user['status']['tone'] ?? ''); ?>
-                                        <span class="badge-nv<?= $tone !== '' ? ' ' . e($tone) : '' ?>"><?= e((string) $user['status']['label']) ?></span>
+                                        <span class="badge-nv<?= $tone !== '' ? ' ' . e($tone) : '' ?>" data-field="status"><?= e((string) $user['status']['label']) ?></span>
                                     </td>
                                     <td data-label="<?= e(__('admin.users.columns.last_login')) ?>">
-                                        <span class="admin-date"><?= e((string) $user['last_login']) ?></span>
+                                        <span class="admin-date" data-field="last_login"><?= e((string) $user['last_login']) ?></span>
                                     </td>
                                     <td data-label="<?= e(__('admin.users.columns.joined')) ?>">
-                                        <span class="admin-date"><?= e((string) $user['joined']) ?></span>
+                                        <span class="admin-date" data-field="joined"><?= e((string) $user['joined']) ?></span>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -234,6 +262,7 @@ $hasRows   = $items !== [];
                     <?php endif; ?>
                 </nav>
             </div>
+            </div>
 
             <template id="admin-users-row-template">
                 <tr class="admin-user-row">
@@ -241,7 +270,9 @@ $hasRows   = $items !== [];
                         <div class="admin-user-cell">
                             <span class="admin-user-avatar" aria-hidden="true" data-field="initial"></span>
                             <span class="admin-user-identity">
-                                <strong data-field="name"></strong>
+                                <a class="admin-user-name" href="#" data-detail-link data-field="detail">
+                                    <strong data-field="name"></strong>
+                                </a>
                                 <span class="admin-user-email" dir="ltr" data-field="email"></span>
                             </span>
                         </div>
@@ -259,6 +290,235 @@ $hasRows   = $items !== [];
                         <span class="admin-date" data-field="joined"></span>
                     </td>
                 </tr>
+            </template>
+
+            <div class="admin-user-detail"
+                 id="admin-user-detail"
+                 role="region"
+                 aria-labelledby="admin-user-detail-title"
+                 hidden>
+                <a class="admin-detail-back" id="admin-user-detail-back" href="<?= e(url('admin/users')) ?>">
+                    <span aria-hidden="true"><?= e(is_rtl() ? '→' : '←') ?></span>
+                    <?= e(__('admin.users.detail.back')) ?>
+                </a>
+
+                <div class="admin-state admin-state-loading"
+                     id="admin-user-detail-loading"
+                     role="status"
+                     tabindex="-1"
+                     hidden>
+                    <span class="admin-spinner" aria-hidden="true"></span>
+                    <span><?= e(__('admin.users.detail.loading')) ?></span>
+                </div>
+
+                <div class="admin-state admin-state-error"
+                     id="admin-user-detail-error"
+                     role="alert"
+                     tabindex="-1"
+                     hidden>
+                    <div>
+                        <strong><?= e(__('admin.users.detail.error_title')) ?></strong>
+                        <p id="admin-user-detail-error-message"><?= e(__('admin.users.detail.error_lead')) ?></p>
+                    </div>
+                    <button class="btn btn-ghost" type="button" id="admin-user-detail-retry">
+                        <?= e(__('admin.users.detail.retry')) ?>
+                    </button>
+                </div>
+
+                <div id="admin-user-detail-content" hidden>
+                    <article class="auth-card admin-detail-head">
+                        <span class="admin-user-avatar admin-detail-avatar"
+                              aria-hidden="true"
+                              data-detail-field="initial"></span>
+                        <div class="admin-detail-identity">
+                            <h1 class="section-title admin-detail-title"
+                                id="admin-user-detail-title"
+                                tabindex="-1"
+                                data-detail-field="name"></h1>
+                            <div class="admin-detail-badges">
+                                <span class="badge-nv" data-detail-field="role"></span>
+                                <span class="badge-nv" data-detail-field="status"></span>
+                            </div>
+                        </div>
+                    </article>
+
+                    <div class="alert-nv"
+                         id="admin-user-detail-feedback"
+                         role="status"
+                         hidden></div>
+
+                    <div id="admin-user-detail-body"></div>
+                </div>
+            </div>
+
+            <template id="admin-user-detail-template">
+                <div class="admin-detail-grid">
+                    <section class="auth-card admin-detail-card" data-detail-card="profile">
+                        <div class="admin-detail-card-head">
+                            <h2 class="auth-card-title"><?= e(__('admin.users.detail.contact')) ?></h2>
+                            <button type="button"
+                                    class="btn btn-ghost admin-detail-action"
+                                    data-action="edit-profile">
+                                <?= e(__('admin.users.detail.edit_profile')) ?>
+                            </button>
+                        </div>
+
+                        <div class="admin-detail-feedback alert-nv"
+                             data-feedback="profile"
+                             role="status"
+                             hidden></div>
+
+                        <dl class="admin-detail-list" data-view="profile">
+                            <div class="admin-detail-row">
+                                <dt><?= e(__('admin.users.columns.user')) ?></dt>
+                                <dd dir="ltr">
+                                    <a class="admin-detail-email" href="#" data-field="email"></a>
+                                </dd>
+                            </div>
+                            <div class="admin-detail-row">
+                                <dt><?= e(__('admin.users.detail.phone')) ?></dt>
+                                <dd><span dir="ltr" data-field="phone"></span></dd>
+                            </div>
+                            <div class="admin-detail-row admin-detail-row-block">
+                                <dt><?= e(__('admin.users.detail.bio')) ?></dt>
+                                <dd class="admin-detail-bio"><span data-field="bio"></span></dd>
+                            </div>
+                        </dl>
+
+                        <form class="admin-detail-form"
+                              data-form="profile"
+                              novalidate
+                              hidden>
+                            <div class="admin-detail-form-grid">
+                                <div class="field-nv">
+                                    <label for="admin-user-first-name"><?= e(__('admin.users.detail.first_name')) ?></label>
+                                    <input type="text"
+                                           id="admin-user-first-name"
+                                           name="first_name"
+                                           data-profile-field="first_name"
+                                           maxlength="60"
+                                           autocomplete="given-name">
+                                    <p class="field-error" data-error-for="first_name" hidden></p>
+                                </div>
+                                <div class="field-nv">
+                                    <label for="admin-user-last-name"><?= e(__('admin.users.detail.last_name')) ?></label>
+                                    <input type="text"
+                                           id="admin-user-last-name"
+                                           name="last_name"
+                                           data-profile-field="last_name"
+                                           maxlength="60"
+                                           autocomplete="family-name">
+                                    <p class="field-error" data-error-for="last_name" hidden></p>
+                                </div>
+                                <div class="field-nv">
+                                    <label for="admin-user-phone"><?= e(__('admin.users.detail.phone')) ?></label>
+                                    <input type="tel"
+                                           id="admin-user-phone"
+                                           name="phone"
+                                           data-profile-field="phone"
+                                           maxlength="30"
+                                           autocomplete="tel">
+                                    <p class="field-error" data-error-for="phone" hidden></p>
+                                </div>
+                            </div>
+
+                            <div class="field-nv">
+                                <label for="admin-user-bio"><?= e(__('admin.users.detail.bio')) ?></label>
+                                <textarea id="admin-user-bio"
+                                          name="bio"
+                                          rows="4"
+                                          maxlength="500"
+                                          data-profile-field="bio"></textarea>
+                                <p class="field-error" data-error-for="bio" hidden></p>
+                            </div>
+
+                            <div class="admin-detail-form-actions">
+                                <button class="btn btn-nv"
+                                        type="submit"
+                                        data-role="profile-submit">
+                                    <?= e(__('admin.users.detail.save')) ?>
+                                </button>
+                                <button class="btn btn-ghost"
+                                        type="button"
+                                        data-action="cancel-profile">
+                                    <?= e(__('admin.users.detail.cancel')) ?>
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+
+                    <section class="auth-card admin-detail-card" data-detail-card="account">
+                        <div class="admin-detail-card-head">
+                            <h2 class="auth-card-title"><?= e(__('admin.users.detail.account')) ?></h2>
+                        </div>
+
+                        <div class="admin-detail-feedback alert-nv"
+                             data-feedback="account"
+                             role="status"
+                             hidden></div>
+
+                        <dl class="admin-detail-list" data-view="account">
+                            <div class="admin-detail-row">
+                                <dt><?= e(__('admin.users.columns.role')) ?></dt>
+                                <dd data-field="role"></dd>
+                            </div>
+                            <div class="admin-detail-row">
+                                <dt><?= e(__('admin.users.columns.status')) ?></dt>
+                                <dd data-field="status"></dd>
+                            </div>
+                            <div class="admin-detail-row">
+                                <dt><?= e(__('admin.users.columns.joined')) ?></dt>
+                                <dd class="admin-date" data-field="joined"></dd>
+                            </div>
+                            <div class="admin-detail-row">
+                                <dt><?= e(__('admin.users.columns.last_login')) ?></dt>
+                                <dd class="admin-date" data-field="last_login"></dd>
+                            </div>
+                        </dl>
+
+                        <p class="admin-detail-readonly"
+                           data-role="readonly-note"
+                           hidden>
+                            <?= e(__('admin.users.detail.read_only')) ?>
+                        </p>
+
+                        <div class="admin-detail-actions" data-role="account-actions" hidden>
+                            <?php if ($assignableRoles !== []): ?>
+                                <div class="field-nv admin-detail-role">
+                                    <label for="admin-user-role"><?= e(__('admin.users.columns.role')) ?></label>
+                                    <select id="admin-user-role" data-role-select>
+                                        <?php foreach ($assignableRoles as $role): ?>
+                                            <?php $name = (string) $role['name']; ?>
+                                            <option value="<?= e($name) ?>"><?= e($roleLabel($role)) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <p class="field-error" data-error-for="role" hidden></p>
+                                </div>
+                            <?php endif; ?>
+
+                            <div class="admin-detail-action-row">
+                                <?php if ($assignableRoles !== []): ?>
+                                    <button type="button"
+                                            class="btn btn-nv"
+                                            data-action="save-role">
+                                        <?= e(__('admin.users.detail.update_role')) ?>
+                                    </button>
+                                <?php endif; ?>
+                                <button type="button"
+                                        class="btn btn-ghost admin-danger"
+                                        data-action="suspend">
+                                    <?= e(__('admin.users.detail.suspend')) ?>
+                                </button>
+                                <button type="button"
+                                        class="btn btn-ghost"
+                                        data-action="activate"
+                                        hidden>
+                                    <?= e(__('admin.users.detail.activate')) ?>
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+                </div>
             </template>
         </div>
     </div>

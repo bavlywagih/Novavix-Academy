@@ -14,7 +14,7 @@ return [
         'name'      => 'Novavix Academy',
         'short'     => 'Novavix',
         'tagline'   => 'Learn. Build. Create.',
-        'version'   => '0.4.1',
+        'version'   => '0.5.0',
         'env'       => 'local',             // local | production
         'debug'     => true,
         'url'       => null,                // null = auto-detect (XAMPP subfolder safe)

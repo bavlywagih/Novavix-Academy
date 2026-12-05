@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 use App\Core\Router;
 use App\Http\Middleware\AdminApiGate;
+use App\Http\Middleware\AdminApiWriteGate;
 use App\Http\Middleware\Authenticate;
 use App\Http\Middleware\Guest;
 use App\Http\Middleware\Permission;
@@ -68,8 +69,36 @@ $router->get('/admin/users', 'AdminUsersController@index', [
     new Permission('users.view'),
 ]);
 
+// The list endpoint must stay before the {id} route so "data" is never
+// treated as a user id.
 $router->get('/admin/users/data', 'AdminUsersController@data', [
     new AdminApiGate(['admin.access', 'users.view']),
+]);
+
+$router->get('/admin/users/{id}', 'AdminUsersController@show', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('users.view'),
+]);
+
+$router->get('/admin/users/{id}/data', 'AdminUsersController@detail', [
+    new AdminApiGate(['admin.access', 'users.view']),
+]);
+
+// Administrative writes. Every endpoint is POST-only, repeats authentication,
+// role and permission checks at the transport layer, and requires a valid CSRF
+// token. The service layer re-authorizes under row locks.
+$router->post('/admin/users/{id}/profile', 'AdminUsersController@updateProfileAction', [
+    new AdminApiWriteGate(),
+]);
+
+$router->post('/admin/users/{id}/role', 'AdminUsersController@updateRoleAction', [
+    new AdminApiWriteGate(),
+]);
+
+$router->post('/admin/users/{id}/status', 'AdminUsersController@updateStatusAction', [
+    new AdminApiWriteGate(),
 ]);
 
 $router->fallback('SiteController@notFound');
