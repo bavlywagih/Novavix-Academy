@@ -1,0 +1,780 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Core\Logger;
+use App\Core\Request;
+use App\Core\Response;
+use App\Core\View;
+use App\Services\AdminCourseContent;
+use App\Services\AdminCourses;
+use App\Services\CourseCards;
+use App\Services\CourseCatalog;
+use App\Services\YouTube;
+use Throwable;
+
+/**
+ * Public course catalogue, course details and the free-lesson player.
+ *
+ * Nothing here requires a session. Paid lesson bodies and files are excluded
+ * by AdminCourseContent::publicTree() before the templates see them; the media
+ * endpoints repeat their own server-side checks.
+ */
+final class CourseController extends Controller
+{
+    public function index(): Response
+    {
+        $filters = $this->catalogFilters();
+
+        try {
+            $result = AdminCourses::publicPaginate($filters);
+        } catch (Throwable $exception) {
+            Logger::error('courses.index_failed', ['message' => $exception->getMessage()]);
+
+            return $this->catalogView($filters, [], $this->emptyPagination(), $this->catalogQuery($filters, 1), true, 500);
+        }
+
+        if (($result['ok'] ?? false) !== true) {
+            return $this->catalogView($filters, [], $this->emptyPagination(), $this->catalogQuery($filters, 1), true, 500);
+        }
+
+        $pagination = $this->pagination($result);
+        $query      = $this->catalogQuery($filters, $pagination['page']);
+
+        return $this->catalogView(
+            $filters,
+            $this->catalogItems((array) ($result['items'] ?? [])),
+            $pagination,
+            $query,
+            false
+        );
+    }
+
+    /**
+     * JSON feed for in-page search, level filtering and pagination. The HTML
+     * fragment is rendered on the server so every visible string remains
+     * translated and escaped by PHP.
+     */
+    public function data(): Response
+    {
+        try {
+            $filters = $this->catalogFilters();
+            $result  = AdminCourses::publicPaginate($filters);
+
+            if (($result['ok'] ?? false) !== true) {
+                return $this->jsonError('server_error', __('course_catalog.error_lead'), 500);
+            }
+
+            $pagination = $this->pagination($result);
+            $query      = $this->catalogQuery($filters, $pagination['page']);
+            $items      = $this->catalogItems((array) ($result['items'] ?? []));
+            $html       = View::render('courses._catalog_grid', [
+                'items'      => $items,
+                'pagination' => $pagination,
+                'query'      => $query,
+                'summary'    => $this->catalogSummary($pagination),
+                'loadError'  => false,
+            ]);
+
+            return $this->json([
+                'ok'   => true,
+                'data' => [
+                    'html'       => $html,
+                    'items'      => $items,
+                    'pagination' => $pagination,
+                    'query'      => $query,
+                ],
+            ])->withHeader('Cache-Control', 'no-store, private')
+              ->withHeader('X-Robots-Tag', 'noindex, nofollow');
+        } catch (Throwable $exception) {
+            Logger::error('courses.data_failed', ['message' => $exception->getMessage()]);
+
+            return $this->jsonError('server_error', __('course_catalog.error_lead'), 500);
+        }
+    }
+
+    /** @param array<string, string> $params */
+    public function show(array $params): Response
+    {
+        $slug = (string) ($params['slug'] ?? '');
+
+        if (preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
+            return $this->abort(404, 'errors.404');
+        }
+
+        $lessonQuery = Request::query('lesson', '');
+        $lessonId = is_string($lessonQuery) && preg_match('/^\d{1,10}$/', $lessonQuery) === 1
+            ? (int) $lessonQuery
+            : null;
+
+        try {
+            $result = AdminCourseContent::publicTree($slug, $lessonId);
+        } catch (Throwable $exception) {
+            Logger::error('courses.show_failed', [
+                'slug'    => $slug,
+                'message' => $exception->getMessage(),
+            ]);
+
+            return $this->privateResponse($this->abort(500, 'errors.500'));
+        }
+
+        if (($result['ok'] ?? false) !== true) {
+            return $this->abort(404, 'errors.404');
+        }
+
+        $course = (array) $result['course'];
+        $view   = $this->courseView($course);
+
+        try {
+            CourseCatalog::trackView((int) $view['id']);
+        } catch (Throwable $exception) {
+            Logger::error('courses.view_track_failed', [
+                'course_id' => (int) $view['id'],
+                'message'   => $exception->getMessage(),
+            ]);
+        }
+
+        $sections = [];
+        $selected = null;
+
+        foreach ((array) $result['sections'] as $section) {
+            $sectionView = [
+                'id'      => (int) $section['id'],
+                'title'   => $this->localized($section, 'title_ar', 'title_en'),
+                'summary' => $this->localized($section, 'summary_ar', 'summary_en'),
+                'lessons' => [],
+            ];
+
+            foreach ((array) $section['lessons'] as $lesson) {
+                $lessonView = $this->lessonView($lesson, $slug);
+                $sectionView['lessons'][] = $lessonView;
+
+                if ($result['selected'] !== null && (int) $result['selected']['id'] === (int) $lesson['id']) {
+                    $selected = $lessonView;
+                }
+            }
+
+            $sections[] = $sectionView;
+        }
+
+        $seo = $this->seo(
+            $view['title'],
+            $view['summary'] !== '' ? $view['summary'] : $view['description'],
+            'index,follow'
+        );
+        $seo['alternates'] = $this->alternates('courses/' . $view['slug']);
+        $seo['image']      = $view['cover_url'];
+        $seo['type']       = 'website';
+
+        return $this->publicResponse($this->view('courses.show', [
+            'seo'        => $seo,
+            'course'     => $view,
+            'sections'   => $sections,
+            'selected'   => $selected,
+            'lessonMissing' => (bool) ($result['lesson_missing'] ?? false),
+            'schema'     => $this->courseSchema($view),
+            'bodyClass'  => 'page-course',
+        ]));
+    }
+
+    /** @param array<string, string> $params */
+    public function lesson(array $params): Response
+    {
+        $slug = (string) ($params['slug'] ?? '');
+        $rawId = (string) ($params['id'] ?? '');
+
+        if (preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1
+            || preg_match('/^\d{1,10}$/', $rawId) !== 1
+        ) {
+            return $this->abort(404, 'errors.404');
+        }
+
+        $lessonId = (int) $rawId;
+
+        try {
+            $result = AdminCourseContent::publicTree($slug, $lessonId);
+        } catch (Throwable $exception) {
+            Logger::error('courses.lesson_failed', [
+                'slug'    => $slug,
+                'lesson'  => $lessonId,
+                'message' => $exception->getMessage(),
+            ]);
+
+            return $this->privateResponse($this->abort(500, 'errors.500'));
+        }
+
+        if (($result['ok'] ?? false) !== true || $result['selected'] === null) {
+            return $this->abort(404, 'errors.404');
+        }
+
+        $selected = (array) $result['selected'];
+        $course   = (array) $result['course'];
+
+        // A paid lesson never reaches the player. The course page explains the
+        // subscription requirement.
+        if ((bool) ($selected['locked'] ?? false)) {
+            return $this->redirect(url('courses/' . $slug) . '?lesson=' . $lessonId);
+        }
+
+        $view     = $this->courseView($course);
+        $lesson   = $this->lessonView($selected, $slug);
+        $sections = (array) $result['sections'];
+
+        $available = [];
+        $sectionTitle = '';
+
+        foreach ($sections as $section) {
+            foreach ((array) $section['lessons'] as $item) {
+                if ((bool) ($item['locked'] ?? false)) {
+                    continue;
+                }
+
+                $available[] = $item;
+
+                if ((int) $item['id'] === $lessonId) {
+                    $sectionTitle = $this->localized($section, 'title_ar', 'title_en');
+                }
+            }
+        }
+
+        $index = null;
+        foreach ($available as $position => $item) {
+            if ((int) $item['id'] === $lessonId) {
+                $index = $position;
+                break;
+            }
+        }
+
+        $previous = null;
+        $next     = null;
+
+        if ($index !== null) {
+            if (isset($available[$index - 1])) {
+                $previous = $this->lessonView($available[$index - 1], $slug);
+            }
+            if (isset($available[$index + 1])) {
+                $next = $this->lessonView($available[$index + 1], $slug);
+            }
+        }
+
+        $media = $this->lessonMedia($lesson);
+
+        $seo = $this->seo(
+            $lesson['title'] . ' — ' . $view['title'],
+            $lesson['description'] !== '' ? $lesson['description'] : $view['summary'],
+            'noindex,follow'
+        );
+
+        return $this->privateResponse($this->view('courses.player', [
+            'seo'          => $seo,
+            'course'       => $view,
+            'lesson'       => $lesson,
+            'sectionTitle' => $sectionTitle,
+            'media'        => $media,
+            'position'     => $index === null ? 0 : $index + 1,
+            'total'        => count($available),
+            'previous'     => $previous,
+            'next'         => $next,
+            'bodyClass'    => 'page-course page-course-player',
+        ]));
+    }
+
+    /**
+     * @param array<string, mixed> $course
+     * @return array<string, mixed>
+     */
+    private function courseView(array $course): array
+    {
+        $isFree     = (bool) ($course['is_free'] ?? false);
+        $price      = $this->nullablePrice($course['price'] ?? null);
+        $discount   = $this->nullablePrice($course['discount_price'] ?? null);
+        $finalPrice = $discount ?? $price;
+        $level      = (string) ($course['level'] ?? '');
+        $seconds    = max(0, (int) ($course['total_seconds'] ?? 0));
+        $lessons    = max(0, (int) ($course['lesson_count'] ?? 0));
+        $views      = max(0, (int) ($course['views_count'] ?? 0));
+
+        $chips = [];
+
+        foreach ((array) ($course['categories'] ?? []) as $category) {
+            $chips[] = [
+                'slug'  => (string) ($category['slug'] ?? ''),
+                'title' => (string) ($category['title'] ?? ''),
+                'icon'  => (string) ($category['icon'] ?? 'spark'),
+                'url'   => url('courses') . '?category=' . rawurlencode((string) ($category['slug'] ?? '')),
+            ];
+        }
+
+        return [
+            'id'              => (int) ($course['id'] ?? 0),
+            'slug'            => (string) ($course['slug'] ?? ''),
+            'title'           => $this->localized($course, 'title_ar', 'title_en'),
+            'summary'         => $this->localized($course, 'summary_ar', 'summary_en'),
+            'description'     => $this->localized($course, 'description_ar', 'description_en'),
+            'level'           => $level,
+            'level_label'     => $level === '' ? '' : (string) __('admin.courses.levels.' . $level),
+            'duration'        => (string) ($course['duration'] ?? ''),
+            'is_free'         => $isFree,
+            'is_featured'     => (bool) ($course['is_featured'] ?? false),
+            'lessons_count'   => $lessons,
+            'lessons_label'   => $lessons > 0
+                ? (string) __('course_catalog.lessons', ['count' => $lessons])
+                : '',
+            'total_seconds'   => $seconds,
+            'total_time'      => CourseCards::durationLabel($seconds),
+            'views_count'     => $views,
+            'views_label'     => $views > 0
+                ? (string) __('course_catalog.views', ['count' => number_format($views)])
+                : '',
+            'categories'      => $chips,
+            'price_display'   => $isFree ? (string) __('course_public.free') : ($finalPrice === null ? '' : $this->money($finalPrice)),
+            'price_original'  => !$isFree && $discount !== null && $price !== null ? $this->money($price) : '',
+            'has_discount'    => !$isFree && $discount !== null && $price !== null,
+            'price_value'     => $finalPrice,
+            'cover_url'       => (string) ($course['cover_url'] ?? ''),
+            'instructor_name' => (string) ($course['instructor_name'] ?? ''),
+            'instructor_initials' => $this->initials((string) ($course['instructor_name'] ?? '')),
+            'currency'        => (string) config('currency.code', ''),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $lesson
+     * @return array<string, mixed>
+     */
+    private function lessonView(array $lesson, string $slug): array
+    {
+        $id     = (int) $lesson['id'];
+        $locked = (bool) ($lesson['locked'] ?? false);
+        $isFree = (bool) ($lesson['is_free'] ?? false);
+        $duration = isset($lesson['duration_seconds']) && $lesson['duration_seconds'] !== null
+            ? (int) $lesson['duration_seconds']
+            : null;
+
+        return [
+            'id'             => $id,
+            'title'          => $this->localized($lesson, 'title_ar', 'title_en'),
+            'description'    => $this->localized($lesson, 'description_ar', 'description_en'),
+            'content_type'   => (string) ($lesson['content_type'] ?? 'text'),
+            'duration_seconds' => $duration,
+            'duration_label' => $duration !== null ? $this->durationLabel($duration) : '',
+            'is_free'        => $isFree,
+            'locked'         => $locked,
+            'content'        => $lesson['content'] ?? null,
+            'files'          => (array) ($lesson['files'] ?? []),
+            'url'            => $locked
+                ? url('courses/' . $slug) . '?lesson=' . $id
+                : url('courses/' . $slug . '/lesson/' . $id),
+            'watch_url'      => url('courses/' . $slug . '/lesson/' . $id),
+        ];
+    }
+
+    /**
+     * Resolve the playable area for a free lesson. Anything that is not a
+     * recognised YouTube URL is rejected rather than rendered as a link.
+     *
+     * @param array<string, mixed> $lesson
+     * @return array<string, mixed>
+     */
+    private function lessonMedia(array $lesson): array
+    {
+        $type    = (string) ($lesson['content_type'] ?? 'text');
+        $content = is_string($lesson['content'] ?? null) ? trim((string) $lesson['content']) : '';
+        $embed   = null;
+        $link    = null;
+        $invalid = false;
+
+        if ($type === 'video' && $content !== '') {
+            $embed   = YouTube::embedUrl($content);
+            $invalid = $embed === null;
+        }
+
+        if ($type === 'link' && $content !== '') {
+            $link    = $this->safeExternalUrl($content);
+            $invalid = $link === null;
+        }
+
+        return [
+            'type'       => $type,
+            'text'       => $type === 'text' && $content !== '' ? $content : '',
+            'embed_url'  => $embed,
+            'link_url'   => $link,
+            'invalid'    => $invalid,
+            'files'      => (array) ($lesson['files'] ?? []),
+        ];
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $items
+     * @return array<int, array<string, mixed>>
+     */
+    private function catalogItems(array $items): array
+    {
+        return CourseCards::map($items);
+    }
+
+    /**
+     * @param array<string, mixed> $filters
+     * @return array{search: string, level: string, category: string, price: string, duration: string, sort: string, page: string}
+     */
+    private function catalogFilters(): array
+    {
+        return [
+            'search'   => Request::query('q', ''),
+            'level'    => Request::query('level', ''),
+            'category' => Request::query('category', ''),
+            'price'    => Request::query('price', ''),
+            'duration' => Request::query('duration', ''),
+            'sort'     => Request::query('sort', ''),
+            'page'     => Request::query('page', '1'),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $filters
+     * @return array{q: string, level: string, category: string, price: string, duration: string, sort: string, page: int}
+     */
+    private function catalogQuery(array $filters, int $page): array
+    {
+        $search = is_scalar($filters['search'] ?? null)
+            ? mb_substr(trim((string) $filters['search']), 0, AdminCourses::MAX_SEARCH_LENGTH)
+            : '';
+        $level = is_scalar($filters['level'] ?? null)
+            ? strtolower(trim((string) $filters['level']))
+            : '';
+
+        if (!in_array($level, AdminCourses::LEVELS, true)) {
+            $level = '';
+        }
+
+        $category = is_scalar($filters['category'] ?? null)
+            ? strtolower(trim((string) $filters['category']))
+            : '';
+
+        if ($category !== '' && preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $category) !== 1) {
+            $category = '';
+        }
+
+        $price = is_scalar($filters['price'] ?? null) ? strtolower(trim((string) $filters['price'])) : '';
+
+        if (!in_array($price, ['', 'free', 'paid'], true)) {
+            $price = '';
+        }
+
+        $duration = is_scalar($filters['duration'] ?? null)
+            ? strtolower(trim((string) $filters['duration']))
+            : '';
+
+        if (!in_array($duration, ['', 'short', 'medium', 'long'], true)) {
+            $duration = '';
+        }
+
+        $sort = is_scalar($filters['sort'] ?? null) ? strtolower(trim((string) $filters['sort'])) : '';
+
+        if (!in_array($sort, ['', 'default', 'newest', 'views'], true)) {
+            $sort = '';
+        }
+
+        return [
+            'q'        => $search,
+            'level'    => $level,
+            'category' => $category,
+            'price'    => $price,
+            'duration' => $duration,
+            'sort'     => $sort,
+            'page'     => max(1, $page),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $filters
+     * @param array<int, array<string, mixed>> $items
+     * @param array{page: int, per_page: int, total: int, pages: int} $pagination
+     * @param array{q: string, level: string, page: int} $query
+     */
+    private function catalogView(
+        array $filters,
+        array $items,
+        array $pagination,
+        array $query,
+        bool $loadError,
+        int $status = 200
+    ): Response {
+        $seo = $this->seo(
+            (string) __('course_catalog.title'),
+            (string) __('course_catalog.lead'),
+            'index,follow'
+        );
+        $seo['alternates'] = $this->alternates('courses');
+
+        return $this->publicResponse($this->view('courses.index', [
+            'seo'        => $seo,
+            'items'      => $items,
+            'pagination' => $pagination,
+            'query'      => $query,
+            'summary'    => $this->catalogSummary($pagination),
+            'levels'     => $this->levelOptions(),
+            'categories' => CourseCatalog::categories(),
+            'prices'     => $this->priceOptions(),
+            'durations'  => $this->durationOptions(),
+            'sorts'      => $this->sortOptions(),
+            'loadError'  => $loadError,
+            'bodyClass'  => 'page-courses',
+        ], $status));
+    }
+
+    /**
+     * @param array{page: int, per_page: int, total: int, pages: int} $pagination
+     */
+    private function catalogSummary(array $pagination): string
+    {
+        if ($pagination['total'] === 0) {
+            return '';
+        }
+
+        return (string) __('course_catalog.summary', [
+            'from'  => (($pagination['page'] - 1) * $pagination['per_page']) + 1,
+            'to'    => min($pagination['total'], $pagination['page'] * $pagination['per_page']),
+            'total' => $pagination['total'],
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $result
+     * @return array{page: int, per_page: int, total: int, pages: int}
+     */
+    private function pagination(array $result): array
+    {
+        $pagination = (array) ($result['pagination'] ?? []);
+
+        return [
+            'page'     => max(1, (int) ($pagination['page'] ?? 1)),
+            'per_page' => max(1, (int) ($pagination['per_page'] ?? 12)),
+            'total'    => max(0, (int) ($pagination['total'] ?? 0)),
+            'pages'    => max(0, (int) ($pagination['pages'] ?? 0)),
+        ];
+    }
+
+    /**
+     * @return array{page: int, per_page: int, total: int, pages: int}
+     */
+    private function emptyPagination(): array
+    {
+        return ['page' => 1, 'per_page' => 12, 'total' => 0, 'pages' => 0];
+    }
+
+    /** @return array<int, array{value: string, label: string}> */
+    private function levelOptions(): array
+    {
+        $options = [];
+
+        foreach (AdminCourses::LEVELS as $level) {
+            $options[] = [
+                'value' => $level,
+                'label' => (string) __('admin.courses.levels.' . $level),
+            ];
+        }
+
+        return $options;
+    }
+
+    /** @return array<int, array{value: string, label: string}> */
+    private function priceOptions(): array
+    {
+        return [
+            ['value' => '', 'label' => (string) __('course_catalog.all_prices')],
+            ['value' => 'free', 'label' => (string) __('course_catalog.price_free')],
+            ['value' => 'paid', 'label' => (string) __('course_catalog.price_paid')],
+        ];
+    }
+
+    /** @return array<int, array{value: string, label: string}> */
+    private function durationOptions(): array
+    {
+        return [
+            ['value' => '', 'label' => (string) __('course_catalog.all_durations')],
+            ['value' => 'short', 'label' => (string) __('course_catalog.duration_short')],
+            ['value' => 'medium', 'label' => (string) __('course_catalog.duration_medium')],
+            ['value' => 'long', 'label' => (string) __('course_catalog.duration_long')],
+        ];
+    }
+
+    /** @return array<int, array{value: string, label: string}> */
+    private function sortOptions(): array
+    {
+        return [
+            ['value' => '', 'label' => (string) __('course_catalog.sort_default')],
+            ['value' => 'newest', 'label' => (string) __('course_catalog.sort_newest')],
+            ['value' => 'views', 'label' => (string) __('course_catalog.sort_views')],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function localized(array $row, string $arKey, string $enKey): string
+    {
+        $ar = (string) ($row[$arKey] ?? '');
+        $en = (string) ($row[$enKey] ?? '');
+
+        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
+    }
+
+    /**
+     * @param array<string, mixed> $course
+     * @return array<string, mixed>
+     */
+    private function courseSchema(array $course): array
+    {
+        $brand = (string) setting('brand.name', 'Novavix Academy');
+        $description = $course['description'] !== '' ? $course['description'] : $course['summary'];
+        $schema = [
+            '@context'    => 'https://schema.org',
+            '@type'       => 'Course',
+            'name'        => $course['title'],
+            'description' => $description,
+            'inLanguage'  => locale() === 'ar' ? 'ar' : 'en',
+            'provider'    => [
+                '@type' => 'Organization',
+                'name'  => $brand,
+                'url'   => base_url(),
+            ],
+        ];
+
+        if ($course['cover_url'] !== '') {
+            $schema['image'] = $course['cover_url'];
+        }
+
+        if ($course['is_free']) {
+            $schema['offers'] = [
+                '@type'         => 'Offer',
+                'price'         => '0',
+                'priceCurrency' => (string) ($course['currency'] ?: 'EGP'),
+                'category'      => 'Free',
+            ];
+        } elseif ($course['price_value'] !== null) {
+            $schema['offers'] = [
+                '@type'         => 'Offer',
+                'price'         => (string) $course['price_value'],
+                'priceCurrency' => (string) ($course['currency'] ?: 'EGP'),
+                'availability'  => 'https://schema.org/InStock',
+            ];
+        }
+
+        return $schema;
+    }
+
+    /** @return array<string, string> */
+    private function alternates(string $path): array
+    {
+        return [
+            'ar'        => url($path, 'ar'),
+            'en'        => url($path, 'en'),
+            'x-default' => url($path, 'ar'),
+        ];
+    }
+
+    private function money(string $value): string
+    {
+        $formatted = number_format((float) $value, 2);
+        $symbol    = trim((string) config('currency.symbol', ''));
+
+        return $symbol === '' ? $formatted : $formatted . ' ' . $symbol;
+    }
+
+    /**
+     * @param mixed $value
+     */
+    private function nullablePrice($value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $value = trim((string) $value);
+
+        return $value === '' ? null : $value;
+    }
+
+    private function durationLabel(int $seconds): string
+    {
+        if ($seconds <= 0) {
+            return '';
+        }
+
+        $hours   = intdiv($seconds, 3600);
+        $minutes = intdiv($seconds % 3600, 60);
+        $rest    = $seconds % 60;
+
+        if ($hours > 0) {
+            return sprintf('%d:%02d:%02d', $hours, $minutes, $rest);
+        }
+
+        return sprintf('%02d:%02d', $minutes, $rest);
+    }
+
+    private function safeExternalUrl(string $value): ?string
+    {
+        $value = trim($value);
+
+        if ($value === '' || filter_var($value, FILTER_VALIDATE_URL) === false) {
+            return null;
+        }
+
+        $parts = parse_url($value);
+
+        if (!is_array($parts)) {
+            return null;
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+
+        if (!in_array($scheme, ['http', 'https'], true)) {
+            return null;
+        }
+
+        return (string) ($parts['host'] ?? '') === '' ? null : $value;
+    }
+
+    private function initials(string $name): string
+    {
+        $parts = preg_split('/\s+/u', trim($name)) ?: [];
+        $letters = '';
+
+        foreach (array_slice($parts, 0, 2) as $part) {
+            if ($part !== '') {
+                $letters .= mb_substr($part, 0, 1);
+            }
+        }
+
+        return $letters === '' ? '?' : mb_strtoupper($letters);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function json(array $data, int $status = 200): Response
+    {
+        return Response::json($data, $status)
+            ->withHeader('Cache-Control', 'no-store, private')
+            ->withHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+
+    private function jsonError(string $code, string $message, int $status): Response
+    {
+        return $this->json([
+            'ok'    => false,
+            'error' => ['code' => $code, 'message' => $message],
+        ], $status);
+    }
+
+    private function publicResponse(Response $response): Response
+    {
+        return $response->withHeader('Cache-Control', 'no-store, private');
+    }
+
+    private function privateResponse(Response $response): Response
+    {
+        return $this->publicResponse($response)->withHeader('X-Robots-Tag', 'noindex, follow');
+    }
+}

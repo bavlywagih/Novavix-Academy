@@ -19,6 +19,8 @@ $alternates = (array) ($seo['alternates'] ?? []);
 $bodyClass  = (string) ($bodyClass ?? '');
 $brandName  = (string) setting('brand.name', (string) config('app.name', 'Novavix Academy'));
 $ogLocale   = locale() === 'ar' ? 'ar_AR' : 'en_US';
+$ogType     = (string) ($seo['type'] ?? 'website');
+$ogImage    = (string) ($seo['image'] ?? '');
 $bootstrap  = is_rtl()
     ? 'assets/vendor/bootstrap/bootstrap.rtl.min.css'
     : 'assets/vendor/bootstrap/bootstrap.min.css';
@@ -37,13 +39,16 @@ $bootstrap  = is_rtl()
         <link rel="alternate" hreflang="<?= e((string) $hreflang) ?>" href="<?= e((string) $href) ?>">
     <?php endforeach; ?>
 
-    <meta property="og:type" content="website">
+    <meta property="og:type" content="<?= e($ogType) ?>">
     <meta property="og:site_name" content="<?= e($brandName) ?>">
     <meta property="og:title" content="<?= e($title) ?>">
     <meta property="og:description" content="<?= e($description) ?>">
     <meta property="og:url" content="<?= e($canonical) ?>">
     <meta property="og:locale" content="<?= e($ogLocale) ?>">
-    <meta name="twitter:card" content="summary_large_image">
+    <?php if ($ogImage !== ''): ?>
+        <meta property="og:image" content="<?= e($ogImage) ?>">
+    <?php endif; ?>
+    <meta name="twitter:card" content="<?= $ogImage !== '' ? 'summary_large_image' : 'summary' ?>">
 
     <meta name="theme-color" content="#060912">
     <meta name="color-scheme" content="dark light">
@@ -98,6 +103,27 @@ $bootstrap  = is_rtl()
     <script src="<?= e(asset('assets/js/app.js')) ?>"></script>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-users ') !== false): ?>
         <script src="<?= e(asset('assets/js/admin-users.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-courses ') !== false): ?>
+        <script src="<?= e(asset('assets/js/admin-courses.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-paths ') !== false): ?>
+        <script src="<?= e(asset('assets/js/admin-paths.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-path-courses ') !== false): ?>
+        <script src="<?= e(asset('assets/js/admin-path-courses.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-categories ') !== false): ?>
+        <script src="<?= e(asset('assets/js/admin-categories.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-course-content ') !== false): ?>
+        <script src="<?= e(asset('assets/js/admin-course-content.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-courses ') !== false): ?>
+        <script src="<?= e(asset('assets/js/courses-catalog.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-paths ') !== false): ?>
+        <script src="<?= e(asset('assets/js/paths-catalog.js')) ?>"></script>
     <?php endif; ?>
 </body>
 </html>

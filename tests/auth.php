@@ -22,6 +22,7 @@ use App\Core\Router;
 use App\Services\Auth;
 use App\Services\LoginThrottle;
 use App\Services\Mailer;
+use App\Services\PasswordPolicy;
 use App\Services\PasswordReset;
 use App\Services\RateLimiter;
 
@@ -364,6 +365,56 @@ try {
         return 'old token revoked; ' . $max . ' requests allowed, then suppressed';
     });
 
+    check('Forgot password ignores inactive accounts without throwing or issuing tokens', static function () {
+        $email = testEmail('inactive-reset');
+        $ip    = '203.0.113.90';
+        $role  = (int) DB::scalar('SELECT id FROM nv_roles WHERE name = ?', ['student']);
+
+        expect($role > 0, 'student role missing');
+
+        DB::execute(
+            'INSERT INTO nv_users
+                (role_id, first_name, last_name, email, password_hash, status)
+             VALUES (?, ?, ?, ?, ?, ?)',
+            [
+                $role,
+                'Inactive',
+                'Reset',
+                $email,
+                PasswordPolicy::hash('Secret12345'),
+                'suspended',
+            ]
+        );
+
+        $id = (int) DB::scalar('SELECT id FROM nv_users WHERE email = ?', [$email]);
+        expect($id > 0, 'inactive fixture missing');
+
+        RateLimiter::clear('reset_request', $email, $ip);
+        PasswordReset::request($email, $ip);
+
+        $count = (int) DB::scalar(
+            'SELECT COUNT(*) FROM nv_password_resets WHERE user_id = ?',
+            [$id]
+        );
+        expect($count === 0, 'forgot password created a token for an inactive account');
+
+        $threw = false;
+
+        try {
+            PasswordReset::createToken($id, 60, $ip);
+        } catch (\UnexpectedValueException $exception) {
+            $threw = true;
+        }
+
+        expect($threw, 'token creation accepted an inactive account');
+        expect(
+            (int) DB::scalar('SELECT COUNT(*) FROM nv_password_resets WHERE user_id = ?', [$id]) === 0,
+            'rejected token creation left a token behind'
+        );
+
+        return 'generic no-op; no token';
+    });
+
     check('Application and mail logs omit tokens and passwords', static function () {
         $secret = str_repeat('c', 64);
         $marker = 'qa.secret.probe.' . bin2hex(random_bytes(4));
@@ -612,13 +663,32 @@ try {
         expect($user !== null, 'test user missing');
         $id = (int) $user['id'];
 
+        DB::execute('DELETE FROM nv_password_resets WHERE user_id = ?', [$id]);
+        $tokens = [];
+
+        for ($i = 0; $i < 2; $i++) {
+            $token = bin2hex(random_bytes(32));
+            DB::execute(
+                'INSERT INTO nv_password_resets (user_id, token_hash, expires_at, ip)
+                 VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 60 MINUTE), ?)',
+                [$id, hash('sha256', $token), '127.0.0.1']
+            );
+            $tokens[] = $token;
+        }
+
         $wrong = Auth::changePassword($id, 'NotTheCurrent123', 'FreshPass12345', 'FreshPass12345');
         expect(($wrong['ok'] ?? true) === false, 'wrong current password was accepted');
         expect(($wrong['errors']['current_password'] ?? '') === 'current_password', 'missing current-password error');
+        foreach ($tokens as $token) {
+            expect(PasswordReset::findValid($token) !== null, 'wrong current password revoked a token');
+        }
 
         $same = Auth::changePassword($id, 'ThirdPass12345', 'ThirdPass12345', 'ThirdPass12345');
         expect(($same['ok'] ?? true) === false, 'same password was accepted');
         expect(($same['errors']['new_password'] ?? '') === 'password_same', 'missing same-password error');
+        foreach ($tokens as $token) {
+            expect(PasswordReset::findValid($token) !== null, 'same password revoked a token');
+        }
 
         $ok = Auth::changePassword($id, 'ThirdPass12345', 'FinalPass12345', 'FinalPass12345');
         expect(($ok['ok'] ?? false) === true, 'valid password change failed');
@@ -626,13 +696,16 @@ try {
         $after = DB::fetch('SELECT session_version, password_hash FROM nv_users WHERE id = ?', [$id]);
         expect((int) $after['session_version'] === (int) $user['session_version'] + 1, 'session_version was not bumped');
         expect(password_verify('FinalPass12345', (string) $after['password_hash']), 'new password does not verify');
+        foreach ($tokens as $token) {
+            expect(PasswordReset::findValid($token) === null, 'successful password change kept a token valid');
+        }
 
         $_SESSION = [];
         Auth::refresh();
         expect(Auth::attempt($email, 'ThirdPass12345')['ok'] === false, 'old password still logs in');
         expect(Auth::attempt($email, 'FinalPass12345')['ok'] === true, 'new password does not log in');
 
-        return 'current required + version bump';
+        return 'current required + version bump + 2 tokens revoked';
     });
 
     check('Login throttling blocks repeated failures', static function () {

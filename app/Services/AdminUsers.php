@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Core\Config;
 use App\Core\Database;
+use App\Core\Request;
 use LogicException;
+use PDOException;
 use RuntimeException;
 
 /**
@@ -225,6 +228,270 @@ final class AdminUsers
     }
 
     /**
+     * Create a student account with an unusable random password and a one-time
+     * setup link. The account, the setup token and both audit rows commit or
+     * roll back together. The client cannot choose the role; it is always the
+     * database-backed "student" role.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public static function createStudent(int $actorUserId, array $input): array
+    {
+        self::assertNoActiveTransaction();
+
+        if ($actorUserId <= 0) {
+            return self::failure('forbidden');
+        }
+
+        return Database::transaction(static function () use ($actorUserId, $input): array {
+            $context = AdminPolicy::lockWriteContext($actorUserId);
+            $actor   = $context['actor'];
+
+            if ($actor === null || $context['actor_role'] === null) {
+                return self::failure('forbidden');
+            }
+
+            $sessionVersion = self::sessionVersion();
+
+            if ($sessionVersion === null || $sessionVersion !== (int) $actor['session_version']) {
+                return self::failure('stale_session');
+            }
+
+            if (!AdminPolicy::canManageUsers($actor, $context['permissions'])) {
+                return self::failure('forbidden');
+            }
+
+            $raw    = [];
+            $errors = [];
+            $fieldError = [
+                'first_name' => 'name',
+                'last_name'  => 'name',
+                'email'      => 'email',
+                'phone'      => 'phone',
+            ];
+
+            foreach ($fieldError as $field => $reason) {
+                $value = $input[$field] ?? null;
+
+                if ($value === null) {
+                    $raw[$field] = '';
+                    continue;
+                }
+
+                if (!is_scalar($value)) {
+                    $errors[$field] = $reason;
+                    $raw[$field]    = '';
+                    continue;
+                }
+
+                $raw[$field] = trim((string) $value);
+            }
+
+            $values = [
+                'first_name' => self::cleanName($raw['first_name'] ?? ''),
+                'last_name'  => self::cleanName($raw['last_name'] ?? ''),
+                'phone'      => $raw['phone'] ?? '',
+            ];
+
+            $profileErrors = Auth::profileErrors($values);
+
+            foreach ($profileErrors as $field => $reason) {
+                $errors[$field] = $reason;
+            }
+
+            $email = Auth::normalizeEmail($raw['email'] ?? '');
+
+            if ($email === ''
+                || mb_strlen($email) > 191
+                || filter_var($email, FILTER_VALIDATE_EMAIL) === false
+            ) {
+                $errors['email'] = 'email';
+            }
+
+            if ($errors !== []) {
+                return [
+                    'ok'     => false,
+                    'reason' => 'validation',
+                    'errors' => $errors,
+                ];
+            }
+
+            // Optional pre-check for a friendly response; the unique index below
+            // still closes the race between two concurrent creates.
+            if (Database::fetch('SELECT id FROM nv_users WHERE email = ? LIMIT 1', [$email]) !== null) {
+                return [
+                    'ok'     => false,
+                    'reason' => 'validation',
+                    'errors' => ['email' => 'email_taken'],
+                ];
+            }
+
+            $role = Database::fetch(
+                'SELECT id FROM nv_roles WHERE name = ?',
+                ['student']
+            );
+
+            if ($role === null) {
+                throw new RuntimeException('Student role is missing.');
+            }
+
+            $phone = $values['phone'] === '' ? null : $values['phone'];
+
+            try {
+                Database::execute(
+                    'INSERT INTO nv_users
+                        (role_id, first_name, last_name, email, phone, password_hash, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    [
+                        (int) $role['id'],
+                        $values['first_name'],
+                        $values['last_name'],
+                        $email,
+                        $phone,
+                        PasswordPolicy::hash(bin2hex(random_bytes(32))),
+                        self::STATUS_ACTIVE,
+                    ]
+                );
+            } catch (PDOException $exception) {
+                if ((int) ($exception->errorInfo[1] ?? 0) === 1062) {
+                    return [
+                        'ok'     => false,
+                        'reason' => 'validation',
+                        'errors' => ['email' => 'email_taken'],
+                    ];
+                }
+
+                throw $exception;
+            }
+
+            $targetUserId = Database::lastInsertId();
+
+            if ($targetUserId <= 0) {
+                throw new RuntimeException('Unable to determine the created user id.');
+            }
+
+            $minutes = max(1, (int) Config::get('security.invite_ttl_minutes', 1440));
+            $setup   = PasswordReset::createTokenInTransaction(
+                $targetUserId,
+                $minutes,
+                Request::ip()
+            );
+
+            AdminAudit::record($actorUserId, AdminAudit::USER_CREATED, $targetUserId, []);
+            AdminAudit::record(
+                $actorUserId,
+                AdminAudit::USER_SETUP_LINK_ISSUED,
+                $targetUserId,
+                []
+            );
+
+            $row = Database::fetch(
+                'SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.bio,
+                        u.status, u.role_id, u.last_login_at, u.created_at, u.updated_at,
+                        r.name AS role_name, r.label_ar, r.label_en
+                 FROM nv_users u
+                 JOIN nv_roles r ON r.id = u.role_id
+                 WHERE u.id = ?',
+                [$targetUserId]
+            );
+
+            if ($row === null) {
+                throw new RuntimeException('Unable to read the created user.');
+            }
+
+            return [
+                'ok'      => true,
+                'changed' => true,
+                'user'    => self::publicUser(
+                    $row,
+                    $actor,
+                    $context['permissions'],
+                    true
+                ),
+                'setup'   => $setup,
+            ];
+        });
+    }
+
+    /**
+     * Issue a fresh setup link for an existing active student. Issuing a new
+     * token invalidates every earlier unused token for that account.
+     *
+     * @return array<string, mixed>
+     */
+    public static function issueSetupLink(int $actorUserId, int $targetUserId): array
+    {
+        self::assertNoActiveTransaction();
+
+        if ($actorUserId <= 0) {
+            return self::failure('forbidden');
+        }
+
+        if ($targetUserId <= 0) {
+            return self::failure('not_found');
+        }
+
+        return Database::transaction(static function () use (
+            $actorUserId,
+            $targetUserId
+        ): array {
+            $auth = self::authorizeWrite($actorUserId, $targetUserId);
+            if (!$auth['ok']) {
+                return $auth;
+            }
+
+            $target = $auth['target'];
+
+            if ((string) ($target['role_name'] ?? '') !== 'student'
+                || (string) ($target['status'] ?? '') !== self::STATUS_ACTIVE
+            ) {
+                return self::failure('invalid_state');
+            }
+
+            $minutes = max(1, (int) Config::get('security.invite_ttl_minutes', 1440));
+            $setup   = PasswordReset::createTokenInTransaction(
+                $targetUserId,
+                $minutes,
+                Request::ip()
+            );
+
+            AdminAudit::record(
+                $actorUserId,
+                AdminAudit::USER_SETUP_LINK_ISSUED,
+                $targetUserId,
+                []
+            );
+
+            $row = Database::fetch(
+                'SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.bio,
+                        u.status, u.role_id, u.last_login_at, u.created_at, u.updated_at,
+                        r.name AS role_name, r.label_ar, r.label_en
+                 FROM nv_users u
+                 JOIN nv_roles r ON r.id = u.role_id
+                 WHERE u.id = ?',
+                [$targetUserId]
+            );
+
+            if ($row === null) {
+                throw new RuntimeException('Unable to read the setup-link user.');
+            }
+
+            return [
+                'ok'      => true,
+                'changed' => true,
+                'user'    => self::publicUser(
+                    $row,
+                    $auth['actor'],
+                    $auth['permissions'],
+                    true
+                ),
+                'setup'   => $setup,
+            ];
+        });
+    }
+
+    /**
      * Update the four editable profile fields only.
      *
      * @param array<string, mixed> $profile
@@ -359,6 +626,8 @@ final class AdminUsers
                 throw new RuntimeException('Administrative role update changed an unexpected row count.');
             }
 
+            PasswordReset::invalidateUnusedForUser($targetUserId);
+
             AdminAudit::record(
                 $actorUserId,
                 AdminAudit::USER_ROLE_UPDATE,
@@ -437,6 +706,8 @@ final class AdminUsers
             if ($affected !== 1) {
                 throw new RuntimeException('Administrative status update changed an unexpected row count.');
             }
+
+            PasswordReset::invalidateUnusedForUser($targetUserId);
 
             $action = $newStatus === self::STATUS_ACTIVE
                 ? AdminAudit::USER_STATUS_ACTIVATE

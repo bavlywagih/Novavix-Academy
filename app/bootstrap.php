@@ -137,7 +137,7 @@ if (PHP_SAPI !== 'cli' && !headers_sent()) {
         "Content-Security-Policy: default-src 'self'; "
         . "script-src 'self' 'nonce-" . $nonce . "'; "
         . "style-src 'self' 'unsafe-inline'; "
-        . "img-src 'self' data:; font-src 'self'; "
+        . "img-src 'self' data: blob:; font-src 'self'; media-src 'self'; "
         . "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
         . "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; "
         . "frame-ancestors 'self'"

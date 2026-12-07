@@ -46,6 +46,7 @@ return [
         'session_idle_minutes'        => 120,
         'session_absolute_minutes'    => 720,
         'reset_ttl_minutes'           => 60,
+        'invite_ttl_minutes'          => 1440,
         'reset_request_max_attempts'  => 3,
         'reset_request_ip_max_attempts' => 10,
         'reset_request_window_minutes' => 15,
@@ -86,6 +87,13 @@ return [
         'webm_enabled' => true,
         'webp_quality' => 82,
         'image_widths' => [400, 900, 1600],
+        // Per-lesson media limits. Keep upload_max_filesize/post_max_size above
+        // max_video_mb and max_lesson_files * max_image_mb in php.ini.
+        // Kept at PHP's default max_file_uploads (20) so no file is silently
+        // dropped when a lesson uploads many images at once.
+        'max_lesson_files'  => 20,
+        'max_lesson_images' => 16,
+        'max_lesson_videos' => 8,
     ],
 
     'mail' => [

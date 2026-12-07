@@ -40,6 +40,7 @@ final class AdminController extends Controller
             'roleLabel'    => locale() === 'ar' ? $role['label_ar'] : $role['label_en'],
             'permissions'  => $labels,
             'canViewUsers' => Auth::can('admin.access') && Auth::can('users.view'),
+            'canViewCourses' => Auth::can('courses.view'),
             'bodyClass'    => 'page-admin page-admin-dashboard',
         ]);
     }

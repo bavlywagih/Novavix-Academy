@@ -26,26 +26,121 @@ use RuntimeException;
  */
 final class AdminAudit
 {
+    public const USER_CREATED            = 'user.create';
+    public const USER_SETUP_LINK_ISSUED  = 'user.setup_link_issued';
     public const USER_PROFILE_UPDATE     = 'user.profile.update';
     public const USER_STATUS_ACTIVATE    = 'user.status.activate';
     public const USER_STATUS_SUSPEND     = 'user.status.suspend';
     public const USER_ROLE_UPDATE        = 'user.role.update';
     public const ROLE_PERMISSIONS_UPDATE = 'role.permissions.update';
 
+    public const COURSE_CREATED         = 'course.create';
+    public const COURSE_UPDATED         = 'course.update';
+    public const COURSE_STATUS_UPDATE   = 'course.status.update';
+    public const COURSE_CONTENT_UPDATE  = 'course.content.update';
+
+    public const COURSE_CATEGORY_CREATED = 'course_category.create';
+    public const COURSE_CATEGORY_UPDATED = 'course_category.update';
+    public const COURSE_CATEGORY_DELETED = 'course_category.delete';
+
+    public const LEARNING_PATH_CREATED       = 'learning_path.create';
+    public const LEARNING_PATH_UPDATED       = 'learning_path.update';
+    public const LEARNING_PATH_STATUS_UPDATE = 'learning_path.status.update';
+    public const LEARNING_PATH_COURSES_UPDATE = 'learning_path.courses.update';
+
     public const STATUS_ACTIVE    = 'active';
     public const STATUS_SUSPENDED = 'suspended';
 
     /** @var array<string, array{target: string, metadata: string}> */
     private const ACTIONS = [
+        self::USER_CREATED            => ['target' => 'user', 'metadata' => 'none'],
+        self::USER_SETUP_LINK_ISSUED  => ['target' => 'user', 'metadata' => 'none'],
         self::USER_PROFILE_UPDATE     => ['target' => 'user', 'metadata' => 'profile'],
         self::USER_STATUS_ACTIVATE    => ['target' => 'user', 'metadata' => 'status'],
         self::USER_STATUS_SUSPEND     => ['target' => 'user', 'metadata' => 'status'],
         self::USER_ROLE_UPDATE        => ['target' => 'user', 'metadata' => 'role'],
         self::ROLE_PERMISSIONS_UPDATE => ['target' => 'role', 'metadata' => 'permissions'],
+        self::COURSE_CREATED          => ['target' => 'course', 'metadata' => 'course'],
+        self::COURSE_UPDATED          => ['target' => 'course', 'metadata' => 'course'],
+        self::COURSE_STATUS_UPDATE    => ['target' => 'course', 'metadata' => 'course_status'],
+        self::COURSE_CONTENT_UPDATE   => ['target' => 'course', 'metadata' => 'course_content'],
+        self::COURSE_CATEGORY_CREATED => ['target' => 'course_category', 'metadata' => 'course_category'],
+        self::COURSE_CATEGORY_UPDATED => ['target' => 'course_category', 'metadata' => 'course_category'],
+        self::COURSE_CATEGORY_DELETED => ['target' => 'course_category', 'metadata' => 'none'],
+        self::LEARNING_PATH_CREATED        => ['target' => 'learning_path', 'metadata' => 'learning_path'],
+        self::LEARNING_PATH_UPDATED        => ['target' => 'learning_path', 'metadata' => 'learning_path'],
+        self::LEARNING_PATH_STATUS_UPDATE  => ['target' => 'learning_path', 'metadata' => 'learning_path_status'],
+        self::LEARNING_PATH_COURSES_UPDATE => ['target' => 'learning_path', 'metadata' => 'learning_path_courses'],
     ];
 
     /** @var array<int, string> */
     private const PROFILE_FIELDS = ['first_name', 'last_name', 'phone', 'bio'];
+
+    /** @var array<int, string> */
+    private const COURSE_FIELDS = [
+        'title_ar',
+        'title_en',
+        'slug',
+        'summary_ar',
+        'summary_en',
+        'description_ar',
+        'description_en',
+        'level',
+        'duration',
+        'price',
+        'discount_price',
+        'image',
+        'status',
+        'instructor',
+        'is_free',
+        'is_featured',
+        'categories',
+        'sort_order',
+    ];
+
+    /** @var array<int, string> */
+    private const COURSE_CATEGORY_FIELDS = [
+        'title_ar',
+        'title_en',
+        'slug',
+        'description_ar',
+        'description_en',
+        'icon',
+        'is_active',
+        'sort_order',
+    ];
+
+    /** @var array<int, string> */
+    private const LEARNING_PATH_FIELDS = [
+        'title_ar',
+        'title_en',
+        'slug',
+        'summary_ar',
+        'summary_en',
+        'description_ar',
+        'description_en',
+        'image',
+        'level',
+        'estimated_duration',
+        'category',
+        'status',
+        'sort_order',
+    ];
+
+    /** @var array<int, string> */
+    private const LEARNING_PATH_COURSE_FIELDS = ['courses', 'order'];
+
+    /** @var array<int, string> */
+    private const CONTENT_ENTITIES = ['section', 'lesson', 'file'];
+
+    /** @var array<int, string> */
+    private const CONTENT_OPERATIONS = ['create', 'update', 'delete', 'reorder', 'upload'];
+
+    /** @var array<int, string> */
+    private const COURSE_STATUSES = ['draft', 'published', 'archived'];
+
+    /** @var array<int, string> */
+    private const PATH_STATUSES = ['draft', 'published', 'archived'];
 
     /** @var array<int, string> */
     private const STATUSES = [self::STATUS_ACTIVE, self::STATUS_SUSPENDED];
@@ -108,17 +203,29 @@ final class AdminAudit
     private static function normalizeMetadata(string $kind, array $metadata): array
     {
         $allowed = match ($kind) {
-            'profile'     => ['fields'],
-            'status'      => ['old_status', 'new_status'],
-            'role'        => ['old_role', 'new_role'],
-            'permissions' => ['granted', 'revoked'],
-            default       => [],
+            'none'          => [],
+            'profile'       => ['fields'],
+            'status'        => ['old_status', 'new_status'],
+            'role'          => ['old_role', 'new_role'],
+            'permissions'   => ['granted', 'revoked'],
+            'course'        => ['fields'],
+            'course_status' => ['old_status', 'new_status'],
+            'course_content' => ['entity', 'operation', 'entity_id'],
+            'course_category' => ['fields'],
+            'learning_path'  => ['fields'],
+            'learning_path_status'  => ['old_status', 'new_status'],
+            'learning_path_courses' => ['fields'],
+            default         => [],
         };
 
         foreach (array_keys($metadata) as $key) {
             if (!in_array((string) $key, $allowed, true)) {
                 throw new InvalidArgumentException('Audit metadata contains a disallowed key.');
             }
+        }
+
+        if ($kind === 'none') {
+            return [];
         }
 
         if ($kind === 'profile') {
@@ -128,6 +235,92 @@ final class AdminAudit
             }
 
             return ['fields' => $fields];
+        }
+
+        if ($kind === 'course') {
+            $fields = self::stringList($metadata['fields'] ?? null, self::COURSE_FIELDS, 'course field');
+            if ($fields === []) {
+                throw new InvalidArgumentException('Course audit metadata needs at least one field.');
+            }
+
+            return ['fields' => $fields];
+        }
+
+        if ($kind === 'course_category') {
+            $fields = self::stringList(
+                $metadata['fields'] ?? null,
+                self::COURSE_CATEGORY_FIELDS,
+                'course category field'
+            );
+            if ($fields === []) {
+                throw new InvalidArgumentException('Course category audit metadata needs at least one field.');
+            }
+
+            return ['fields' => $fields];
+        }
+
+        if ($kind === 'course_status') {
+            $old = self::courseStatus($metadata['old_status'] ?? null);
+            $new = self::courseStatus($metadata['new_status'] ?? null);
+
+            if ($old === $new) {
+                throw new InvalidArgumentException('Course status audit metadata must describe a change.');
+            }
+
+            return ['old_status' => $old, 'new_status' => $new];
+        }
+
+        if ($kind === 'learning_path') {
+            $fields = self::stringList($metadata['fields'] ?? null, self::LEARNING_PATH_FIELDS, 'learning path field');
+            if ($fields === []) {
+                throw new InvalidArgumentException('Learning path audit metadata needs at least one field.');
+            }
+
+            return ['fields' => $fields];
+        }
+
+        if ($kind === 'learning_path_status') {
+            $old = self::pathStatus($metadata['old_status'] ?? null);
+            $new = self::pathStatus($metadata['new_status'] ?? null);
+
+            if ($old === $new) {
+                throw new InvalidArgumentException('Learning path status audit metadata must describe a change.');
+            }
+
+            return ['old_status' => $old, 'new_status' => $new];
+        }
+
+        if ($kind === 'learning_path_courses') {
+            $fields = self::stringList(
+                $metadata['fields'] ?? null,
+                self::LEARNING_PATH_COURSE_FIELDS,
+                'learning path course field'
+            );
+            if ($fields === []) {
+                throw new InvalidArgumentException('Learning path course audit metadata needs at least one field.');
+            }
+
+            return ['fields' => $fields];
+        }
+
+        if ($kind === 'course_content') {
+            $entity = $metadata['entity'] ?? null;
+            $operation = $metadata['operation'] ?? null;
+            $entityId = $metadata['entity_id'] ?? null;
+
+            if (!is_string($entity) || !in_array($entity, self::CONTENT_ENTITIES, true)) {
+                throw new InvalidArgumentException('Course content entity is invalid.');
+            }
+
+            if (!is_string($operation) || !in_array($operation, self::CONTENT_OPERATIONS, true)) {
+                throw new InvalidArgumentException('Course content operation is invalid.');
+            }
+
+            if (!is_int($entityId) || $entityId <= 0) {
+                throw new InvalidArgumentException('Course content target is invalid.');
+            }
+
+            return ['entity' => $entity, 'operation' => $operation, 'entity_id' => $entityId];
         }
 
         if ($kind === 'status') {
@@ -218,6 +411,30 @@ final class AdminAudit
     {
         if (!is_string($value) || !in_array($value, self::STATUSES, true)) {
             throw new InvalidArgumentException('Audit status is invalid.');
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param mixed $value
+     */
+    private static function courseStatus($value): string
+    {
+        if (!is_string($value) || !in_array($value, self::COURSE_STATUSES, true)) {
+            throw new InvalidArgumentException('Audit course status is invalid.');
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param mixed $value
+     */
+    private static function pathStatus($value): string
+    {
+        if (!is_string($value) || !in_array($value, self::PATH_STATUSES, true)) {
+            throw new InvalidArgumentException('Audit learning path status is invalid.');
         }
 
         return $value;

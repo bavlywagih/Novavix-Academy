@@ -8,6 +8,10 @@ use App\Core\Config;
 use App\Core\Database;
 use App\Core\Logger;
 use App\Core\Request;
+use InvalidArgumentException;
+use LogicException;
+use RuntimeException;
+use UnexpectedValueException;
 
 /**
  * Single-use, hashed, time-limited password reset tokens.
@@ -48,7 +52,16 @@ final class PasswordReset
             return;
         }
 
-        $token   = self::createToken((int) $user['id'], null, $ip);
+        try {
+            $token = self::createToken((int) $user['id'], null, $ip);
+        } catch (UnexpectedValueException $exception) {
+            // The account was disabled between the lookup and the user lock.
+            // Keep the response generic; never send mail or create a token.
+            Logger::info('auth.password_reset_ignored', ['ip' => $ip]);
+
+            return;
+        }
+
         $minutes = max(1, (int) Config::get('security.reset_ttl_minutes', 60));
 
         $sent = Mailer::send(
@@ -83,24 +96,104 @@ final class PasswordReset
      */
     public static function createToken(int $userId, ?int $ttlMinutes = null, string $ip = ''): string
     {
+        $result = Database::transaction(
+            static fn (): array => self::createTokenInTransaction($userId, $ttlMinutes, $ip)
+        );
+
+        return $result['token'];
+    }
+
+    /**
+     * Create a token inside the caller's transaction so an administrative action
+     * (for example user creation) can commit the account, the token and the
+     * audit row together. The caller owns commit/rollback.
+     *
+     * @return array{token: string, expires_at: string, expires_in_minutes: int}
+     */
+    public static function createTokenInTransaction(
+        int $userId,
+        ?int $ttlMinutes = null,
+        string $ip = ''
+    ): array {
+        if ($userId <= 0) {
+            throw new InvalidArgumentException('Password reset user id must be positive.');
+        }
+
+        if (!Database::connection()->inTransaction()) {
+            throw new LogicException(
+                'PasswordReset::createTokenInTransaction() must be called inside a transaction.'
+            );
+        }
+
+        // Password reset rows are always written after the owning user row is
+        // locked. This keeps every token-writing path on the same lock order as
+        // PasswordReset::reset(), AdminUsers::createStudent() and
+        // AdminUsers::issueSetupLink(), and rejects tokens for disabled users.
+        $user = Database::fetch(
+            'SELECT id, status FROM nv_users WHERE id = ? FOR UPDATE',
+            [$userId]
+        );
+
+        if ($user === null || (string) $user['status'] !== 'active') {
+            throw new UnexpectedValueException(
+                'Password reset token target is missing or inactive.'
+            );
+        }
+
         $minutes = $ttlMinutes ?? max(1, (int) Config::get('security.reset_ttl_minutes', 60));
         $token   = bin2hex(random_bytes(32));
         $hash    = self::hashToken($token);
 
-        Database::transaction(static function () use ($userId, $hash, $minutes, $ip): void {
-            Database::execute(
-                'UPDATE nv_password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL',
-                [$userId]
-            );
+        Database::execute(
+            'UPDATE nv_password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL',
+            [$userId]
+        );
 
-            Database::execute(
-                'INSERT INTO nv_password_resets (user_id, token_hash, expires_at, ip)
-                 VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ' . (int) $minutes . ' MINUTE), ?)',
-                [$userId, $hash, $ip]
-            );
-        });
+        Database::execute(
+            'INSERT INTO nv_password_resets (user_id, token_hash, expires_at, ip)
+             VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ' . (int) $minutes . ' MINUTE), ?)',
+            [$userId, $hash, $ip]
+        );
 
-        return $token;
+        $expiresAt = Database::scalar(
+            'SELECT expires_at FROM nv_password_resets WHERE token_hash = ?',
+            [$hash]
+        );
+
+        if (!is_string($expiresAt) || $expiresAt === '') {
+            throw new RuntimeException('Unable to read the generated setup token expiry.');
+        }
+
+        return [
+            'token'              => $token,
+            'expires_at'         => $expiresAt,
+            'expires_in_minutes' => $minutes,
+        ];
+    }
+
+    /**
+     * Revoke every unused reset token for the user.
+     *
+     * Callers must already hold the user row lock in the current transaction.
+     * This keeps every token write behind the same nv_users -> nv_password_resets
+     * lock order used by reset() and createTokenInTransaction().
+     */
+    public static function invalidateUnusedForUser(int $userId): int
+    {
+        if ($userId <= 0) {
+            throw new InvalidArgumentException('Password reset user id must be positive.');
+        }
+
+        if (!Database::connection()->inTransaction()) {
+            throw new LogicException(
+                'PasswordReset::invalidateUnusedForUser() must be called inside a transaction.'
+            );
+        }
+
+        return Database::execute(
+            'UPDATE nv_password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL',
+            [$userId]
+        );
     }
 
     /**
@@ -146,12 +239,43 @@ final class PasswordReset
         $changed = false;
 
         Database::transaction(static function () use ($hash, $password, &$changed): void {
+            // The token identifies the user, but the user row is locked first.
+            // This non-locking read is only a lookup; the final validity check
+            // below is a locking read performed after any lock wait.
+            $candidate = Database::fetch(
+                'SELECT user_id
+                 FROM nv_password_resets
+                 WHERE token_hash = ?',
+                [$hash]
+            );
+
+            if ($candidate === null) {
+                return;
+            }
+
+            $userId = (int) $candidate['user_id'];
+
+            $user = Database::fetch(
+                'SELECT id, status FROM nv_users WHERE id = ? FOR UPDATE',
+                [$userId]
+            );
+
+            if ($user === null || (string) $user['status'] !== 'active') {
+                return;
+            }
+
+            // Re-check under a locking current read. A token invalidated,
+            // reissued or expired while this transaction waited on the user
+            // lock must never be accepted from an older snapshot.
             $row = Database::fetch(
                 'SELECT id, user_id
                  FROM nv_password_resets
-                 WHERE token_hash = ? AND used_at IS NULL AND expires_at > NOW()
+                 WHERE token_hash = ?
+                   AND user_id = ?
+                   AND used_at IS NULL
+                   AND expires_at > NOW()
                  FOR UPDATE',
-                [$hash]
+                [$hash, $userId]
             );
 
             if ($row === null) {

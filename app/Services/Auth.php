@@ -9,7 +9,9 @@ use App\Core\Csrf;
 use App\Core\Database;
 use App\Core\Logger;
 use App\Core\Request;
+use LogicException;
 use PDOException;
+use RuntimeException;
 
 /**
  * Authentication, session identity and RBAC checks.
@@ -235,9 +237,13 @@ final class Auth
         }
 
         if (PasswordPolicy::needsRehash($hash)) {
+            // Only replace the exact hash that was verified. A concurrent reset
+            // or password change must never be overwritten by a stale rehash.
             Database::execute(
-                'UPDATE nv_users SET password_hash = ? WHERE id = ?',
-                [PasswordPolicy::hash($password), (int) $row['id']]
+                'UPDATE nv_users
+                 SET password_hash = ?
+                 WHERE id = ? AND password_hash = ?',
+                [PasswordPolicy::hash($password), (int) $row['id'], $hash]
             );
         }
 
@@ -376,6 +382,12 @@ final class Auth
      */
     public static function changePassword(int $userId, string $current, string $new, string $confirm): array
     {
+        if (Database::connection()->inTransaction()) {
+            throw new LogicException(
+                'Auth::changePassword() must not be called inside an active transaction.'
+            );
+        }
+
         $row = Database::fetch('SELECT password_hash FROM nv_users WHERE id = ?', [$userId]);
         if ($row === null || !password_verify($current, (string) $row['password_hash'])) {
             return ['ok' => false, 'errors' => ['current_password' => 'current_password']];
@@ -393,15 +405,55 @@ final class Auth
             return ['ok' => false, 'errors' => ['new_password' => 'password_same']];
         }
 
-        Database::execute(
-            'UPDATE nv_users
-             SET password_hash = ?, session_version = session_version + 1
-             WHERE id = ?',
-            [PasswordPolicy::hash($new), $userId]
-        );
+        $result = Database::transaction(static function () use (
+            $userId,
+            $current,
+            $new
+        ): array {
+            // Re-read under the user lock: the pre-check above may have raced
+            // with a reset or another password change. The locked hash is the
+            // only acceptable authority for the current-password check.
+            $locked = Database::fetch(
+                'SELECT id, password_hash, session_version
+                 FROM nv_users
+                 WHERE id = ?
+                 FOR UPDATE',
+                [$userId]
+            );
 
-        $version = (int) Database::scalar('SELECT session_version FROM nv_users WHERE id = ?', [$userId]);
-        $_SESSION['auth_session_version'] = $version;
+            if ($locked === null || !password_verify($current, (string) $locked['password_hash'])) {
+                return ['ok' => false, 'errors' => ['current_password' => 'current_password']];
+            }
+
+            if (password_verify($new, (string) $locked['password_hash'])) {
+                return ['ok' => false, 'errors' => ['new_password' => 'password_same']];
+            }
+
+            $affected = Database::execute(
+                'UPDATE nv_users
+                 SET password_hash = ?, session_version = session_version + 1
+                 WHERE id = ?',
+                [PasswordPolicy::hash($new), $userId]
+            );
+
+            if ($affected !== 1) {
+                throw new RuntimeException('Password change updated an unexpected row count.');
+            }
+
+            PasswordReset::invalidateUnusedForUser($userId);
+
+            return [
+                'ok'              => true,
+                'session_version' => (int) $locked['session_version'] + 1,
+            ];
+        });
+
+        if (($result['ok'] ?? false) !== true) {
+            return $result;
+        }
+
+        // Session and CSRF state are only advanced after a successful commit.
+        $_SESSION['auth_session_version'] = (int) $result['session_version'];
         Csrf::regenerate();
 
         Logger::info('auth.password_changed', ['user_id' => $userId]);

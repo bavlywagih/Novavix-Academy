@@ -206,7 +206,7 @@ check('View rendering', static function () {
     $html = View::render('site.home', ['seo' => [], 'bodyClass' => 'page-home'], 'layouts.app');
     assert_true(strpos($html, 'NOVAVIX') !== false, 'brand missing from rendered view');
     assert_true(strpos($html, 'dir="rtl"') !== false, 'rtl direction missing');
-    assert_true(strpos($html, 'id="journey"') !== false, 'journey section missing');
+    assert_true(strpos($html, 'home-hero') !== false, 'home hero missing');
     assert_true(strpos($html, 'assets/css/app.css') !== false, 'stylesheet missing');
 
     return strlen($html) . ' bytes';

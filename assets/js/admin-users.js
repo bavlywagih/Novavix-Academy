@@ -54,6 +54,8 @@
     var labelSaving = String($root.attr('data-label-saving') || '');
     var labelVerifying = String($root.attr('data-label-verifying') || '');
     var labelUncertain = String($root.attr('data-label-uncertain') || '');
+    var labelNotApplied = String($root.attr('data-label-not-applied') || '');
+    var labelSetupUncertain = String($root.attr('data-label-setup-uncertain') || '');
     var labelNoChange = String($root.attr('data-label-no-change') || '');
     var labelProfileSaved = String($root.attr('data-label-profile-saved') || '');
     var labelRoleUpdated = String($root.attr('data-label-role-updated') || '');
@@ -64,6 +66,68 @@
     var loginUrl = String($root.attr('data-login-url') || '');
     var csrfInput = document.getElementById('admin-users-csrf');
     var $detailFeedback = $('#admin-user-detail-feedback');
+
+    var createEndpoint = String($root.attr('data-create-endpoint') || '');
+    var createDialog = document.getElementById('admin-user-create-dialog');
+    var createForm = document.getElementById('admin-user-create-form');
+    var createSuccess = document.getElementById('admin-user-create-success');
+    var createSuccessTitle = document.getElementById('admin-user-create-success-title');
+    var createMessage = createSuccess
+        ? createSuccess.querySelector('[data-create-message]')
+        : null;
+    var createFeedback = createForm
+        ? createForm.querySelector('[data-create-feedback]')
+        : null;
+    var createFilterNote = createSuccess
+        ? createSuccess.querySelector('[data-create-filter-note]')
+        : null;
+    var createCopyStatus = createSuccess
+        ? createSuccess.querySelector('[data-copy-status]')
+        : null;
+    var createActionStatus = createSuccess
+        ? createSuccess.querySelector('[data-create-action-status]')
+        : null;
+    var createSetupBox = createSuccess
+        ? createSuccess.querySelector('[data-setup-box]')
+        : null;
+    var createSetupInput = document.getElementById('admin-user-setup-link');
+    var createSetupExpiry = createSuccess
+        ? createSuccess.querySelector('[data-setup-expiry]')
+        : null;
+    var createCopyButton = createSuccess
+        ? createSuccess.querySelector('[data-copy-setup]')
+        : null;
+    var createSetupAgain = createSuccess
+        ? createSuccess.querySelector('[data-action="setup-created"]')
+        : null;
+    var createSubmit = createForm
+        ? createForm.querySelector('[data-role="create-submit"]')
+        : null;
+    var createOpenButton = document.getElementById('admin-user-create-open');
+    var createBusy = false;
+    var setupBusy = false;
+    var createdId = 0;
+    var lastCreateFocus = null;
+    var createSubmitLabel = createSubmit ? createSubmit.textContent : '';
+    var createEnabled = createEndpoint !== ''
+        && createDialog !== null
+        && createForm !== null
+        && createSuccess !== null
+        && createSetupInput !== null;
+
+    var labelCreated = String($root.attr('data-label-created') || '');
+    var labelCreatedTitle = String($root.attr('data-label-created-title') || '');
+    var labelSetupTitle = String($root.attr('data-label-setup-title') || '');
+    var labelSetupIssued = String($root.attr('data-label-setup-issued') || '');
+    var labelLinkWarning = String($root.attr('data-label-link-warning') || '');
+    var labelExpires = String($root.attr('data-label-expires') || '');
+    var labelCopied = String($root.attr('data-label-copied') || '');
+    var labelCopyFailed = String($root.attr('data-label-copy-failed') || '');
+    var labelRecovered = String($root.attr('data-label-recovered') || '');
+    var labelExistingTitle = String($root.attr('data-label-existing-title') || '');
+    var labelExistingHidden = String($root.attr('data-label-existing-hidden') || '');
+    var labelHiddenFilter = String($root.attr('data-label-hidden-filter') || '');
+    var confirmSetup = String($root.attr('data-confirm-setup') || '');
 
     var detailBase = String($root.attr('data-detail-base') || '').replace(/\/$/, '');
     var detailEnabled = detailBase !== '' && $detail.length > 0 && detailTemplate !== null;
@@ -113,6 +177,427 @@
     function trimValue(value) {
         return str(value).trim();
     }
+
+    function setCreateFeedback(message, tone) {
+        if (!createFeedback) {
+            return;
+        }
+
+        createFeedback.classList.remove('ok', 'error', 'warn', 'info');
+        createFeedback.textContent = str(message);
+        createFeedback.hidden = str(message) === '';
+
+        if (str(message) !== '' && tone) {
+            createFeedback.classList.add(tone);
+        }
+    }
+
+    function clearCreateErrors() {
+        if (!createForm) {
+            return;
+        }
+
+        createForm.querySelectorAll('[data-create-error]').forEach(function (node) {
+            node.textContent = '';
+            node.hidden = true;
+        });
+
+        createForm.querySelectorAll('[aria-invalid="true"]').forEach(function (node) {
+            node.removeAttribute('aria-invalid');
+        });
+    }
+
+    function showCreateErrors(fields) {
+        if (!createForm || !fields || typeof fields !== 'object') {
+            return;
+        }
+
+        Object.keys(fields).forEach(function (name) {
+            var message = str(fields[name]);
+
+            if (message === '') {
+                return;
+            }
+
+            var error = createForm.querySelector('[data-create-error="' + name + '"]');
+            if (error) {
+                error.textContent = message;
+                error.hidden = false;
+            }
+
+            var input = createForm.querySelector('[data-create-field="' + name + '"]');
+            if (input) {
+                input.setAttribute('aria-invalid', 'true');
+            }
+        });
+    }
+
+    function setCreateBusy(busy) {
+        createBusy = busy;
+
+        if (!createForm) {
+            return;
+        }
+
+        createForm.querySelectorAll('button, input').forEach(function (node) {
+            node.disabled = busy;
+        });
+
+        if (createSubmit) {
+            createSubmit.textContent = busy ? labelSaving : createSubmitLabel;
+        }
+    }
+
+    function resetCreateDialog() {
+        if (!createForm || !createSuccess) {
+            return;
+        }
+
+        createForm.reset();
+        createForm.hidden = false;
+        createSuccess.hidden = true;
+        createdId = 0;
+
+        clearCreateErrors();
+        setCreateFeedback('', '');
+
+        if (createSetupInput) {
+            createSetupInput.value = '';
+        }
+        if (createSetupExpiry) {
+            createSetupExpiry.textContent = '';
+        }
+        if (createCopyStatus) {
+            createCopyStatus.textContent = '';
+            createCopyStatus.hidden = true;
+        }
+        if (createActionStatus) {
+            createActionStatus.textContent = '';
+            createActionStatus.classList.remove('error');
+            createActionStatus.hidden = true;
+        }
+        if (createSetupBox) {
+            createSetupBox.hidden = false;
+        }
+        if (createCopyButton) {
+            createCopyButton.disabled = false;
+        }
+        if (createSetupAgain) {
+            createSetupAgain.hidden = true;
+        }
+        if (createFilterNote) {
+            createFilterNote.textContent = '';
+            createFilterNote.hidden = true;
+        }
+        if (createDialog) {
+            createDialog.setAttribute('aria-labelledby', 'admin-user-create-title');
+        }
+    }
+
+    function openCreateDialog(origin) {
+        if (!createEnabled) {
+            return;
+        }
+
+        lastCreateFocus = origin || null;
+        resetCreateDialog();
+
+        if (typeof createDialog.showModal === 'function') {
+            if (!createDialog.open) {
+                createDialog.showModal();
+            }
+        } else {
+            createDialog.setAttribute('open', '');
+        }
+
+        var first = createForm.querySelector('[data-create-field="first_name"]');
+        if (first && first.focus) {
+            first.focus();
+        }
+    }
+
+    function closeCreateDialog() {
+        if (!createEnabled) {
+            return;
+        }
+
+        if (createSetupInput) {
+            createSetupInput.value = '';
+        }
+
+        if (typeof createDialog.close === 'function' && createDialog.open) {
+            createDialog.close();
+        } else {
+            createDialog.removeAttribute('open');
+        }
+    }
+
+    function userMatchesFilters(user, query) {
+        var email = str(user.email).toLowerCase();
+        var name = str(user.name).toLowerCase();
+        var term = str(query.q).toLowerCase();
+        var status = str((user.status || {}).value);
+
+        if (term !== '' && name.indexOf(term) === -1 && email.indexOf(term) === -1) {
+            return false;
+        }
+        if (query.role !== '' && str(user.role_name) !== query.role) {
+            return false;
+        }
+        if (query.status !== '' && status !== query.status) {
+            return false;
+        }
+
+        return true;
+    }
+
+    function showCreateResult(id, setup, title, message, note, allowSetupAgain) {
+        if (!createSuccess || !createForm) {
+            return;
+        }
+
+        var link = setup && setup.link ? str(setup.link) : '';
+
+        createdId = positiveInt(id, 0);
+
+        if (createSuccessTitle) {
+            createSuccessTitle.textContent = str(title);
+        }
+        if (createMessage) {
+            createMessage.textContent = str(message);
+        }
+
+        createForm.hidden = true;
+        createSuccess.hidden = false;
+
+        applySetupLinkState({
+            input: createSetupInput,
+            box: createSetupBox,
+            expiry: createSetupExpiry,
+            copy: createCopyButton
+        }, link, link !== '' && labelExpires !== ''
+            ? labelExpires.replace(':time', str(setup.expires_at))
+            : '');
+        if (createCopyStatus) {
+            createCopyStatus.textContent = '';
+            createCopyStatus.hidden = true;
+        }
+        if (createActionStatus) {
+            createActionStatus.textContent = '';
+            createActionStatus.classList.remove('error');
+            createActionStatus.hidden = true;
+        }
+        if (createSetupAgain) {
+            createSetupAgain.hidden = allowSetupAgain !== true;
+        }
+        if (createFilterNote) {
+            createFilterNote.textContent = str(note);
+            createFilterNote.hidden = str(note) === '';
+        }
+
+        if (createDialog) {
+            createDialog.setAttribute('aria-labelledby', 'admin-user-create-success-title');
+        }
+
+        if (!createDialog.open && typeof createDialog.showModal === 'function') {
+            createDialog.showModal();
+        }
+
+        if (link !== '' && createSetupInput && createSetupInput.focus) {
+            createSetupInput.focus();
+        } else if (createSetupAgain && !createSetupAgain.hidden && createSetupAgain.focus) {
+            createSetupAgain.focus();
+        }
+    }
+
+    /**
+     * The issue/reissue outcome is unknown: never present the previous link as
+     * usable and offer a deliberate manual reissue instead.
+     */
+    function showSetupUncertain() {
+        showCreateResult(
+            createdId,
+            null,
+            labelSetupTitle !== '' ? labelSetupTitle : labelUncertain,
+            labelSetupUncertain !== '' ? labelSetupUncertain : labelUncertain,
+            '',
+            true
+        );
+    }
+
+    function findCreatedUser(email, done, fail) {
+        $.ajax({
+            url: endpoint,
+            method: 'GET',
+            dataType: 'json',
+            cache: false,
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            data: {
+                q: email,
+                role: '',
+                status: '',
+                page: 1
+            }
+        }).done(function (payload) {
+            var items = payload && payload.ok === true && payload.data
+                && Array.isArray(payload.data.items)
+                ? payload.data.items
+                : null;
+
+            if (!items) {
+                done(null);
+
+                return;
+            }
+
+            var wanted = str(email).toLowerCase();
+            var match = null;
+
+            items.forEach(function (item) {
+                if (match === null && str(item.email).toLowerCase() === wanted) {
+                    match = item;
+                }
+            });
+
+            done(match);
+        }).fail(function (xhr, textStatus) {
+            if (textStatus !== 'abort') {
+                fail(xhr || {});
+            }
+        });
+    }
+
+    function recoverUncertainCreate(email) {
+        setCreateFeedback(labelVerifying, 'info');
+
+        findCreatedUser(email, function (match) {
+            setCreateBusy(false);
+
+            if (!match) {
+                setCreateFeedback(labelUncertain, 'warn');
+
+                return;
+            }
+
+            var query = queryFromForm(1);
+            var hidden = !userMatchesFilters({
+                name: match.name,
+                email: match.email,
+                role_name: 'student',
+                status: { value: 'active' }
+            }, query);
+            var copy = recoveryCopy({
+                existingTitle: labelExistingTitle,
+                recovered: labelRecovered,
+                uncertain: labelUncertain,
+                hidden: hidden,
+                hiddenNote: labelExistingHidden
+            });
+
+            showCreateResult(
+                positiveInt(match.id, 0),
+                null,
+                copy.title,
+                copy.message,
+                copy.note,
+                true
+            );
+
+            if (mode === 'list') {
+                load(query, false);
+            }
+        }, function (xhr) {
+            setCreateBusy(false);
+
+            if (xhr && xhr.status === 401) {
+                redirectToLogin();
+
+                return;
+            }
+
+            setCreateFeedback(labelUncertain, 'warn');
+        });
+    }
+
+    function showCopyStatus(message) {
+        if (!createCopyStatus) {
+            return;
+        }
+
+        createCopyStatus.textContent = str(message);
+        createCopyStatus.hidden = str(message) === '';
+    }
+
+    /**
+     * A setup link is single-use and a reissue invalidates the previous one.
+     * Once the outcome of an issue/reissue is uncertain the link on screen can
+     * no longer be trusted, so it is removed and copying stays disabled until
+     * a successful response delivers a new link.
+     */
+    function clearSetupLinkDisplay(message) {
+        applySetupLinkState({
+            input: createSetupInput,
+            box: createSetupBox,
+            expiry: createSetupExpiry,
+            copy: createCopyButton
+        }, '', '');
+
+        showCopyStatus(message);
+    }
+
+    /**
+     * Action feedback for the create/reissue panel. It lives outside the
+     * setup-link box, so a failure stays visible when no link is displayed.
+     */
+    function showCreateActionStatus(message) {
+        applyActionStatus(createActionStatus, message);
+    }
+
+    function copySetupLink() {
+        var value = createSetupInput ? str(createSetupInput.value) : '';
+
+        if (value === '') {
+            return;
+        }
+
+        function finish(ok) {
+            showCopyStatus(ok
+                ? (labelCopied !== '' ? labelCopied : 'Copied')
+                : (labelCopyFailed !== '' ? labelCopyFailed : 'Copy failed'));
+        }
+
+        function selectAndCopy() {
+            try {
+                createSetupInput.focus();
+                createSetupInput.select();
+
+                var ok = typeof document.execCommand === 'function'
+                    && document.execCommand('copy');
+
+                finish(ok === true);
+            } catch (exception) {
+                finish(false);
+            }
+        }
+
+        if (navigator.clipboard
+            && typeof navigator.clipboard.writeText === 'function'
+            && window.isSecureContext !== false) {
+            navigator.clipboard.writeText(value).then(function () {
+                finish(true);
+            }, function () {
+                selectAndCopy();
+            });
+
+            return;
+        }
+
+        selectAndCopy();
+    }
+
 
     function bodyRoot() {
         return $detailBody.length ? $detailBody[0] : null;
@@ -422,6 +907,8 @@
             var roleSelect = accountCard.querySelector('[data-role-select]');
             var suspend = accountCard.querySelector('[data-action="suspend"]');
             var activate = accountCard.querySelector('[data-action="activate"]');
+            var issueSetup = accountCard.querySelector('[data-action="issue-setup-link"]');
+            var statusValue = str((user.status || {}).value);
 
             if (actions) {
                 actions.hidden = user.manageable !== true;
@@ -434,10 +921,15 @@
                 roleSelect.removeAttribute('aria-invalid');
             }
             if (suspend) {
-                suspend.hidden = str((user.status || {}).value) === 'suspended';
+                suspend.hidden = statusValue === 'suspended';
             }
             if (activate) {
-                activate.hidden = str((user.status || {}).value) !== 'suspended';
+                activate.hidden = statusValue !== 'suspended';
+            }
+            if (issueSetup) {
+                issueSetup.hidden = !(user.manageable === true
+                    && str(user.role_name) === 'student'
+                    && statusValue === 'active');
             }
 
             clearElementErrors(accountCard.querySelector('[data-role="account-actions"]'));
@@ -899,9 +1391,109 @@
         });
     }
 
+    /* NV_UNCERTAIN_CORE_START */
     /**
-     * Never assume a 500 means the write failed. Re-read the committed row and
-     * only report success when the requested state is actually present.
+     * Transport-level outcomes that can never prove the write failed: the
+     * server may have committed before the response was lost or replaced by a
+     * gateway error. Business errors (401/403/404/409/419/422) never match.
+     */
+    var UNCERTAIN_HTTP = [0, 408, 500, 502, 503, 504];
+
+    function isUncertainHttp(status) {
+        var code = typeof status === 'number' ? status : parseInt(status, 10);
+
+        if (!isFinite(code)) {
+            return true;
+        }
+
+        return UNCERTAIN_HTTP.indexOf(code) !== -1;
+    }
+
+    /**
+     * Decide what a successful reconciliation read proves. A failed GET never
+     * reaches this function; it can only ever produce "unclear".
+     */
+    function reconcileOutcome(user, verify) {
+        if (!user || typeof verify !== 'function') {
+            return 'unclear';
+        }
+
+        return verify(user) === true ? 'applied' : 'not_applied';
+    }
+
+    function coreStr(value) {
+        return value === null || value === undefined ? '' : String(value);
+    }
+
+    /**
+     * Copy for the case where an uncertain create is explained by an account
+     * that already exists. The account's existence does not prove that this
+     * request created it, so the "created" title is never used here.
+     */
+    function recoveryCopy(labels) {
+        var source = labels || {};
+        var title = coreStr(source.existingTitle) !== ''
+            ? coreStr(source.existingTitle)
+            : coreStr(source.recovered);
+        var message = coreStr(source.recovered) !== ''
+            ? coreStr(source.recovered)
+            : coreStr(source.uncertain);
+
+        return {
+            title: title !== '' ? title : coreStr(source.uncertain),
+            message: message,
+            note: source.hidden === true ? coreStr(source.hiddenNote) : ''
+        };
+    }
+
+    /**
+     * Single place that renders the setup-link surfaces. An empty link always
+     * means: no value, no box, no expiry and a disabled copy button.
+     */
+    function applySetupLinkState(elements, link, expiry) {
+        var els = elements || {};
+        var value = coreStr(link);
+
+        if (els.input) {
+            els.input.value = value;
+        }
+        if (els.box) {
+            els.box.hidden = value === '';
+        }
+        if (els.expiry) {
+            els.expiry.textContent = value !== '' ? coreStr(expiry) : '';
+        }
+        if (els.copy) {
+            els.copy.disabled = value === '';
+        }
+
+        return value !== '';
+    }
+
+    /**
+     * Action feedback for the create/reissue panel. It lives outside the
+     * setup-link box, so a failure stays visible when no link is displayed.
+     */
+    function applyActionStatus(element, message) {
+        if (!element) {
+            return;
+        }
+
+        var text = coreStr(message);
+
+        element.textContent = text;
+        if (element.classList && typeof element.classList.toggle === 'function') {
+            element.classList.toggle('error', text !== '');
+        }
+        element.hidden = text === '';
+    }
+    /* NV_UNCERTAIN_CORE_END */
+
+    /**
+     * Never assume a uncertain response means the write failed. Re-read the
+     * committed row and only report success when the requested state is
+     * actually present; report "not applied" only when the read succeeded and
+     * the requested state is absent.
      */
     function reconcileAfterUncertain(targetId, verify, successMessage) {
         setDetailFeedback(labelVerifying, 'info');
@@ -924,15 +1516,18 @@
                     return;
                 }
 
-                if (verify(user)) {
-                    renderDetail(user);
+                renderDetail(user);
+
+                if (reconcileOutcome(user, verify) === 'applied') {
                     setDetailFeedback(
                         successMessage !== '' ? successMessage : labelNoChange,
                         'ok'
                     );
                 } else {
-                    renderDetail(user);
-                    setDetailFeedback(labelUncertain, 'warn');
+                    setDetailFeedback(
+                        labelNotApplied !== '' ? labelNotApplied : labelUncertain,
+                        'warn'
+                    );
                 }
             })
             .fail(function (xhr, textStatus) {
@@ -946,6 +1541,7 @@
                     return;
                 }
 
+                // A failed verification read proves nothing about the write.
                 showApiError(labelUncertain, 'warn');
             })
             .always(function () {
@@ -1043,7 +1639,7 @@
                 return;
             }
 
-            if (http === 0 || http === 500) {
+            if (isUncertainHttp(http)) {
                 reconcileAfterUncertain(options.targetId, options.verify, options.message);
 
                 return;
@@ -1272,6 +1868,12 @@
             return;
         }
 
+        if (writeBusy) {
+            event.preventDefault();
+
+            return;
+        }
+
         event.preventDefault();
 
         if (window.history && history.pushState) {
@@ -1292,6 +1894,13 @@
             || event.ctrlKey
             || event.shiftKey
             || event.altKey) {
+            return;
+        }
+
+        if (writeBusy) {
+            // Leaving now would hide the detail whose write is still pending.
+            event.preventDefault();
+
             return;
         }
 
@@ -1574,6 +2183,375 @@
         });
     });
 
+    if (createEnabled) {
+        if (createOpenButton) {
+            $(createOpenButton).on('click', function () {
+                openCreateDialog(this);
+            });
+        }
+
+        createDialog.addEventListener('cancel', function (event) {
+            if (createBusy || setupBusy) {
+                event.preventDefault();
+            }
+        });
+
+        createDialog.addEventListener('close', function () {
+            if (createSetupInput) {
+                createSetupInput.value = '';
+            }
+            if (createSetupExpiry) {
+                createSetupExpiry.textContent = '';
+            }
+            if (createCopyStatus) {
+                createCopyStatus.textContent = '';
+                createCopyStatus.hidden = true;
+            }
+
+            createForm.hidden = false;
+            createSuccess.hidden = true;
+
+            var target = lastCreateFocus;
+
+            if (!target || !document.contains(target) || target.offsetParent === null) {
+                target = createOpenButton;
+            }
+
+            if (target && target.focus) {
+                target.focus();
+            }
+
+            lastCreateFocus = null;
+        });
+
+        $(createDialog).on('click', '[data-action="close-create"]', function (event) {
+            event.preventDefault();
+
+            if (!createBusy && !setupBusy) {
+                closeCreateDialog();
+            }
+        });
+
+        $(createDialog).on('click', '[data-action="copy-setup"]', function (event) {
+            event.preventDefault();
+            copySetupLink();
+        });
+
+        $(createDialog).on('click', '[data-action="view-created"]', function (event) {
+            event.preventDefault();
+
+            if (createBusy || setupBusy) {
+                return;
+            }
+
+            var id = createdId;
+
+            if (id <= 0) {
+                return;
+            }
+
+            var origin = lastCreateFocus;
+
+            closeCreateDialog();
+
+            if (!detailEnabled || (mode === 'detail' && detailId === id)) {
+                return;
+            }
+
+            if (window.history && history.pushState) {
+                history.pushState(
+                    { nvAdminUsers: true, view: 'detail', id: id },
+                    '',
+                    detailUrl(id)
+                );
+            }
+
+            openDetail(id, origin);
+        });
+
+        $(createDialog).on('click', '[data-action="setup-created"]', function (event) {
+            event.preventDefault();
+
+            if (setupBusy || createdId <= 0) {
+                return;
+            }
+
+            var button = this;
+            var originalLabel = button.textContent;
+
+            setupBusy = true;
+            button.disabled = true;
+            button.textContent = labelSaving;
+
+            // The POST may invalidate the link on screen, so it stops being
+            // displayable (and copyable) before the request is sent.
+            clearSetupLinkDisplay('');
+            showCreateActionStatus('');
+
+            $.ajax({
+                url: detailUrl(createdId) + '/setup-link',
+                method: 'POST',
+                dataType: 'json',
+                cache: false,
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json',
+                    'X-CSRF-Token': csrfToken()
+                },
+                data: { _token: csrfToken() }
+            }).done(function (payload) {
+                setupBusy = false;
+                button.disabled = false;
+                button.textContent = originalLabel;
+
+                var data = payload && payload.ok === true ? payload.data : null;
+
+                if (!data || !data.user || !data.setup || !data.setup.link) {
+                    showSetupUncertain();
+
+                    return;
+                }
+
+                updateRow(data.user);
+                showCreateResult(
+                    createdId,
+                    data.setup,
+                    labelSetupTitle !== '' ? labelSetupTitle : labelSetupIssued,
+                    str(payload.message) || labelSetupIssued,
+                    '',
+                    false
+                );
+            }).fail(function (xhr, textStatus) {
+                setupBusy = false;
+                button.disabled = false;
+                button.textContent = originalLabel;
+
+                if (textStatus === 'abort') {
+                    return;
+                }
+
+                var http = xhr && xhr.status ? xhr.status : 0;
+
+                if (http === 401) {
+                    redirectToLogin();
+
+                    return;
+                }
+
+                if (isUncertainHttp(http)) {
+                    showSetupUncertain();
+
+                    return;
+                }
+
+                showCreateActionStatus(payloadMessage(xhr ? xhr.responseJSON : null) || labelError);
+            });
+        });
+
+        $(createForm).on('submit', function (event) {
+            event.preventDefault();
+
+            if (createBusy) {
+                return;
+            }
+
+            var values = {};
+            var fields = ['first_name', 'last_name', 'email', 'phone'];
+
+            for (var i = 0; i < fields.length; i++) {
+                var input = createForm.querySelector('[data-create-field="' + fields[i] + '"]');
+                values[fields[i]] = input ? input.value : '';
+            }
+
+            clearCreateErrors();
+            setCreateFeedback('', '');
+            setCreateBusy(true);
+
+            $.ajax({
+                url: createEndpoint,
+                method: 'POST',
+                dataType: 'json',
+                cache: false,
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json',
+                    'X-CSRF-Token': csrfToken()
+                },
+                data: {
+                    _token: csrfToken(),
+                    first_name: values.first_name,
+                    last_name: values.last_name,
+                    email: values.email,
+                    phone: values.phone
+                }
+            }).done(function (payload) {
+                var data = payload && payload.ok === true ? payload.data : null;
+
+                if (!data || !data.user || !data.setup || !data.setup.link) {
+                    recoverUncertainCreate(values.email);
+
+                    return;
+                }
+
+                setCreateBusy(false);
+
+                var query = queryFromForm(1);
+                var note = userMatchesFilters(data.user, query) ? '' : labelHiddenFilter;
+
+                showCreateResult(
+                    data.user.id,
+                    data.setup,
+                    labelCreatedTitle !== '' ? labelCreatedTitle : labelCreated,
+                    str(payload.message) || labelCreated,
+                    note,
+                    false
+                );
+
+                if (mode === 'list') {
+                    load(query, false);
+                }
+            }).fail(function (xhr, textStatus) {
+                if (textStatus === 'abort') {
+                    return;
+                }
+
+                setCreateBusy(false);
+
+                var http = xhr && xhr.status ? xhr.status : 0;
+
+                if (http === 401) {
+                    redirectToLogin();
+
+                    return;
+                }
+
+                if (http === 422) {
+                    var fieldsInError = xhr.responseJSON
+                        && xhr.responseJSON.error
+                        && xhr.responseJSON.error.fields
+                        ? xhr.responseJSON.error.fields
+                        : {};
+
+                    clearCreateErrors();
+                    showCreateErrors(fieldsInError);
+                    setCreateFeedback(
+                        payloadMessage(xhr.responseJSON) || labelError,
+                        'error'
+                    );
+
+                    return;
+                }
+
+                if (isUncertainHttp(http)) {
+                    setCreateBusy(true);
+                    recoverUncertainCreate(values.email);
+
+                    return;
+                }
+
+                setCreateFeedback(payloadMessage(xhr.responseJSON) || labelError, 'error');
+            });
+        });
+    }
+
+    $detailBody.on('click', '[data-action="issue-setup-link"]', function () {
+        if (writeBusy || setupBusy || !currentUser) {
+            return;
+        }
+
+        if (confirmSetup !== '' && !window.confirm(confirmSetup)) {
+            return;
+        }
+
+        var card = detailCard('account');
+        if (!card) {
+            return;
+        }
+
+        var targetId = positiveInt(currentUser.id, 0);
+        if (targetId <= 0) {
+            return;
+        }
+
+        var button = this;
+
+        lastCreateFocus = button;
+        setSectionFeedback(card, 'account', '', '');
+        beginBusy(button);
+
+        // Never keep an older link on screen while a new one is requested.
+        clearSetupLinkDisplay('');
+
+        $.ajax({
+            url: detailUrl(targetId) + '/setup-link',
+            method: 'POST',
+            dataType: 'json',
+            cache: false,
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json',
+                'X-CSRF-Token': csrfToken()
+            },
+            data: { _token: csrfToken() }
+        }).done(function (payload) {
+            var data = payload && payload.ok === true ? payload.data : null;
+
+            if (!data || !data.user || !data.setup || !data.setup.link) {
+                endBusy();
+                clearSetupLinkDisplay('');
+                showApiError(
+                    labelSetupUncertain !== '' ? labelSetupUncertain : labelUncertain,
+                    'warn'
+                );
+
+                return;
+            }
+
+            endBusy();
+            updateRow(data.user);
+
+            if (mode === 'detail' && detailId === targetId) {
+                setDetailFeedback(str(payload.message) || labelSetupIssued, 'ok');
+            }
+
+            if (createEnabled) {
+                showCreateResult(
+                    targetId,
+                    data.setup,
+                    labelSetupTitle !== '' ? labelSetupTitle : labelSetupIssued,
+                    str(payload.message) || labelSetupIssued,
+                    '',
+                    false
+                );
+            }
+        }).fail(function (xhr, textStatus) {
+            if (textStatus === 'abort') {
+                return;
+            }
+
+            var http = xhr && xhr.status ? xhr.status : 0;
+
+            if (http === 401) {
+                redirectToLogin();
+
+                return;
+            }
+
+            if (isUncertainHttp(http)) {
+                endBusy();
+                clearSetupLinkDisplay('');
+                showApiError(
+                    labelSetupUncertain !== '' ? labelSetupUncertain : labelUncertain,
+                    'warn'
+                );
+
+                return;
+            }
+
+            handleWriteFailure(xhr, card, 'account');
+        });
+    });
+
     $q.on('input', function () {
         clearTimeout(searchTimer);
         searchTimer = setTimeout(function () {
@@ -1625,6 +2603,21 @@
 
     window.addEventListener('popstate', function () {
         clearTimeout(searchTimer);
+
+        if ((writeBusy || setupBusy) && mode === 'detail' && detailId > 0) {
+            // A write is still in flight and its outcome renders in this
+            // detail. Keep the address bar on the detail and ignore this step;
+            // Back/Forward work normally once the write settles.
+            if (window.history && history.pushState) {
+                history.pushState(
+                    { nvAdminUsers: true, view: 'detail', id: detailId },
+                    '',
+                    detailUrl(detailId)
+                );
+            }
+
+            return;
+        }
 
         var nextDetailId = detailIdFromPath(window.location.pathname);
 

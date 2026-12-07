@@ -16,6 +16,8 @@ $canAdmin  = $isIn && App\Services\Auth::can('admin.access');
 
         <nav class="nv-nav" aria-label="<?= e(__('common.nav_label')) ?>">
             <a class="nav-link-nv" href="<?= e(url()) ?>"><?= e(__('nav.home')) ?></a>
+            <a class="nav-link-nv" href="<?= e(url('courses')) ?>"><?= e(__('nav.courses')) ?></a>
+            <a class="nav-link-nv" href="<?= e(url('paths')) ?>"><?= e(__('nav.paths')) ?></a>
             <a class="nav-link-nv" href="#journey"><?= e(__('nav.journey')) ?></a>
             <a class="nav-link-nv" href="#values"><?= e(__('nav.values')) ?></a>
             <?php if ($isDev): ?>
@@ -64,6 +66,8 @@ $canAdmin  = $isIn && App\Services\Auth::can('admin.access');
     <div class="collapse nv-mobile d-lg-none" id="nvNav">
         <nav class="nv-container mobile-nav" aria-label="<?= e(__('common.nav_label')) ?>">
             <a class="mobile-link" href="<?= e(url()) ?>"><?= e(__('nav.home')) ?></a>
+            <a class="mobile-link" href="<?= e(url('courses')) ?>"><?= e(__('nav.courses')) ?></a>
+            <a class="mobile-link" href="<?= e(url('paths')) ?>"><?= e(__('nav.paths')) ?></a>
             <a class="mobile-link" href="#journey"><?= e(__('nav.journey')) ?></a>
             <a class="mobile-link" href="#values"><?= e(__('nav.values')) ?></a>
             <?php if ($isDev): ?>

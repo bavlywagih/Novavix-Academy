@@ -4,13 +4,45 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\Logger;
 use App\Core\Response;
+use App\Services\CourseCards;
+use App\Services\CourseCatalog;
+use App\Services\PathCatalog;
+use Throwable;
 
 final class SiteController extends Controller
 {
     public function home(): Response
     {
         $brand = (string) setting('brand.name', (string) config('app.name', 'Novavix Academy'));
+
+        $categories = [];
+        $stats      = ['courses' => 0, 'lessons' => 0, 'students' => 0, 'instructors' => 0, 'views' => 0];
+        $rails      = [
+            'featured' => [],
+            'newest'   => [],
+            'views'    => [],
+            'free'     => [],
+        ];
+        $paths      = [];
+
+        try {
+            $categories = CourseCatalog::categories();
+            $stats      = CourseCatalog::stats();
+
+            foreach (['featured' => 4, 'newest' => 4, 'views' => 4, 'free' => 4] as $mode => $limit) {
+                $rails[$mode] = CourseCards::map(CourseCatalog::rail($mode, $limit));
+            }
+        } catch (Throwable $exception) {
+            Logger::error('home.catalog_failed', ['message' => $exception->getMessage()]);
+        }
+
+        try {
+            $paths = PathCatalog::home(3);
+        } catch (Throwable $exception) {
+            Logger::error('home.paths_failed', ['message' => $exception->getMessage()]);
+        }
 
         return $this->view('site.home', [
             'seo' => [
@@ -24,7 +56,12 @@ final class SiteController extends Controller
                     'x-default'   => switch_locale_url('ar'),
                 ],
             ],
-            'bodyClass' => 'page-home',
+            'categories'   => $categories,
+            'stats'        => $stats,
+            'rails'        => $rails,
+            'paths'        => $paths,
+            'hasCourses'   => $stats['courses'] > 0,
+            'bodyClass'    => 'page-home',
         ]);
     }
 

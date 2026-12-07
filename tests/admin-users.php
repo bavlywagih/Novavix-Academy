@@ -19,6 +19,8 @@ use App\Services\AdminAudit;
 use App\Services\AdminPolicy;
 use App\Services\AdminUsers;
 use App\Services\Auth;
+use App\Services\PasswordPolicy;
+use App\Services\PasswordReset;
 
 final class UsersSkip extends RuntimeException
 {
@@ -216,6 +218,104 @@ function usersSnapshot(int $userId): array
     return $row;
 }
 
+/**
+ * Replace a fixture's reset rows with new unused tokens.
+ *
+ * @return array<int, string> raw tokens
+ */
+function usersSeedResetTokens(int $userId, int $count = 1): array
+{
+    DB::execute('DELETE FROM nv_password_resets WHERE user_id = ?', [$userId]);
+
+    $tokens = [];
+
+    for ($i = 0; $i < $count; $i++) {
+        $token = bin2hex(random_bytes(32));
+
+        DB::execute(
+            'INSERT INTO nv_password_resets (user_id, token_hash, expires_at, ip)
+             VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 60 MINUTE), ?)',
+            [$userId, hash('sha256', $token), '127.0.0.1']
+        );
+
+        $tokens[] = $token;
+    }
+
+    return $tokens;
+}
+
+/**
+ * @return array<int, array{token_hash: string, used_at: string|null}>
+ */
+function usersResetTokenState(int $userId): array
+{
+    $rows = DB::fetchAll(
+        'SELECT token_hash, used_at FROM nv_password_resets WHERE user_id = ? ORDER BY id ASC',
+        [$userId]
+    );
+
+    return array_map(
+        static fn (array $row): array => [
+            'token_hash' => (string) $row['token_hash'],
+            'used_at'    => $row['used_at'] === null ? null : (string) $row['used_at'],
+        ],
+        $rows
+    );
+}
+
+function usersUnusedResetTokenCount(int $userId): int
+{
+    return (int) DB::scalar(
+        'SELECT COUNT(*) FROM nv_password_resets WHERE user_id = ? AND used_at IS NULL',
+        [$userId]
+    );
+}
+
+/**
+ * Pause a reset's password UPDATE and expose a named-lock marker so a test can
+ * start its competing worker exactly while the reset holds the user row lock.
+ * The reset worker must run SET @phase3_m3_reset = 1 on its own connection.
+ */
+function usersCreatePasswordPauseTrigger(string $trigger, int $targetId, string $lockName): void
+{
+    DB::execute('DROP TRIGGER IF EXISTS ' . $trigger);
+    $target = (int) $targetId;
+    $lock   = var_export($lockName, true);
+
+    DB::execute(
+        'CREATE TRIGGER ' . $trigger . '
+         BEFORE UPDATE ON nv_users
+         FOR EACH ROW
+         SET @phase3_m3_lock_marker = IF(
+                 NEW.id = ' . $target . ' AND @phase3_m3_reset = 1
+                 AND OLD.password_hash <> NEW.password_hash,
+                 GET_LOCK(' . $lock . ', 0),
+                 NULL
+             ),
+             @phase3_m3_pause = IF(
+                 NEW.id = ' . $target . ' AND @phase3_m3_reset = 1
+                 AND OLD.password_hash <> NEW.password_hash,
+                 SLEEP(2),
+                 0
+             )'
+    );
+}
+
+function usersWaitForNamedLock(string $lockName, float $timeout = 5.0): bool
+{
+    $deadline = microtime(true) + $timeout;
+
+    while (microtime(true) < $deadline) {
+        if (DB::scalar('SELECT IS_USED_LOCK(?)', [$lockName]) !== null) {
+            return true;
+        }
+
+        usleep(20000);
+    }
+
+    return false;
+}
+
 function usersAuditCount(int $targetId, ?string $action = null): int
 {
     $sql    = 'SELECT COUNT(*) FROM nv_activity_log WHERE target_type = ? AND target_id = ?';
@@ -346,6 +446,29 @@ function usersCleanupFixtures(string $prefix): void
     DB::execute('DELETE FROM nv_users WHERE email LIKE ?', [$like]);
 }
 
+/**
+ * Assert that a worker did not surface an InnoDB deadlock/lock-order failure.
+ *
+ * @param array<string, mixed> $result
+ */
+function usersAssertNoDeadlock(array $result, string $label): void
+{
+    if (($result['ok'] ?? true) !== false) {
+        return;
+    }
+
+    $driver = (int) ($result['driver_code'] ?? 0);
+    $state  = (string) ($result['sqlstate'] ?? '');
+    $message = (string) ($result['message'] ?? '');
+
+    usersExpect(
+        $driver !== 1213
+            && $state !== '40001'
+            && stripos($message, 'deadlock') === false,
+        $label . ' hit a database conflict: ' . $message
+    );
+}
+
 $suffix = substr((string) time(), -7) . bin2hex(random_bytes(3));
 $prefix = 'phase3.users.' . $suffix;
 
@@ -400,6 +523,11 @@ try {
     $ids['concurrency']      = usersCreateUser($roleIds['student'], 'active', 'concurrency', $prefix);
     $ids['concurrencyA']     = usersCreateUser($roleIds['student'], 'active', 'concurrencyA', $prefix);
     $ids['concurrencyB']     = usersCreateUser($roleIds['student'], 'active', 'concurrencyB', $prefix);
+    $ids['resetRace']        = usersCreateUser($roleIds['student'], 'active', 'resetRace', $prefix);
+    $ids['resetInvalidated'] = usersCreateUser($roleIds['student'], 'active', 'resetInvalidated', $prefix);
+    $ids['passwordLifecycle'] = usersCreateUser($roleIds['student'], 'active', 'passwordLifecycle', $prefix);
+    $ids['passwordRace']     = usersCreateUser($roleIds['student'], 'active', 'passwordRace', $prefix);
+    $ids['rehashRace']       = usersCreateUser($roleIds['student'], 'active', 'rehashRace', $prefix);
     $ids['sessionTarget']    = usersCreateUser($roleIds['student'], 'active', 'sessionTarget', $prefix);
     $ids['suspended']        = usersCreateUser($roleIds['student'], 'suspended', 'suspended', $prefix);
 
@@ -947,6 +1075,7 @@ try {
         $beforeVersion = usersSetSessionVersion($ids['adminActor']);
         $before        = usersSnapshot($ids['role']);
         $auditBefore   = usersAuditCount($ids['role'], AdminAudit::USER_ROLE_UPDATE);
+        $tokens        = usersSeedResetTokens($ids['role'], 2);
 
         $result = AdminUsers::changeRole($ids['adminActor'], $ids['role'], 'instructor');
 
@@ -973,6 +1102,13 @@ try {
             'role audit count mismatch'
         );
 
+        usersExpect(usersUnusedResetTokenCount($ids['role']) === 0, 'role change left unused reset tokens');
+
+        foreach ($tokens as $token) {
+            usersExpect(PasswordReset::findValid($token) === null, 'role change kept a reset token valid');
+        }
+
+        $noOpTokens = usersSeedResetTokens($ids['role'], 1);
         $noOp = AdminUsers::changeRole($ids['adminActor'], $ids['role'], 'instructor');
         usersExpect($noOp['ok'] === true && $noOp['changed'] === false, 'same-role no-op failed');
         usersExpect(usersSnapshot($ids['role']) === $after, 'same-role no-op changed the row');
@@ -980,8 +1116,13 @@ try {
             usersAuditCount($ids['role'], AdminAudit::USER_ROLE_UPDATE) === $auditBefore + 1,
             'same-role no-op audited'
         );
+        usersExpect(
+            usersUnusedResetTokenCount($ids['role']) === 1
+                && PasswordReset::findValid($noOpTokens[0]) !== null,
+            'same-role no-op invalidated reset tokens'
+        );
 
-        return 'instructor +1';
+        return 'instructor +1; 2 revoked; no-op kept 1';
     });
 
     usersCheck('Role assignment rules reject admin and super_admin', static function () use ($ids) {
@@ -1011,6 +1152,7 @@ try {
     ) {
         usersSetSessionVersion($ids['superActor']);
         $before = usersSnapshot($ids['roleSuper']);
+        $setupTokens = usersSeedResetTokens($ids['roleSuper'], 1);
 
         $result = AdminUsers::changeRole($ids['superActor'], $ids['roleSuper'], 'admin');
         usersExpect($result['ok'] === true && $result['changed'] === true, 'super role change failed');
@@ -1021,6 +1163,10 @@ try {
             $after['session_version'] === $before['session_version'] + 1,
             'super role change did not bump session_version'
         );
+        usersExpect(
+            PasswordReset::findValid($setupTokens[0]) === null,
+            'admin promotion left the old setup link valid'
+        );
 
         $audit = usersAuditRow($ids['roleSuper'], AdminAudit::USER_ROLE_UPDATE);
         usersExpect((int) $audit['actor_user_id'] === $ids['superActor'], 'super audit actor mismatch');
@@ -1028,13 +1174,18 @@ try {
         usersExpect($metadata['old_role'] === 'student', 'super old role mismatch');
         usersExpect($metadata['new_role'] === 'admin', 'super new role mismatch');
 
+        $rejectedTokens = usersSeedResetTokens($ids['roleSuper'], 1);
         $superRole = AdminUsers::changeRole($ids['superActor'], $ids['roleSuper'], 'super_admin');
         usersExpect($superRole['ok'] === false, 'super_admin role was assigned');
         usersExpect($superRole['reason'] === 'invalid_role', 'super_admin reason mismatch');
 
         usersExpect(usersSnapshot($ids['roleSuper']) === $after, 'rejected super_admin changed the row');
+        usersExpect(
+            PasswordReset::findValid($rejectedTokens[0]) !== null,
+            'rejected super_admin invalidated a setup link'
+        );
 
-        return 'admin +1';
+        return 'admin +1; setup link revoked; rejected kept 1';
     });
 
     usersCheck('No-op and stale role writes do not write', static function () use ($ids) {
@@ -1074,6 +1225,7 @@ try {
     ) {
         usersSetSessionVersion($ids['adminActor']);
         $before = usersSnapshot($ids['status']);
+        $suspendTokens = usersSeedResetTokens($ids['status'], 2);
 
         $suspend = AdminUsers::suspend($ids['adminActor'], $ids['status']);
         usersExpect($suspend['ok'] === true && $suspend['changed'] === true, 'suspend failed');
@@ -1085,6 +1237,10 @@ try {
             $suspended['session_version'] === $before['session_version'] + 1,
             'suspend did not bump session_version exactly once'
         );
+        usersExpect(usersUnusedResetTokenCount($ids['status']) === 0, 'suspend left unused reset tokens');
+        foreach ($suspendTokens as $token) {
+            usersExpect(PasswordReset::findValid($token) === null, 'suspend kept a reset token valid');
+        }
 
         $suspendAudit = usersAuditRow($ids['status'], AdminAudit::USER_STATUS_SUSPEND);
         usersExpect($suspendAudit !== null, 'suspend audit missing');
@@ -1092,9 +1248,16 @@ try {
         usersExpect($metadata['old_status'] === 'active', 'suspend old status mismatch');
         usersExpect($metadata['new_status'] === 'suspended', 'suspend new status mismatch');
 
+        $suspendedOnly = usersSeedResetTokens($ids['status'], 1);
+        $suspendNoOpState = usersResetTokenState($ids['status']);
         $noOp = AdminUsers::suspend($ids['adminActor'], $ids['status']);
         usersExpect($noOp['ok'] === true && $noOp['changed'] === false, 'suspend no-op failed');
         usersExpect(usersSnapshot($ids['status']) === $suspended, 'suspend no-op changed the row');
+        usersExpect(
+            usersUnusedResetTokenCount($ids['status']) === 1
+                && usersResetTokenState($ids['status']) === $suspendNoOpState,
+            'suspend no-op invalidated reset tokens'
+        );
 
         $activate = AdminUsers::activate($ids['adminActor'], $ids['status']);
         usersExpect($activate['ok'] === true && $activate['changed'] === true, 'activate failed');
@@ -1105,6 +1268,18 @@ try {
             $active['session_version'] === $before['session_version'] + 2,
             'activate did not bump session_version exactly once'
         );
+        usersExpect(usersUnusedResetTokenCount($ids['status']) === 0, 'activate left unused reset tokens');
+        foreach ($suspendTokens as $token) {
+            usersExpect(PasswordReset::findValid($token) === null, 'reactivation revived an old reset token');
+        }
+        $revivedRow = DB::fetch(
+            'SELECT used_at FROM nv_password_resets WHERE token_hash = ?',
+            [hash('sha256', $suspendedOnly[0])]
+        );
+        usersExpect(
+            $revivedRow !== null && $revivedRow['used_at'] !== null,
+            'reactivation revived a token issued while suspended'
+        );
 
         $activateAudit = usersAuditRow($ids['status'], AdminAudit::USER_STATUS_ACTIVATE);
         usersExpect($activateAudit !== null, 'activate audit missing');
@@ -1112,11 +1287,17 @@ try {
         usersExpect($metadata['old_status'] === 'suspended', 'activate old status mismatch');
         usersExpect($metadata['new_status'] === 'active', 'activate new status mismatch');
 
+        $activeOnly = usersSeedResetTokens($ids['status'], 1);
         $noOp = AdminUsers::activate($ids['adminActor'], $ids['status']);
         usersExpect($noOp['ok'] === true && $noOp['changed'] === false, 'activate no-op failed');
         usersExpect(usersSnapshot($ids['status']) === $active, 'activate no-op changed the row');
+        usersExpect(
+            usersUnusedResetTokenCount($ids['status']) === 1
+                && PasswordReset::findValid($activeOnly[0]) !== null,
+            'activate no-op invalidated reset tokens'
+        );
 
-        return '+2';
+        return '+2; suspend revoked 2; no-op kept 1; activate revoked 1; no revival';
     });
 
     usersCheck('Invalid state and denied status writes do not write', static function () use ($ids) {
@@ -1310,6 +1491,10 @@ try {
         $profileBefore = usersSnapshot($ids['rollbackProfile']);
         $roleBefore    = usersSnapshot($ids['rollbackRole']);
         $statusBefore  = usersSnapshot($ids['rollbackStatus']);
+        $roleTokens    = usersSeedResetTokens($ids['rollbackRole'], 2);
+        $statusTokens  = usersSeedResetTokens($ids['rollbackStatus'], 1);
+        $roleTokenState   = usersResetTokenState($ids['rollbackRole']);
+        $statusTokenState = usersResetTokenState($ids['rollbackStatus']);
 
         DB::execute('DROP TRIGGER IF EXISTS trg_phase3_users_audit_fail');
         DB::execute(
@@ -1356,11 +1541,26 @@ try {
         usersExpect(usersSnapshot($ids['rollbackRole']) === $roleBefore, 'role rollback failed');
         usersExpect(usersSnapshot($ids['rollbackStatus']) === $statusBefore, 'status rollback failed');
 
+        usersExpect(
+            usersResetTokenState($ids['rollbackRole']) === $roleTokenState,
+            'role rollback changed reset token state'
+        );
+        usersExpect(
+            usersResetTokenState($ids['rollbackStatus']) === $statusTokenState,
+            'status rollback changed reset token state'
+        );
+        foreach ($roleTokens as $token) {
+            usersExpect(PasswordReset::findValid($token) !== null, 'role rollback revoked a reset token');
+        }
+        foreach ($statusTokens as $token) {
+            usersExpect(PasswordReset::findValid($token) !== null, 'status rollback revoked a reset token');
+        }
+
         usersExpect(usersAuditCount($ids['rollbackProfile']) === 0, 'profile rollback left an audit row');
         usersExpect(usersAuditCount($ids['rollbackRole']) === 0, 'role rollback left an audit row');
         usersExpect(usersAuditCount($ids['rollbackStatus']) === 0, 'status rollback left an audit row');
 
-        return '3 rolled back';
+        return '3 rolled back; tokens restored';
     });
 
     usersCheck('Audit rows contain no secrets, e-mail or IP addresses', static function () use (
@@ -1394,6 +1594,111 @@ try {
         }
 
         return count($rows) . ' rows clean';
+    });
+
+    // ------------------------------------------------- token lifecycle (M3)
+
+    usersCheck('Password change invalidates all reset tokens only on a real change', static function () use (
+        $ids
+    ) {
+        $target = $ids['passwordLifecycle'];
+        $seed   = 'LifecycleSeed12345';
+        $next   = 'LifecycleNext12345';
+
+        DB::execute(
+            'UPDATE nv_users SET password_hash = ?, session_version = 0 WHERE id = ?',
+            [PasswordPolicy::hash($seed), $target]
+        );
+
+        $before = usersSnapshot($target);
+        $tokens = usersSeedResetTokens($target, 2);
+
+        $wrong = Auth::changePassword($target, 'WrongCurrent12345', $next, $next);
+        usersExpect($wrong['ok'] === false, 'wrong current password was accepted');
+        usersExpect(
+            ($wrong['errors']['current_password'] ?? null) === 'current_password',
+            'wrong current password reason mismatch'
+        );
+        usersExpect(usersSnapshot($target) === $before, 'wrong current password changed the row');
+        usersExpect(usersUnusedResetTokenCount($target) === 2, 'wrong current password invalidated tokens');
+        foreach ($tokens as $token) {
+            usersExpect(PasswordReset::findValid($token) !== null, 'wrong current password revoked a token');
+        }
+
+        $same = Auth::changePassword($target, $seed, $seed, $seed);
+        usersExpect($same['ok'] === false, 'same password was accepted');
+        usersExpect(
+            ($same['errors']['new_password'] ?? null) === 'password_same',
+            'same password reason mismatch'
+        );
+        usersExpect(usersSnapshot($target) === $before, 'same password changed the row');
+        usersExpect(usersUnusedResetTokenCount($target) === 2, 'same password invalidated tokens');
+
+        $ok = Auth::changePassword($target, $seed, $next, $next);
+        usersExpect($ok['ok'] === true, 'password change failed');
+
+        $after = usersSnapshot($target);
+        usersExpect(
+            $after['session_version'] === $before['session_version'] + 1,
+            'password change did not bump session_version exactly once'
+        );
+        usersExpect(password_verify($next, (string) $after['password_hash']), 'new password does not verify');
+        usersExpect(!password_verify($seed, (string) $after['password_hash']), 'old password survived');
+        usersExpect(usersUnusedResetTokenCount($target) === 0, 'password change left unused reset tokens');
+        foreach ($tokens as $token) {
+            usersExpect(PasswordReset::findValid($token) === null, 'password change kept a reset token valid');
+        }
+
+        return 'wrong/same kept 2; success revoked 2';
+    });
+
+    usersCheck('Password change rolls back when reset token invalidation fails', static function () use (
+        $ids
+    ) {
+        if (!usersCanCreateTrigger()) {
+            throw new UsersSkip('TRIGGER privilege unavailable; token rollback test skipped.');
+        }
+
+        $target = $ids['rollbackProfile'];
+        $seed   = 'RollbackSeed12345';
+        $next   = 'RollbackNext12345';
+        $trigger = 'trg_phase3_m3_tokens_fail';
+
+        DB::execute('UPDATE nv_users SET password_hash = ? WHERE id = ?', [PasswordPolicy::hash($seed), $target]);
+
+        $before     = usersSnapshot($target);
+        $tokens     = usersSeedResetTokens($target, 2);
+        $tokenState = usersResetTokenState($target);
+
+        DB::execute('DROP TRIGGER IF EXISTS ' . $trigger);
+        DB::execute(
+            "CREATE TRIGGER " . $trigger . "
+             BEFORE UPDATE ON nv_password_resets
+             FOR EACH ROW
+             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'phase3 m3 token invalidation failure'"
+        );
+
+        try {
+            usersExpectThrowsType(
+                static fn () => Auth::changePassword($target, $seed, $next, $next),
+                PDOException::class,
+                'token invalidation failure did not propagate'
+            );
+        } finally {
+            DB::execute('DROP TRIGGER IF EXISTS ' . $trigger);
+        }
+
+        usersExpect(usersSnapshot($target) === $before, 'token invalidation failure kept the password change');
+        usersExpect(
+            usersResetTokenState($target) === $tokenState,
+            'token invalidation failure changed reset token state'
+        );
+        foreach ($tokens as $token) {
+            usersExpect(PasswordReset::findValid($token) !== null, 'failed change revoked a reset token');
+        }
+        usersExpect(!DB::connection()->inTransaction(), 'failed change left a transaction open');
+
+        return 'password/version/tokens rolled back';
     });
 
     // ------------------------------------------------------------ permissions
@@ -1603,6 +1908,705 @@ try {
         }
 
         return '2 serialized';
+    });
+
+    usersCheck('Reset and setup-link reissue serialize without deadlock', static function () use (
+        $ids,
+        $roleIds,
+        $suffix
+    ) {
+        $target     = $ids['resetRace'];
+        $actor      = $ids['adminActor'];
+        $iterations = 15;
+
+        for ($i = 0; $i < $iterations; $i++) {
+            $seed = 'RaceSeed12345';
+            $next = 'RaceNext' . $i . '12345';
+
+            DB::execute(
+                'UPDATE nv_users SET role_id = ?, status = ?, password_hash = ? WHERE id = ?',
+                [$roleIds['student'], 'active', PasswordPolicy::hash($seed), $target]
+            );
+
+            $token = PasswordReset::createToken($target, 60, '127.0.0.1');
+            $before = usersSnapshot($target);
+            $auditBefore = usersAuditCount($target, AdminAudit::USER_SETUP_LINK_ISSUED);
+
+            $base    = NV_BASE_PATH . '/storage/temp/phase3.users.reset-race.' . $suffix
+                . '.a' . $i;
+            $barrier = $base . '.barrier';
+            $readyA  = $base . '.readyA';
+            $readyB  = $base . '.readyB';
+            $files   = [$barrier, $readyA, $readyB];
+
+            foreach ($files as $file) {
+                if (is_file($file)) {
+                    unlink($file);
+                }
+            }
+
+            $resetCode = 'require ' . var_export(NV_BASE_PATH . '/tests/bootstrap.php', true) . ';'
+                . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 8");'
+                . 'file_put_contents(' . var_export($readyA, true) . ', "ready");'
+                . '$deadline = microtime(true) + 5;'
+                . 'while (!is_file(' . var_export($barrier, true) . ')) {'
+                . '    if (microtime(true) >= $deadline) {'
+                . '        echo json_encode(["ok" => false, "message" => "barrier_timeout"]);'
+                . '        exit(0);'
+                . '    }'
+                . '    usleep(10000);'
+                . '}'
+                . 'try {'
+                . '    $result = App\\Services\\PasswordReset::reset('
+                . var_export($token, true) . ', ' . var_export($next, true) . ', '
+                . var_export($next, true) . ');'
+                . '    echo json_encode(["ok" => true, "result" => $result]);'
+                . '} catch (\\Throwable $e) {'
+                . '    $driver = $e instanceof \\PDOException ? (int) ($e->errorInfo[1] ?? 0) : 0;'
+                . '    $state = $e instanceof \\PDOException ? (string) ($e->errorInfo[0] ?? "") : "";'
+                . '    echo json_encode(["ok" => false, "message" => $e->getMessage(),'
+                . '        "driver_code" => $driver, "sqlstate" => $state]);'
+                . '}';
+
+            $reissueCode = 'require ' . var_export(NV_BASE_PATH . '/tests/bootstrap.php', true) . ';'
+                . 'require ' . var_export(NV_BASE_PATH . '/tests/support/admin-test-bypass.php', true) . ';'
+                . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 8");'
+                . '$_SESSION["auth_session_version"] = (int) App\\Core\\Database::scalar('
+                . '"SELECT session_version FROM nv_users WHERE id = ?", [' . $actor . ']);'
+                . 'file_put_contents(' . var_export($readyB, true) . ', "ready");'
+                . '$deadline = microtime(true) + 5;'
+                . 'while (!is_file(' . var_export($barrier, true) . ')) {'
+                . '    if (microtime(true) >= $deadline) {'
+                . '        echo json_encode(["ok" => false, "message" => "barrier_timeout"]);'
+                . '        exit(0);'
+                . '    }'
+                . '    usleep(10000);'
+                . '}'
+                . 'try {'
+                . '    $result = App\\Services\\AdminUsers::issueSetupLink(' . $actor . ', ' . $target . ');'
+                . '    echo json_encode(["ok" => true, "result" => $result]);'
+                . '} catch (\\Throwable $e) {'
+                . '    $driver = $e instanceof \\PDOException ? (int) ($e->errorInfo[1] ?? 0) : 0;'
+                . '    $state = $e instanceof \\PDOException ? (string) ($e->errorInfo[0] ?? "") : "";'
+                . '    echo json_encode(["ok" => false, "message" => $e->getMessage(),'
+                . '        "driver_code" => $driver, "sqlstate" => $state]);'
+                . '}';
+
+            $first  = null;
+            $second = null;
+
+            try {
+                $first  = usersOpenProcess($resetCode);
+                $second = usersOpenProcess($reissueCode);
+
+                $deadline = microtime(true) + 5;
+
+                while ((!is_file($readyA) || !is_file($readyB)) && microtime(true) < $deadline) {
+                    usleep(20000);
+                }
+
+                usersExpect(
+                    is_file($readyA) && is_file($readyB),
+                    'reset race helpers did not become ready'
+                );
+
+                file_put_contents($barrier, 'go');
+
+                $resetOutcome   = usersReadProcess($first[0], $first[1]);
+                $first          = null;
+                $reissueOutcome = usersReadProcess($second[0], $second[1]);
+                $second         = null;
+
+                usersAssertNoDeadlock($resetOutcome, 'reset worker');
+                usersAssertNoDeadlock($reissueOutcome, 'reissue worker');
+
+                $reissueResult = $reissueOutcome['result'] ?? [];
+                usersExpect(
+                    ($reissueResult['ok'] ?? false) === true,
+                    'setup-link reissue failed during reset race'
+                );
+
+                $resetResult = $resetOutcome['result'] ?? [];
+                $resetOk     = ($resetResult['ok'] ?? false) === true;
+
+                if (!$resetOk) {
+                    usersExpect(
+                        ($resetResult['errors']['token'] ?? null) === 'token',
+                        'reset failed for an unexpected reason'
+                    );
+                }
+
+                $after = usersSnapshot($target);
+
+                if ($resetOk) {
+                    usersExpect(
+                        password_verify($next, (string) $after['password_hash']),
+                        'winning reset password does not verify'
+                    );
+                    usersExpect(
+                        !password_verify($seed, (string) $after['password_hash']),
+                        'seed password survived a winning reset'
+                    );
+                    usersExpect(
+                        $after['session_version'] === $before['session_version'] + 1,
+                        'winning reset did not increment session_version exactly once'
+                    );
+                } else {
+                    usersExpect(
+                        password_verify($seed, (string) $after['password_hash']),
+                        'losing reset changed the password'
+                    );
+                    usersExpect(
+                        $after['session_version'] === $before['session_version'],
+                        'losing reset changed session_version'
+                    );
+                }
+
+                $oldRow = DB::fetch(
+                    'SELECT used_at FROM nv_password_resets WHERE token_hash = ?',
+                    [hash('sha256', $token)]
+                );
+
+                usersExpect(
+                    $oldRow !== null && $oldRow['used_at'] !== null,
+                    'old reset token was not invalidated'
+                );
+                usersExpect(
+                    PasswordReset::findValid($token) === null,
+                    'old reset token is still usable'
+                );
+
+                $newToken = (string) ($reissueResult['setup']['token'] ?? '');
+                usersExpect(
+                    preg_match('/^[a-f0-9]{64}$/', $newToken) === 1,
+                    'reissue did not return a token'
+                );
+                usersExpect(
+                    PasswordReset::findValid($newToken) !== null,
+                    'reissued token is not usable after the race'
+                );
+                usersExpect(
+                    usersAuditCount($target, AdminAudit::USER_SETUP_LINK_ISSUED) === $auditBefore + 1,
+                    'reissue was not audited exactly once'
+                );
+            } finally {
+                if ($first !== null) {
+                    usersTerminateProcess($first[0], $first[1]);
+                }
+
+                if ($second !== null) {
+                    usersTerminateProcess($second[0], $second[1]);
+                }
+
+                foreach ($files as $file) {
+                    if (is_file($file)) {
+                        unlink($file);
+                    }
+                }
+            }
+        }
+
+        return $iterations . ' barrier iterations';
+    });
+
+    usersCheck('Reset refuses a token invalidated while waiting for the user lock', static function () use (
+        $ids,
+        $roleIds,
+        $suffix
+    ) {
+        $target = $ids['resetInvalidated'];
+        $seed   = 'WaitSeed12345';
+        $next   = 'WaitNext12345';
+
+        DB::execute(
+            'UPDATE nv_users SET role_id = ?, status = ?, password_hash = ? WHERE id = ?',
+            [$roleIds['student'], 'active', PasswordPolicy::hash($seed), $target]
+        );
+
+        $token = PasswordReset::createToken($target, 60, '127.0.0.1');
+        $before = usersSnapshot($target);
+
+        $base   = NV_BASE_PATH . '/storage/temp/phase3.users.reset-race.' . $suffix . '.b1';
+        $ready  = $base . '.ready';
+        $files  = [$ready];
+
+        foreach ($files as $file) {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+
+        $helperCode = 'require ' . var_export(NV_BASE_PATH . '/tests/bootstrap.php', true) . ';'
+            . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 8");'
+            . '$pdo = App\\Core\\Database::connection();'
+            . '$pdo->beginTransaction();'
+            . 'try {'
+            . '    App\\Core\\Database::fetch("SELECT id FROM nv_users WHERE id = ? FOR UPDATE", [' . $target . ']);'
+            . '    App\\Core\\Database::execute('
+            . '"UPDATE nv_password_resets SET used_at = NOW() WHERE token_hash = ? AND used_at IS NULL", '
+            . '[' . var_export(hash('sha256', $token), true) . ']);'
+            . '    file_put_contents(' . var_export($ready, true) . ', "ready");'
+            . '    usleep(2000000);'
+            . '    $pdo->commit();'
+            . '    echo json_encode(["ok" => true]);'
+            . '} catch (\\Throwable $e) {'
+            . '    if ($pdo->inTransaction()) { $pdo->rollBack(); }'
+            . '    $driver = $e instanceof \\PDOException ? (int) ($e->errorInfo[1] ?? 0) : 0;'
+            . '    $state = $e instanceof \\PDOException ? (string) ($e->errorInfo[0] ?? "") : "";'
+            . '    echo json_encode(["ok" => false, "message" => $e->getMessage(),'
+            . '        "driver_code" => $driver, "sqlstate" => $state]);'
+            . '}';
+
+        $resetCode = 'require ' . var_export(NV_BASE_PATH . '/tests/bootstrap.php', true) . ';'
+            . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 8");'
+            . 'try {'
+            . '    $start = microtime(true);'
+            . '    $result = App\\Services\\PasswordReset::reset('
+            . var_export($token, true) . ', ' . var_export($next, true) . ', '
+            . var_export($next, true) . ');'
+            . '    $end = microtime(true);'
+            . '    echo json_encode(["ok" => true, "result" => $result, "start" => $start, "end" => $end]);'
+            . '} catch (\\Throwable $e) {'
+            . '    $driver = $e instanceof \\PDOException ? (int) ($e->errorInfo[1] ?? 0) : 0;'
+            . '    $state = $e instanceof \\PDOException ? (string) ($e->errorInfo[0] ?? "") : "";'
+            . '    echo json_encode(["ok" => false, "message" => $e->getMessage(),'
+            . '        "driver_code" => $driver, "sqlstate" => $state]);'
+            . '}';
+
+        $helper = usersOpenProcess($helperCode);
+        $reset  = null;
+
+        try {
+            $deadline = microtime(true) + 5;
+
+            while (!is_file($ready) && microtime(true) < $deadline) {
+                usleep(20000);
+            }
+
+            usersExpect(is_file($ready), 'invalidation helper did not become ready');
+
+            $reset = usersOpenProcess($resetCode);
+
+            $resetOutcome  = usersReadProcess($reset[0], $reset[1]);
+            $reset         = null;
+            $helperOutcome = usersReadProcess($helper[0], $helper[1]);
+            $helper        = null;
+
+            usersAssertNoDeadlock($resetOutcome, 'waiting reset worker');
+            usersAssertNoDeadlock($helperOutcome, 'invalidation helper');
+
+            usersExpect(($helperOutcome['ok'] ?? false) === true, 'invalidation helper failed');
+
+            $resetResult = $resetOutcome['result'] ?? [];
+            usersExpect(
+                ($resetResult['ok'] ?? true) === false,
+                'reset accepted a token invalidated while waiting'
+            );
+            usersExpect(
+                ($resetResult['errors']['token'] ?? null) === 'token',
+                'reset failed for an unexpected reason'
+            );
+
+            $waited = (float) ($resetOutcome['end'] ?? 0) - (float) ($resetOutcome['start'] ?? 0);
+            usersExpect($waited >= 1.0, 'reset did not wait on the user lock');
+
+            $after = usersSnapshot($target);
+            usersExpect(
+                password_verify($seed, (string) $after['password_hash']),
+                'invalidated reset changed the password'
+            );
+            usersExpect(
+                $after['session_version'] === $before['session_version'],
+                'invalidated reset changed session_version'
+            );
+
+            $oldRow = DB::fetch(
+                'SELECT used_at FROM nv_password_resets WHERE token_hash = ?',
+                [hash('sha256', $token)]
+            );
+
+            usersExpect(
+                $oldRow !== null && $oldRow['used_at'] !== null,
+                'token was not marked used by the helper'
+            );
+        } finally {
+            if ($reset !== null) {
+                usersTerminateProcess($reset[0], $reset[1]);
+            }
+
+            if (is_resource($helper[0] ?? null)) {
+                usersTerminateProcess($helper[0], $helper[1] ?? []);
+            }
+
+            foreach ($files as $file) {
+                if (is_file($file)) {
+                    unlink($file);
+                }
+            }
+        }
+
+        return 'waited ' . number_format($waited, 2) . 's';
+    });
+
+    usersCheck('Reset refuses a token reissued while waiting for the user lock', static function () use (
+        $ids,
+        $roleIds,
+        $suffix
+    ) {
+        $target = $ids['resetInvalidated'];
+        $seed   = 'WaitSeed12345';
+        $next   = 'WaitReissued12345';
+
+        DB::execute(
+            'UPDATE nv_users SET role_id = ?, status = ?, password_hash = ? WHERE id = ?',
+            [$roleIds['student'], 'active', PasswordPolicy::hash($seed), $target]
+        );
+
+        $token = PasswordReset::createToken($target, 60, '127.0.0.1');
+        $before = usersSnapshot($target);
+
+        $base  = NV_BASE_PATH . '/storage/temp/phase3.users.reset-race.' . $suffix . '.b2';
+        $ready = $base . '.ready';
+        $files = [$ready];
+
+        foreach ($files as $file) {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+
+        $helperCode = 'require ' . var_export(NV_BASE_PATH . '/tests/bootstrap.php', true) . ';'
+            . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 8");'
+            . '$pdo = App\\Core\\Database::connection();'
+            . '$pdo->beginTransaction();'
+            . 'try {'
+            . '    App\\Core\\Database::fetch("SELECT id FROM nv_users WHERE id = ? FOR UPDATE", [' . $target . ']);'
+            . '    $setup = App\\Services\\PasswordReset::createTokenInTransaction('
+            . $target . ', 1440, "127.0.0.1");'
+            . '    file_put_contents(' . var_export($ready, true) . ', "ready");'
+            . '    usleep(2000000);'
+            . '    $pdo->commit();'
+            . '    echo json_encode(["ok" => true, "token" => $setup["token"]]);'
+            . '} catch (\\Throwable $e) {'
+            . '    if ($pdo->inTransaction()) { $pdo->rollBack(); }'
+            . '    $driver = $e instanceof \\PDOException ? (int) ($e->errorInfo[1] ?? 0) : 0;'
+            . '    $state = $e instanceof \\PDOException ? (string) ($e->errorInfo[0] ?? "") : "";'
+            . '    echo json_encode(["ok" => false, "message" => $e->getMessage(),'
+            . '        "driver_code" => $driver, "sqlstate" => $state]);'
+            . '}';
+
+        $resetCode = 'require ' . var_export(NV_BASE_PATH . '/tests/bootstrap.php', true) . ';'
+            . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 8");'
+            . 'try {'
+            . '    $start = microtime(true);'
+            . '    $result = App\\Services\\PasswordReset::reset('
+            . var_export($token, true) . ', ' . var_export($next, true) . ', '
+            . var_export($next, true) . ');'
+            . '    $end = microtime(true);'
+            . '    echo json_encode(["ok" => true, "result" => $result, "start" => $start, "end" => $end]);'
+            . '} catch (\\Throwable $e) {'
+            . '    $driver = $e instanceof \\PDOException ? (int) ($e->errorInfo[1] ?? 0) : 0;'
+            . '    $state = $e instanceof \\PDOException ? (string) ($e->errorInfo[0] ?? "") : "";'
+            . '    echo json_encode(["ok" => false, "message" => $e->getMessage(),'
+            . '        "driver_code" => $driver, "sqlstate" => $state]);'
+            . '}';
+
+        $helper = usersOpenProcess($helperCode);
+        $reset  = null;
+
+        try {
+            $deadline = microtime(true) + 5;
+
+            while (!is_file($ready) && microtime(true) < $deadline) {
+                usleep(20000);
+            }
+
+            usersExpect(is_file($ready), 'reissue helper did not become ready');
+
+            $reset = usersOpenProcess($resetCode);
+
+            $resetOutcome  = usersReadProcess($reset[0], $reset[1]);
+            $reset         = null;
+            $helperOutcome = usersReadProcess($helper[0], $helper[1]);
+            $helper        = null;
+
+            usersAssertNoDeadlock($resetOutcome, 'waiting reset worker');
+            usersAssertNoDeadlock($helperOutcome, 'reissue helper');
+
+            usersExpect(($helperOutcome['ok'] ?? false) === true, 'reissue helper failed');
+
+            $resetResult = $resetOutcome['result'] ?? [];
+            usersExpect(
+                ($resetResult['ok'] ?? true) === false,
+                'reset accepted a token reissued while waiting'
+            );
+            usersExpect(
+                ($resetResult['errors']['token'] ?? null) === 'token',
+                'reset failed for an unexpected reason'
+            );
+
+            $waited = (float) ($resetOutcome['end'] ?? 0) - (float) ($resetOutcome['start'] ?? 0);
+            usersExpect($waited >= 1.0, 'reset did not wait on the user lock');
+
+            $after = usersSnapshot($target);
+            usersExpect(
+                password_verify($seed, (string) $after['password_hash']),
+                'reissued-token reset changed the password'
+            );
+            usersExpect(
+                $after['session_version'] === $before['session_version'],
+                'reissued-token reset changed session_version'
+            );
+
+            $newToken = (string) ($helperOutcome['token'] ?? '');
+            usersExpect(
+                preg_match('/^[a-f0-9]{64}$/', $newToken) === 1,
+                'reissue helper did not return a token'
+            );
+            usersExpect(
+                PasswordReset::findValid($newToken) !== null,
+                'reissued token is not usable after the reset was refused'
+            );
+        } finally {
+            if ($reset !== null) {
+                usersTerminateProcess($reset[0], $reset[1]);
+            }
+
+            if (is_resource($helper[0] ?? null)) {
+                usersTerminateProcess($helper[0], $helper[1] ?? []);
+            }
+
+            foreach ($files as $file) {
+                if (is_file($file)) {
+                    unlink($file);
+                }
+            }
+        }
+
+        return 'waited ' . number_format($waited, 2) . 's';
+    });
+
+    usersCheck('Password reset wins a race against a stale password change', static function () use (
+        $ids,
+        $suffix
+    ) {
+        if (!usersCanCreateTrigger()) {
+            throw new UsersSkip('TRIGGER privilege unavailable; password change race test skipped.');
+        }
+
+        $target    = $ids['passwordRace'];
+        $old       = 'StaleSeed12345';
+        $resetPass = 'RaceReset12345';
+        $changePass = 'RaceChange12345';
+        $trigger   = 'trg_phase3_m3_pwrace_pause';
+        $lock      = 'phase3.m3.pwrace.' . preg_replace('/[^a-z0-9]/i', '', $suffix);
+
+        DB::execute(
+            'UPDATE nv_users SET password_hash = ?, session_version = 0 WHERE id = ?',
+            [PasswordPolicy::hash($old), $target]
+        );
+
+        $before     = usersSnapshot($target);
+        $tokens     = usersSeedResetTokens($target, 2);
+        $resetToken = $tokens[0];
+
+        usersCreatePasswordPauseTrigger($trigger, $target, $lock);
+
+        $bootstrap = var_export(NV_BASE_PATH . '/tests/bootstrap.php', true);
+
+        $resetCode = 'require ' . $bootstrap . ';'
+            . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 8");'
+            . 'App\\Core\\Database::connection()->exec("SET @phase3_m3_reset = 1");'
+            . 'try {'
+            . '    $result = App\\Services\\PasswordReset::reset('
+            . var_export($resetToken, true) . ', '
+            . var_export($resetPass, true) . ', '
+            . var_export($resetPass, true) . ');'
+            . '    echo json_encode(["ok" => true, "result" => $result]);'
+            . '} catch (\\Throwable $e) {'
+            . '    echo json_encode(["ok" => false, "message" => $e->getMessage()]);'
+            . '}';
+
+        $changeCode = 'require ' . $bootstrap . ';'
+            . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 8");'
+            . 'try {'
+            . '    $result = App\\Services\\Auth::changePassword('
+            . $target . ', ' . var_export($old, true) . ', '
+            . var_export($changePass, true) . ', ' . var_export($changePass, true) . ');'
+            . '    echo json_encode(["ok" => true, "result" => $result]);'
+            . '} catch (\\Throwable $e) {'
+            . '    echo json_encode(["ok" => false, "message" => $e->getMessage()]);'
+            . '}';
+
+        $reset  = null;
+        $change = null;
+
+        try {
+            $reset = usersOpenProcess($resetCode);
+
+            usersExpect(
+                usersWaitForNamedLock($lock),
+                'reset worker never reached the locked password update'
+            );
+
+            $change = usersOpenProcess($changeCode);
+
+            $resetOutcome  = usersReadProcess($reset[0], $reset[1]);
+            $reset         = null;
+            $changeOutcome = usersReadProcess($change[0], $change[1]);
+            $change        = null;
+
+            usersAssertNoDeadlock($resetOutcome, 'reset worker');
+            usersAssertNoDeadlock($changeOutcome, 'password change worker');
+
+            usersExpect(($resetOutcome['result']['ok'] ?? false) === true, 'racing reset did not succeed');
+
+            $changeResult = $changeOutcome['result'] ?? [];
+            usersExpect(($changeResult['ok'] ?? true) === false, 'stale password change was accepted');
+            usersExpect(
+                ($changeResult['errors']['current_password'] ?? null) === 'current_password',
+                'stale password change reason mismatch'
+            );
+
+            $after = usersSnapshot($target);
+            usersExpect(
+                password_verify($resetPass, (string) $after['password_hash']),
+                'reset password did not survive the race'
+            );
+            usersExpect(!password_verify($old, (string) $after['password_hash']), 'old password survived the race');
+            usersExpect(
+                !password_verify($changePass, (string) $after['password_hash']),
+                'losing password change overwrote the reset password'
+            );
+            usersExpect(
+                $after['session_version'] === $before['session_version'] + 1,
+                'race changed session_version more than once'
+            );
+            usersExpect(usersUnusedResetTokenCount($target) === 0, 'race left unused reset tokens');
+        } finally {
+            if ($reset !== null) {
+                usersTerminateProcess($reset[0], $reset[1]);
+            }
+
+            if ($change !== null) {
+                usersTerminateProcess($change[0], $change[1]);
+            }
+
+            DB::execute('DROP TRIGGER IF EXISTS ' . $trigger);
+        }
+
+        return 'reset kept commit; change rejected current_password';
+    });
+
+    usersCheck('Login rehash never overwrites a concurrent reset password', static function () use (
+        $ids,
+        $emails,
+        $suffix
+    ) {
+        if (!usersCanCreateTrigger()) {
+            throw new UsersSkip('TRIGGER privilege unavailable; rehash race test skipped.');
+        }
+
+        $target   = $ids['rehashRace'];
+        $old      = 'RehashSeed12345';
+        $resetPass = 'RehashReset12345';
+        $trigger  = 'trg_phase3_m3_rehash_pause';
+        $lock     = 'phase3.m3.rehash.' . preg_replace('/[^a-z0-9]/i', '', $suffix);
+        $legacy   = password_hash($old, PASSWORD_BCRYPT, ['cost' => 4]);
+
+        DB::execute(
+            'UPDATE nv_users SET password_hash = ?, session_version = 0 WHERE id = ?',
+            [$legacy, $target]
+        );
+
+        usersExpect(
+            PasswordPolicy::needsRehash($legacy),
+            'seeded legacy hash unexpectedly does not need a rehash'
+        );
+
+        $before     = usersSnapshot($target);
+        $tokens     = usersSeedResetTokens($target, 1);
+        $resetToken = $tokens[0];
+
+        usersCreatePasswordPauseTrigger($trigger, $target, $lock);
+
+        $bootstrap = var_export(NV_BASE_PATH . '/tests/bootstrap.php', true);
+
+        $resetCode = 'require ' . $bootstrap . ';'
+            . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 8");'
+            . 'App\\Core\\Database::connection()->exec("SET @phase3_m3_reset = 1");'
+            . 'try {'
+            . '    $result = App\\Services\\PasswordReset::reset('
+            . var_export($resetToken, true) . ', '
+            . var_export($resetPass, true) . ', '
+            . var_export($resetPass, true) . ');'
+            . '    echo json_encode(["ok" => true, "result" => $result]);'
+            . '} catch (\\Throwable $e) {'
+            . '    echo json_encode(["ok" => false, "message" => $e->getMessage()]);'
+            . '}';
+
+        $loginCode = 'require ' . $bootstrap . ';'
+            . 'App\\Core\\Database::connection()->exec("SET SESSION innodb_lock_wait_timeout = 8");'
+            . 'try {'
+            . '    $result = App\\Services\\Auth::attempt('
+            . var_export($emails['rehashRace'], true) . ', ' . var_export($old, true) . ');'
+            . '    echo json_encode(["ok" => true, "result" => $result]);'
+            . '} catch (\\Throwable $e) {'
+            . '    echo json_encode(["ok" => false, "message" => $e->getMessage()]);'
+            . '}';
+
+        $reset = null;
+        $login = null;
+
+        try {
+            $reset = usersOpenProcess($resetCode);
+
+            usersExpect(
+                usersWaitForNamedLock($lock),
+                'reset worker never reached the locked password update'
+            );
+
+            $login = usersOpenProcess($loginCode);
+
+            $resetOutcome = usersReadProcess($reset[0], $reset[1]);
+            $reset        = null;
+            $loginOutcome = usersReadProcess($login[0], $login[1]);
+            $login        = null;
+
+            usersAssertNoDeadlock($resetOutcome, 'reset worker');
+            usersAssertNoDeadlock($loginOutcome, 'login worker');
+
+            usersExpect(($resetOutcome['result']['ok'] ?? false) === true, 'racing reset did not succeed');
+            usersExpect(($loginOutcome['result']['ok'] ?? false) === true, 'login failed during rehash race');
+
+            $after = usersSnapshot($target);
+            usersExpect(
+                password_verify($resetPass, (string) $after['password_hash']),
+                'rehash overwrote the reset password'
+            );
+            usersExpect(!password_verify($old, (string) $after['password_hash']), 'legacy password survived the reset');
+            usersExpect(
+                PasswordPolicy::needsRehash((string) $after['password_hash']) === false,
+                'rehash replaced the reset hash'
+            );
+            usersExpect(
+                $after['session_version'] === $before['session_version'] + 1,
+                'rehash race changed session_version more than once'
+            );
+            usersExpect(usersUnusedResetTokenCount($target) === 0, 'rehash race revived a reset token');
+        } finally {
+            if ($reset !== null) {
+                usersTerminateProcess($reset[0], $reset[1]);
+            }
+
+            if ($login !== null) {
+                usersTerminateProcess($login[0], $login[1]);
+            }
+
+            DB::execute('DROP TRIGGER IF EXISTS ' . $trigger);
+        }
+
+        return 'legacy login kept reset hash';
     });
 
     usersCheck('Concurrent writes on different targets overlap without deadlock', static function () use (
@@ -1840,15 +2844,56 @@ try {
 
         return 'LogicException';
     });
+
+    usersCheck('Password changes refuse to nest inside an existing transaction', static function () use ($ids) {
+        $target = $ids['passwordLifecycle'];
+        $seed   = 'NestedSeed12345';
+        $next   = 'NestedNext12345';
+
+        DB::execute('UPDATE nv_users SET password_hash = ? WHERE id = ?', [PasswordPolicy::hash($seed), $target]);
+
+        $before     = usersSnapshot($target);
+        $tokens     = usersSeedResetTokens($target, 1);
+        $tokenState = usersResetTokenState($target);
+
+        usersExpectThrowsType(
+            static function () use ($target, $seed, $next): void {
+                DB::transaction(static function () use ($target, $seed, $next): void {
+                    Auth::changePassword($target, $seed, $next, $next);
+                });
+            },
+            LogicException::class,
+            'nested password change was accepted'
+        );
+
+        usersExpect(usersSnapshot($target) === $before, 'nested password change modified the target');
+        usersExpect(
+            usersResetTokenState($target) === $tokenState,
+            'nested password change modified reset tokens'
+        );
+        usersExpect(PasswordReset::findValid($tokens[0]) !== null, 'nested password change revoked a token');
+        usersExpect(!DB::connection()->inTransaction(), 'nested password change left a transaction open');
+
+        return 'LogicException';
+    });
 } finally {
     if (usersCanCreateTrigger()) {
         DB::execute('DROP TRIGGER IF EXISTS trg_phase3_users_audit_fail');
         DB::execute('DROP TRIGGER IF EXISTS trg_phase3_users_overlap_sleep');
+        DB::execute('DROP TRIGGER IF EXISTS trg_phase3_m3_tokens_fail');
+        DB::execute('DROP TRIGGER IF EXISTS trg_phase3_m3_pwrace_pause');
+        DB::execute('DROP TRIGGER IF EXISTS trg_phase3_m3_rehash_pause');
     }
 
     foreach (['.barrier', '.readyA', '.readyB'] as $extension) {
         $file = NV_BASE_PATH . '/storage/temp/phase3.users.overlap.' . $suffix . $extension;
 
+        if (is_file($file)) {
+            unlink($file);
+        }
+    }
+
+    foreach (glob(NV_BASE_PATH . '/storage/temp/phase3.users.reset-race.' . $suffix . '.*') ?: [] as $file) {
         if (is_file($file)) {
             unlink($file);
         }

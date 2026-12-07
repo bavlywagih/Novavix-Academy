@@ -10,6 +10,7 @@ declare(strict_types=1);
 /** @var array<int, array{value: string, label: string}> $statuses */
 /** @var string $summary */
 /** @var bool $canViewUsers */
+/** @var bool $canManageUsers */
 
 $pageUrl = static function (int $target) use ($query): string {
     $params = [];
@@ -54,6 +55,14 @@ $hasRows   = $items !== [];
                 <p class="section-lead"><?= e(__('admin.users.lead')) ?></p>
             </div>
             <div class="account-actions">
+                <?php if ($canManageUsers): ?>
+                    <button class="btn btn-nv"
+                            type="button"
+                            id="admin-user-create-open"
+                            data-action="open-create">
+                        <?= icon('users', 'btn-icon') ?><?= e(__('admin.users.create.open')) ?>
+                    </button>
+                <?php endif; ?>
                 <a class="btn btn-ghost" href="<?= e(url('admin')) ?>">
                     <?= icon('shield', 'btn-icon') ?><?= e(__('admin.nav.dashboard')) ?>
                 </a>
@@ -64,6 +73,7 @@ $hasRows   = $items !== [];
              id="admin-users"
              data-endpoint="<?= e(url('admin/users/data')) ?>"
              data-detail-base="<?= e(url('admin/users')) ?>"
+             data-create-endpoint="<?= e(url('admin/users')) ?>"
              data-login-url="<?= e(url('login')) ?>"
              data-detail-error="<?= e(__('admin.users.detail.error_lead')) ?>"
              data-detail-not-found="<?= e(__('admin.users.detail.not_found_lead')) ?>"
@@ -78,6 +88,8 @@ $hasRows   = $items !== [];
              data-label-saving="<?= e(__('admin.users.detail.saving')) ?>"
              data-label-verifying="<?= e(__('admin.users.detail.verifying')) ?>"
              data-label-uncertain="<?= e(__('admin.users.actions.result_uncertain')) ?>"
+            data-label-not-applied="<?= e(__('admin.users.actions.result_not_applied')) ?>"
+            data-label-setup-uncertain="<?= e(__('admin.users.create.setup_uncertain')) ?>"
              data-label-no-change="<?= e(__('admin.users.actions.no_change')) ?>"
              data-label-profile-saved="<?= e(__('admin.users.actions.profile_saved')) ?>"
              data-label-role-updated="<?= e(__('admin.users.actions.role_updated')) ?>"
@@ -85,12 +97,194 @@ $hasRows   = $items !== [];
              data-label-activated="<?= e(__('admin.users.actions.activated')) ?>"
              data-confirm-role="<?= e(__('admin.users.detail.confirm_role')) ?>"
              data-confirm-suspend="<?= e(__('admin.users.detail.confirm_suspend')) ?>"
+             data-confirm-setup="<?= e(__('admin.users.detail.confirm_setup')) ?>"
+             data-label-created="<?= e(__('admin.users.actions.created')) ?>"
+             data-label-created-title="<?= e(__('admin.users.create.success_title')) ?>"
+             data-label-setup-title="<?= e(__('admin.users.create.setup_title')) ?>"
+             data-label-setup-issued="<?= e(__('admin.users.actions.setup_link_issued')) ?>"
+             data-label-link-warning="<?= e(__('admin.users.create.link_warning')) ?>"
+             data-label-expires="<?= e(__('admin.users.create.expires')) ?>"
+             data-label-copied="<?= e(__('admin.users.create.copied')) ?>"
+             data-label-copy-failed="<?= e(__('admin.users.create.copy_failed')) ?>"
+             data-label-recovered="<?= e(__('admin.users.create.recovered_without_link')) ?>"
+             data-label-existing-title="<?= e(__('admin.users.create.existing_title')) ?>"
+             data-label-existing-hidden="<?= e(__('admin.users.create.hidden_filter_existing')) ?>"
+             data-label-hidden-filter="<?= e(__('admin.users.create.hidden_filter')) ?>"
              data-error-default="<?= e(__('admin.users.error_lead')) ?>">
 
             <input type="hidden"
                    id="admin-users-csrf"
                    name="_token"
                    value="<?= e(csrf_token()) ?>">
+
+            <dialog class="admin-modal admin-create-dialog"
+                    id="admin-user-create-dialog"
+                    aria-labelledby="admin-user-create-title">
+                <form class="admin-create-form"
+                      id="admin-user-create-form"
+                      method="post"
+                      action="<?= e(url('admin/users')) ?>"
+                      novalidate
+                      hidden>
+                    <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
+
+                    <div class="admin-modal-head">
+                        <div>
+                            <h2 class="auth-card-title" id="admin-user-create-title">
+                                <?= e(__('admin.users.create.title')) ?>
+                            </h2>
+                            <p class="admin-modal-lead"><?= e(__('admin.users.create.lead')) ?></p>
+                        </div>
+                        <button class="admin-modal-close"
+                                type="button"
+                                data-action="close-create"
+                                aria-label="<?= e(__('admin.users.create.close')) ?>">&times;</button>
+                    </div>
+
+                    <div class="alert-nv"
+                         data-create-feedback
+                         role="alert"
+                         hidden></div>
+
+                    <div class="admin-create-grid">
+                        <div class="field-nv">
+                            <label for="admin-create-first-name"><?= e(__('auth.fields.first_name')) ?></label>
+                            <input type="text"
+                                   id="admin-create-first-name"
+                                   name="first_name"
+                                   data-create-field="first_name"
+                                   maxlength="60"
+                                   autocomplete="given-name">
+                            <p class="field-error" data-create-error="first_name" hidden></p>
+                        </div>
+                        <div class="field-nv">
+                            <label for="admin-create-last-name"><?= e(__('auth.fields.last_name')) ?></label>
+                            <input type="text"
+                                   id="admin-create-last-name"
+                                   name="last_name"
+                                   data-create-field="last_name"
+                                   maxlength="60"
+                                   autocomplete="family-name">
+                            <p class="field-error" data-create-error="last_name" hidden></p>
+                        </div>
+                        <div class="field-nv">
+                            <label for="admin-create-email"><?= e(__('auth.fields.email')) ?></label>
+                            <input type="email"
+                                   id="admin-create-email"
+                                   name="email"
+                                   data-create-field="email"
+                                   maxlength="191"
+                                   dir="ltr"
+                                   autocomplete="email"
+                                   spellcheck="false">
+                            <p class="field-error" data-create-error="email" hidden></p>
+                        </div>
+                        <div class="field-nv">
+                            <label for="admin-create-phone">
+                                <?= e(__('auth.fields.phone')) ?>
+                                <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
+                            </label>
+                            <input type="tel"
+                                   id="admin-create-phone"
+                                   name="phone"
+                                   data-create-field="phone"
+                                   maxlength="30"
+                                   dir="ltr"
+                                   autocomplete="tel">
+                            <p class="field-error" data-create-error="phone" hidden></p>
+                        </div>
+                    </div>
+
+                    <p class="admin-create-note">
+                        <?= icon('lock', 'btn-icon') ?>
+                        <span><?= e(__('admin.users.create.password_note')) ?></span>
+                    </p>
+
+                    <div class="admin-modal-actions">
+                        <button class="btn btn-nv"
+                                type="submit"
+                                data-role="create-submit">
+                            <?= e(__('admin.users.create.submit')) ?>
+                        </button>
+                        <button class="btn btn-ghost"
+                                type="button"
+                                data-action="close-create">
+                            <?= e(__('admin.users.detail.cancel')) ?>
+                        </button>
+                    </div>
+                </form>
+
+                <div class="admin-create-success"
+                     id="admin-user-create-success"
+                     data-create-success
+                     hidden>
+                    <div class="admin-modal-head">
+                        <div>
+                            <h2 class="auth-card-title"
+                                id="admin-user-create-success-title"
+                                data-create-success-title><?= e(__('admin.users.create.success_title')) ?></h2>
+                            <p class="admin-modal-lead" data-create-message></p>
+                        </div>
+                        <button class="admin-modal-close"
+                                type="button"
+                                data-action="close-create"
+                                aria-label="<?= e(__('admin.users.create.close')) ?>">&times;</button>
+                    </div>
+
+                    <div class="admin-setup-link" data-setup-box>
+                        <label for="admin-user-setup-link"><?= e(__('admin.users.create.link_label')) ?></label>
+                        <div class="admin-setup-link-row">
+                            <input type="text"
+                                   id="admin-user-setup-link"
+                                   data-setup-link
+                                   dir="ltr"
+                                   readonly
+                                   spellcheck="false">
+                            <button class="btn btn-ghost"
+                                    type="button"
+                                    data-action="copy-setup"
+                                    data-copy-setup>
+                                <?= e(__('admin.users.create.copy')) ?>
+                            </button>
+                        </div>
+                        <p class="admin-setup-warning"><?= e(__('admin.users.create.link_warning')) ?></p>
+                        <p class="admin-setup-expiry" data-setup-expiry></p>
+                        <p class="admin-setup-copy-status"
+                           data-copy-status
+                           role="status"
+                           hidden></p>
+                    </div>
+
+                    <p class="alert-nv admin-create-action-status"
+                       data-create-action-status
+                       role="alert"
+                       hidden></p>
+
+                    <p class="admin-create-filter-note"
+                       data-create-filter-note
+                       role="status"
+                       hidden></p>
+
+                    <div class="admin-modal-actions">
+                        <button class="btn btn-nv"
+                                type="button"
+                                data-action="view-created">
+                            <?= e(__('admin.users.create.view_user')) ?>
+                        </button>
+                        <button class="btn btn-ghost"
+                                type="button"
+                                data-action="setup-created"
+                                hidden>
+                            <?= e(__('admin.users.create.issue_again')) ?>
+                        </button>
+                        <button class="btn btn-ghost"
+                                type="button"
+                                data-action="close-create">
+                            <?= e(__('admin.users.create.close')) ?>
+                        </button>
+                    </div>
+                </div>
+            </dialog>
 
             <div class="admin-users-list" id="admin-users-list">
             <form class="admin-filters"
@@ -514,6 +708,12 @@ $hasRows   = $items !== [];
                                         data-action="activate"
                                         hidden>
                                     <?= e(__('admin.users.detail.activate')) ?>
+                                </button>
+                                <button type="button"
+                                        class="btn btn-ghost"
+                                        data-action="issue-setup-link"
+                                        hidden>
+                                    <?= icon('lock', 'btn-icon') ?><?= e(__('admin.users.detail.issue_setup_link')) ?>
                                 </button>
                             </div>
                         </div>

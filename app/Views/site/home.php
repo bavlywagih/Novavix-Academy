@@ -2,136 +2,173 @@
 
 declare(strict_types=1);
 
-$steps  = lang_array('home.journey.steps');
-$values = lang_array('home.values.items');
-$pills  = lang_array('home.launch.pills');
-$points = lang_array('home.hero.points');
+/** @var array<int, array<string, mixed>> $categories */
+/** @var array{courses: int, lessons: int, students: int, instructors: int, views: int} $stats */
+/** @var array<string, array<int, array<string, mixed>>> $rails */
+/** @var array<int, array<string, mixed>> $paths */
+/** @var bool $hasCourses */
 
-$stepIcons = ['code', 'layers', 'spark'];
-$valueIcons = ['code', 'layers', 'award', 'users'];
+$categories  = is_array($categories ?? null) ? $categories : [];
+$stats       = is_array($stats ?? null) ? $stats : [];
+$rails       = is_array($rails ?? null) ? $rails : [];
+$paths       = is_array($paths ?? null) ? $paths : [];
+$hasCourses  = (bool) ($hasCourses ?? false);
+
+$railMeta = [
+    'featured' => ['eyebrow' => 'home.rails.featured.eyebrow', 'title' => 'home.rails.featured.title', 'lead' => 'home.rails.featured.lead'],
+    'newest'   => ['eyebrow' => 'home.rails.newest.eyebrow', 'title' => 'home.rails.newest.title', 'lead' => 'home.rails.newest.lead'],
+    'views'    => ['eyebrow' => 'home.rails.views.eyebrow', 'title' => 'home.rails.views.title', 'lead' => 'home.rails.views.lead'],
+    'free'     => ['eyebrow' => 'home.rails.free.eyebrow', 'title' => 'home.rails.free.title', 'lead' => 'home.rails.free.lead'],
+];
+
+$statMeta = [
+    ['key' => 'courses', 'icon' => 'layers', 'label' => 'home.stats.courses'],
+    ['key' => 'lessons', 'icon' => 'play', 'label' => 'home.stats.lessons'],
+    ['key' => 'students', 'icon' => 'users', 'label' => 'home.stats.students'],
+    ['key' => 'instructors', 'icon' => 'award', 'label' => 'home.stats.instructors'],
+];
 ?>
-<section class="hero" aria-labelledby="hero-title">
-    <div class="hero-bg" aria-hidden="true"></div>
+<section class="home-hero" aria-labelledby="home-hero-title">
+    <div class="home-hero-bg" aria-hidden="true"></div>
 
-    <div class="nv-container hero-grid">
-        <div class="hero-copy">
-            <span class="chip">
-                <span class="chip-dot" aria-hidden="true"></span>
-                <?= e(__('home.hero.eyebrow')) ?>
-            </span>
+    <div class="nv-container home-hero-inner">
+        <span class="eyebrow"><?= e(__('home.education.eyebrow')) ?></span>
 
-            <h1 id="hero-title" class="hero-title">
-                <?= e(__('home.hero.title_1')) ?>
-                <?= e(__('home.hero.title_2')) ?>
-                <span class="grad-text"><?= e(__('home.hero.title_3')) ?></span>
-            </h1>
+        <h1 id="home-hero-title" class="home-hero-title">
+            <?= e(__('home.education.title_1')) ?>
+            <span class="grad-text"><?= e(__('home.education.title_2')) ?></span>
+        </h1>
 
-            <p class="hero-lead"><?= e(__('home.hero.lead')) ?></p>
+        <p class="home-hero-lead"><?= e(__('home.education.lead')) ?></p>
 
-            <div class="hero-actions">
-                <a class="btn btn-nv" href="#journey">
-                    <?= e(__('home.hero.cta')) ?>
-                    <?= icon('arrow-down', 'btn-icon') ?>
-                </a>
-                <a class="btn btn-ghost" href="#values"><?= e(__('home.hero.cta2')) ?></a>
+        <form class="home-search" method="get" action="<?= e(url('courses')) ?>" role="search">
+            <div class="field-nv home-search-field">
+                <label for="home-q"><?= e(__('home.education.search_label')) ?></label>
+                <input type="search" id="home-q" name="q" maxlength="<?= (int) \App\Services\AdminCourses::MAX_SEARCH_LENGTH ?>"
+                       placeholder="<?= e(__('home.education.search_placeholder')) ?>" autocomplete="off">
             </div>
 
-            <ul class="hero-points">
-                <?php foreach ($points as $point): ?>
-                    <li><?= icon('check', 'point-icon') ?><span><?= e((string) $point) ?></span></li>
-                <?php endforeach; ?>
-            </ul>
-        </div>
-
-        <div class="hero-visual" aria-hidden="true">
-            <div class="visual-glow"></div>
-
-            <div class="code-card" dir="ltr">
-                <div class="code-head">
-                    <span class="code-dots"><i></i><i></i><i></i></span>
-                    <span class="code-file">novavix.config.js</span>
-                </div>
-                <pre class="code-body"><code><span class="tok-comment">// learn → build → create</span>
-<span class="tok-key">const</span> path = [<span class="tok-str">'learn'</span>, <span class="tok-str">'build'</span>, <span class="tok-str">'create'</span>];
-
-<span class="tok-key">for</span> (<span class="tok-key">const</span> step <span class="tok-key">of</span> path) {
-  <span class="tok-fn">grow</span>(step);
-}</code></pre>
-                <div class="code-foot">
-                    <span class="code-status"><span class="code-dot"></span>Novavix Academy</span>
-                    <span class="code-ver">v<?= e(version()) ?></span>
-                </div>
+            <div class="field-nv home-search-select">
+                <label for="home-category"><?= e(__('home.education.category_label')) ?></label>
+                <select id="home-category" name="category">
+                    <option value=""><?= e(__('home.education.all_categories')) ?></option>
+                    <?php foreach ($categories as $category): ?>
+                        <option value="<?= e($category['slug']) ?>"><?= e($category['title']) ?></option>
+                    <?php endforeach; ?>
+                </select>
             </div>
+
+            <button class="btn btn-nv home-search-submit" type="submit">
+                <?= e(__('home.education.search_button')) ?>
+            </button>
+        </form>
+
+        <div class="home-hero-actions">
+            <a class="btn btn-ghost" href="<?= e(url('courses')) ?>"><?= e(__('home.education.browse')) ?></a>
+            <a class="home-hero-link" href="#home-categories">
+                <?= e(__('home.education.categories_link')) ?>
+                <?= icon('arrow-down', 'btn-icon') ?>
+            </a>
         </div>
     </div>
 </section>
 
-<section class="section" id="journey" aria-labelledby="journey-title">
-    <div class="nv-container">
-        <header class="section-head">
-            <span class="eyebrow"><?= e(__('home.journey.eyebrow')) ?></span>
-            <h2 id="journey-title" class="section-title"><?= e(__('home.journey.title')) ?></h2>
-            <p class="section-lead"><?= e(__('home.journey.lead')) ?></p>
-        </header>
-
-        <ol class="journey-grid">
-            <?php foreach ($steps as $index => $step): ?>
-                <li class="step-card">
-                    <div class="step-top">
-                        <span class="step-num"><?= e(str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT)) ?></span>
-                        <span class="step-icon"><?= icon($stepIcons[$index] ?? 'spark') ?></span>
-                    </div>
-                    <h3 class="step-title"><?= e((string) ($step['title'] ?? '')) ?></h3>
-                    <p class="step-text"><?= e((string) ($step['text'] ?? '')) ?></p>
-                </li>
-            <?php endforeach; ?>
-        </ol>
+<section class="home-stats-section" aria-label="<?= e(__('home.stats.label')) ?>">
+    <div class="nv-container home-stats">
+        <?php foreach ($statMeta as $stat): ?>
+            <div class="home-stat">
+                <span class="home-stat-icon"><?= icon($stat['icon']) ?></span>
+                <strong class="home-stat-value"><?= e(number_format((int) ($stats[$stat['key']] ?? 0))) ?></strong>
+                <span class="home-stat-label"><?= e(__($stat['label'])) ?></span>
+            </div>
+        <?php endforeach; ?>
     </div>
 </section>
 
-<section class="section section-alt" id="values" aria-labelledby="values-title">
+<section class="section home-categories" id="home-categories" aria-labelledby="home-categories-title">
     <div class="nv-container">
         <header class="section-head">
-            <span class="eyebrow"><?= e(__('home.values.eyebrow')) ?></span>
-            <h2 id="values-title" class="section-title"><?= e(__('home.values.title')) ?></h2>
-            <p class="section-lead"><?= e(__('home.values.lead')) ?></p>
+            <span class="eyebrow"><?= e(__('home.categories.eyebrow')) ?></span>
+            <h2 id="home-categories-title" class="section-title"><?= e(__('home.categories.title')) ?></h2>
+            <p class="section-lead"><?= e(__('home.categories.lead')) ?></p>
         </header>
 
-        <div class="values-grid">
-            <?php foreach ($values as $index => $value): ?>
-                <article class="value-card">
-                    <span class="value-icon"><?= icon($valueIcons[$index] ?? 'spark') ?></span>
-                    <h3 class="value-title"><?= e((string) ($value['title'] ?? '')) ?></h3>
-                    <p class="value-text"><?= e((string) ($value['text'] ?? '')) ?></p>
-                </article>
-            <?php endforeach; ?>
-        </div>
-    </div>
-</section>
-
-<section class="launch" id="status" aria-labelledby="launch-title">
-    <div class="nv-container launch-inner">
-        <div class="launch-copy">
-            <span class="eyebrow"><?= e(__('home.launch.eyebrow')) ?></span>
-            <h2 id="launch-title"><?= e(__('home.launch.title')) ?></h2>
-            <p class="launch-lead"><?= e(__('home.launch.lead')) ?></p>
-
-            <ul class="pills">
-                <?php foreach ($pills as $pill): ?>
-                    <li class="pill"><?= icon('check', 'pill-icon') ?><?= e((string) $pill) ?></li>
+        <?php if ($categories === []): ?>
+            <p class="section-lead"><?= e(__('home.categories.empty')) ?></p>
+        <?php else: ?>
+            <div class="home-category-grid">
+                <?php foreach ($categories as $category): ?>
+                    <a class="home-category-card" href="<?= e(url('courses') . '?category=' . rawurlencode($category['slug'])) ?>">
+                        <span class="home-category-icon"><?= icon($category['icon']) ?></span>
+                        <span class="home-category-body">
+                            <strong><?= e($category['title']) ?></strong>
+                            <small><?= e(__('home.categories.count', ['count' => (int) $category['courses_count']])) ?></small>
+                        </span>
+                        <?= icon(is_rtl() ? 'chevron-left' : 'chevron-right', 'home-category-arrow') ?>
+                    </a>
                 <?php endforeach; ?>
-            </ul>
-
-            <p class="launch-note"><?= e(__('home.launch.note')) ?></p>
-        </div>
-
-        <?php if (is_dev()): ?>
-            <div class="launch-actions">
-                <a class="btn btn-nv" href="<?= e(url('skeleton')) ?>">
-                    <?= icon('terminal', 'btn-icon') ?>
-                    <?= e(__('home.launch.dev')) ?>
-                </a>
             </div>
         <?php endif; ?>
     </div>
 </section>
+
+<?php if (!$hasCourses): ?>
+    <section class="section home-empty" aria-labelledby="home-empty-title">
+        <div class="nv-container">
+            <div class="catalog-empty">
+                <h2 id="home-empty-title"><?= e(__('home.empty.title')) ?></h2>
+                <p><?= e(__('home.empty.lead')) ?></p>
+                <a class="btn btn-nv" href="<?= e(url('courses')) ?>"><?= e(__('home.education.browse')) ?></a>
+            </div>
+        </div>
+    </section>
+<?php endif; ?>
+
+<?php if ($paths !== []): ?>
+    <section class="section home-paths" id="home-paths" aria-labelledby="home-paths-title">
+        <div class="nv-container">
+            <header class="section-head home-rail-head">
+                <div>
+                    <span class="eyebrow"><?= e(__('home.paths.eyebrow')) ?></span>
+                    <h2 id="home-paths-title" class="section-title"><?= e(__('home.paths.title')) ?></h2>
+                    <p class="section-lead"><?= e(__('home.paths.lead')) ?></p>
+                </div>
+                <a class="home-rail-more" href="<?= e(url('paths')) ?>">
+                    <span><?= e(__('home.paths.all')) ?></span>
+                    <?= icon(is_rtl() ? 'arrow-left' : 'arrow-up-right', 'btn-icon') ?>
+                </a>
+            </header>
+
+            <div class="paths-grid home-paths-grid">
+                <?php foreach ($paths as $item): ?>
+                    <?= \App\Core\View::render('paths._card', ['item' => $item]) ?>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </section>
+<?php endif; ?>
+
+<?php foreach ($rails as $mode => $items): ?>
+    <?php if ($items === [] || !isset($railMeta[$mode])) { continue; } ?>
+    <section class="section home-rail home-rail-<?= e($mode) ?>" aria-labelledby="home-rail-<?= e($mode) ?>">
+        <div class="nv-container">
+            <header class="section-head home-rail-head">
+                <div>
+                    <span class="eyebrow"><?= e(__($railMeta[$mode]['eyebrow'])) ?></span>
+                    <h2 id="home-rail-<?= e($mode) ?>" class="section-title"><?= e(__($railMeta[$mode]['title'])) ?></h2>
+                    <p class="section-lead"><?= e(__($railMeta[$mode]['lead'])) ?></p>
+                </div>
+                <a class="home-rail-more" href="<?= e(url('courses')) ?>">
+                    <span><?= e(__('home.rails.all')) ?></span>
+                    <?= icon(is_rtl() ? 'arrow-left' : 'arrow-up-right', 'btn-icon') ?>
+                </a>
+            </header>
+
+            <div class="course-grid home-rail-grid">
+                <?php foreach ($items as $item): ?>
+                    <?= \App\Core\View::render('courses._card', ['item' => $item]) ?>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </section>
+<?php endforeach; ?>

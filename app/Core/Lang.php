@@ -57,11 +57,15 @@ final class Lang
             return $key;
         }
 
+        $map = [];
+
         foreach ($replace as $search => $value) {
-            $line = str_replace(':' . $search, (string) $value, $line);
+            $map[':' . $search] = (string) $value;
         }
 
-        return $line;
+        // strtr() matches the longest key first, so ":to" can never consume
+        // the prefix of ":total" (which previously produced "1tal").
+        return $map === [] ? $line : strtr($line, $map);
     }
 
     /**

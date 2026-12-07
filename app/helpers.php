@@ -326,7 +326,22 @@ if (!function_exists('icon')) {
             'terminal'   => '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M13 15h4"/>',
             'database'   => '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/><path d="M4 11.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/>',
             'lock'       => '<rect x="4.5" y="10" width="15" height="10.5" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+            'play'       => '<path d="M8.5 5.5v13L19 12 8.5 5.5Z"/>',
+            'chevron-left' => '<path d="m15 18-6-6 6-6"/>',
+            'chevron-right' => '<path d="m9 18 6-6-6-6"/>',
+            'arrow-left' => '<path d="M19 12H5M11 6l-6 6 6 6"/>',
             'home'       => '<path d="m3 10.5 9-7 9 7V20a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20v-9.5Z"/><path d="M9.5 21.5v-7h5v7"/>',
+            'pen'        => '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
+            'chart'      => '<path d="M4 19.5h16"/><path d="M7 16V9M12 16V4.5M17 16v-4.5"/>',
+            'bot'        => '<rect x="4.5" y="7.5" width="15" height="11" rx="3"/><path d="M12 3.5v4M8.5 12h.01M15.5 12h.01M9.5 15.5h5"/>',
+            'briefcase'  => '<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3.5 12.5h17"/>',
+            'target'     => '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
+            'route'      => '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H14a4 4 0 0 1 0 8H9a4 4 0 0 0 0 8h6.5"/>',
+            'clock'      => '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+            'grip'       => '<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>',
+            'plus'       => '<path d="M12 5v14M5 12h14"/>',
+            'chevron-up' => '<path d="m6 15 6-6 6 6"/>',
+            'chevron-down' => '<path d="m6 9 6 6 6-6"/>',
         ];
 
         $body = $paths[$name] ?? $paths['spark'];

@@ -10,6 +10,8 @@ namespace App\Core;
  */
 final class Response
 {
+    private ?string $filePath = null;
+
     /** @param array<string, string> $headers */
     public function __construct(
         private string $body = '',
@@ -55,6 +57,26 @@ final class Response
         return new self('', $status, ['Location' => $url]);
     }
 
+    /**
+     * Stream a file from private storage without loading it into memory.
+     *
+     * @param array<string, string> $headers
+     */
+    public static function file(string $path, string $mime, int $status = 200, array $headers = []): self
+    {
+        $size = is_file($path) ? filesize($path) : false;
+
+        $response = new self('', $status, array_merge([
+            'Content-Type'   => $mime,
+            'Content-Length' => $size === false ? '0' : (string) $size,
+            'Accept-Ranges'  => 'none',
+        ], $headers));
+
+        $response->filePath = $path;
+
+        return $response;
+    }
+
     public function status(): int
     {
         return $this->status;
@@ -97,6 +119,14 @@ final class Response
             foreach ($this->headers as $name => $value) {
                 header($name . ': ' . $value, true);
             }
+        }
+
+        if ($this->filePath !== null && is_file($this->filePath)) {
+            if ($_SERVER['REQUEST_METHOD'] !== 'HEAD') {
+                readfile($this->filePath);
+            }
+
+            return;
         }
 
         if ($this->body !== '' && $_SERVER['REQUEST_METHOD'] !== 'HEAD') {

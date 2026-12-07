@@ -56,6 +56,56 @@ final class MediaTool
         return trim((string) $output[0]);
     }
 
+    /**
+     * ffprobe normally ships next to ffmpeg. Returning null only means the
+     * duration is unknown; it never blocks uploads or conversion.
+     */
+    public static function ffprobe(): ?string
+    {
+        $ffmpeg = self::ffmpeg();
+
+        if ($ffmpeg === null) {
+            return null;
+        }
+
+        $directory = dirname($ffmpeg);
+        $name      = DIRECTORY_SEPARATOR === '\\' ? 'ffprobe.exe' : 'ffprobe';
+        $candidate = $directory . DIRECTORY_SEPARATOR . $name;
+
+        if (is_file($candidate)) {
+            return $candidate;
+        }
+
+        return self::resolveCommand('ffprobe');
+    }
+
+    public static function probeDuration(string $path): ?int
+    {
+        $probe = self::ffprobe();
+
+        if ($probe === null || !is_file($path) || !self::canExec()) {
+            return null;
+        }
+
+        $output = [];
+        $code   = 1;
+        @exec(
+            escapeshellarg($probe)
+            . ' -v error -show_entries format=duration -of default=nw=1:nk=1 '
+            . escapeshellarg($path) . ' 2>&1',
+            $output,
+            $code
+        );
+
+        if ($code !== 0 || $output === []) {
+            return null;
+        }
+
+        $seconds = (int) round((float) trim((string) $output[0]));
+
+        return $seconds > 0 ? $seconds : null;
+    }
+
     public static function canExec(): bool
     {
         if (!function_exists('exec')) {

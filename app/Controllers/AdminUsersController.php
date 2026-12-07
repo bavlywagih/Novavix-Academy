@@ -9,6 +9,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Services\AdminUsers;
 use App\Services\Auth;
+use App\Services\PasswordReset;
 use DateTimeImmutable;
 use Throwable;
 
@@ -74,6 +75,8 @@ final class AdminUsersController extends Controller
             'statuses'        => $this->statusOptions(),
             'summary'         => $this->summary($pagination),
             'canViewUsers'    => true,
+            'canViewCourses'  => Auth::can('courses.view'),
+            'canManageUsers'  => ($assignableResult['ok'] ?? false) === true,
             'bodyClass'       => 'page-admin page-admin-users',
         ])->withHeader('Cache-Control', 'no-store, private')
           ->withHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -130,6 +133,7 @@ final class AdminUsersController extends Controller
             ),
             'user'         => $user,
             'canViewUsers' => true,
+            'canViewCourses' => Auth::can('courses.view'),
             'bodyClass'    => 'page-admin page-admin-user-detail',
         ]));
     }
@@ -221,6 +225,122 @@ final class AdminUsersController extends Controller
 
             return $this->jsonError('server_error', __('admin.users.errors.server'), 500);
         }
+    }
+
+    /**
+     * Create a student account and return its one-time setup link exactly once.
+     */
+    public function createAction(): Response
+    {
+        $actorId = Auth::id();
+        if ($actorId === null) {
+            return $this->jsonError('unauthenticated', __('admin.users.errors.unauthenticated'), 401);
+        }
+
+        // Only these four keys are forwarded. A client-supplied role, role_id,
+        // password or status has no path to the service or the database.
+        $input = [
+            'first_name' => Request::post('first_name', ''),
+            'last_name'  => Request::post('last_name', ''),
+            'email'      => Request::post('email', ''),
+            'phone'      => Request::post('phone', ''),
+        ];
+
+        try {
+            $result = AdminUsers::createStudent($actorId, $input);
+        } catch (Throwable $exception) {
+            Logger::error('admin.users.create_failed', [
+                'actor_id' => $actorId,
+                'message'  => $exception->getMessage(),
+            ]);
+
+            return $this->jsonError('server_error', __('admin.users.errors.server'), 500);
+        }
+
+        if (($result['ok'] ?? false) !== true) {
+            return $this->writeFailure($result);
+        }
+
+        $user = $this->detailUser((array) ($result['user'] ?? []));
+        $setup = $this->setupPayload((array) ($result['setup'] ?? []));
+
+        if ($user === null || $setup === null) {
+            Logger::error('admin.users.create_response_invalid', [
+                'actor_id' => $actorId,
+            ]);
+
+            return $this->jsonError('server_error', __('admin.users.errors.server'), 500);
+        }
+
+        return Response::json([
+            'ok'   => true,
+            'data' => [
+                'changed' => true,
+                'action'  => 'user.create',
+                'user'    => $user,
+                'setup'   => $setup,
+            ],
+            'message' => (string) __('admin.users.actions.created'),
+        ], 201)->withHeader('Cache-Control', 'no-store, private')
+            ->withHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+
+    /**
+     * Re-issue the one-time setup link for an existing active student.
+     *
+     * @param array<string, string> $params
+     */
+    public function setupLinkAction(array $params): Response
+    {
+        $actorId = Auth::id();
+        if ($actorId === null) {
+            return $this->jsonError('unauthenticated', __('admin.users.errors.unauthenticated'), 401);
+        }
+
+        $targetId = $this->targetId($params);
+        if ($targetId === 0) {
+            return $this->jsonError('not_found', __('admin.users.detail.not_found_lead'), 404);
+        }
+
+        try {
+            $result = AdminUsers::issueSetupLink($actorId, $targetId);
+        } catch (Throwable $exception) {
+            Logger::error('admin.users.setup_link_failed', [
+                'actor_id'  => $actorId,
+                'target_id' => $targetId,
+                'message'   => $exception->getMessage(),
+            ]);
+
+            return $this->jsonError('server_error', __('admin.users.errors.server'), 500);
+        }
+
+        if (($result['ok'] ?? false) !== true) {
+            return $this->writeFailure($result);
+        }
+
+        $user  = $this->detailUser((array) ($result['user'] ?? []));
+        $setup = $this->setupPayload((array) ($result['setup'] ?? []));
+
+        if ($user === null || $setup === null) {
+            Logger::error('admin.users.setup_link_response_invalid', [
+                'actor_id'  => $actorId,
+                'target_id' => $targetId,
+            ]);
+
+            return $this->jsonError('server_error', __('admin.users.errors.server'), 500);
+        }
+
+        return Response::json([
+            'ok'   => true,
+            'data' => [
+                'changed' => true,
+                'action'  => 'user.setup_link_issued',
+                'user'    => $user,
+                'setup'   => $setup,
+            ],
+            'message' => (string) __('admin.users.actions.setup_link_issued'),
+        ])->withHeader('Cache-Control', 'no-store, private')
+          ->withHeader('X-Robots-Tag', 'noindex, nofollow');
     }
 
     /**
@@ -525,6 +645,34 @@ final class AdminUsersController extends Controller
     }
 
     /**
+     * Build the one-time setup payload. The raw token exists only in this
+     * response; it is never read back from the database by the controller.
+     *
+     * @param array<string, mixed> $setup
+     * @return array{link: string, expires_at: string, expires_in_minutes: int}|null
+     */
+    private function setupPayload(array $setup): ?array
+    {
+        $token = $setup['token'] ?? null;
+
+        if (!is_string($token) || preg_match('/^[a-f0-9]{64}$/', $token) !== 1) {
+            return null;
+        }
+
+        $minutes = (int) ($setup['expires_in_minutes'] ?? 0);
+
+        if ($minutes <= 0) {
+            return null;
+        }
+
+        return [
+            'link'               => PasswordReset::link($token),
+            'expires_at'         => $this->formatDateTime($setup['expires_at'] ?? null),
+            'expires_in_minutes' => $minutes,
+        ];
+    }
+
+    /**
      * @param mixed $value
      */
     private function optionalString($value): ?string
@@ -794,9 +942,11 @@ final class AdminUsersController extends Controller
     private function validationFields(array $errors): array
     {
         $keys = [
-            'name'  => 'auth.errors.name',
-            'phone' => 'auth.errors.phone',
-            'bio'   => 'auth.errors.bio',
+            'name'        => 'auth.errors.name',
+            'phone'       => 'auth.errors.phone',
+            'bio'         => 'auth.errors.bio',
+            'email'       => 'auth.errors.email',
+            'email_taken' => 'auth.errors.email_taken',
         ];
 
         $fields = [];
