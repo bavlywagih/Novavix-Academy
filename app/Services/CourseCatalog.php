@@ -18,9 +18,11 @@ final class CourseCatalog
 {
     public const VIEW_DEBOUNCE_SECONDS = 21600;
 
-    private const CARD_SELECT =
-        'SELECT c.id, c.title_ar, c.title_en, c.slug, c.summary_ar, c.summary_en,
-                c.level, c.duration, c.price, c.discount_price, c.image_path,
+    private static function cardSelect(): string
+    {
+        return 'SELECT c.id, c.title_ar, c.title_en, c.slug, c.summary_ar, c.summary_en,
+                c.level, c.duration, c.price, c.discount_price,
+                ' . CoursePricing::dateSelect('c') . ', c.image_path,
                 c.status, c.is_free, c.is_featured, c.views_count,
                 c.sort_order, c.instructor_id, c.created_at, c.updated_at,
                 i.first_name AS instructor_first_name,
@@ -31,6 +33,7 @@ final class CourseCatalog
                  WHERE l.course_id = c.id AND l.is_visible = 1) AS total_seconds
          FROM nv_courses c
          LEFT JOIN nv_users i ON i.id = c.instructor_id';
+    }
 
     /**
      * Active categories with their published-course counts.
@@ -88,7 +91,7 @@ final class CourseCatalog
         }
 
         return Database::fetchAll(
-            self::CARD_SELECT . '
+            self::cardSelect() . '
              WHERE ' . implode(' AND ', $conditions) . '
              ORDER BY ' . $order . '
              LIMIT ' . $limit,

@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 /** @var array<string, string> $old */
 /** @var array<string, string> $errors */
+/** @var string $next */
 
 $old    = $old ?? ['first_name' => '', 'last_name' => '', 'email' => ''];
 $errors = $errors ?? [];
+$next   = $next ?? '';
+$nextQuery = $next !== '' ? '?next=' . rawurlencode($next) : '';
 ?>
 <section class="auth-page">
     <div class="nv-container auth-shell">
@@ -19,7 +22,7 @@ $errors = $errors ?? [];
         <div class="auth-card">
             <?php require __DIR__ . '/../partials/form-errors.php'; ?>
 
-            <a class="google-btn" href="<?= e(url('auth/google')) ?>">
+            <a class="google-btn" href="<?= e(url('auth/google') . $nextQuery) ?>">
                 <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
                     <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z"/>
                     <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09A11.99 11.99 0 0 0 12 24z"/>
@@ -33,6 +36,7 @@ $errors = $errors ?? [];
 
             <form method="post" action="<?= e(url('register')) ?>" class="auth-form" novalidate>
                 <?= csrf_field() ?>
+                <input type="hidden" name="next" value="<?= e($next) ?>">
 
                 <div class="auth-row">
                     <div class="field-nv">
@@ -76,7 +80,7 @@ $errors = $errors ?? [];
 
             <p class="auth-switch">
                 <?= e(__('auth.register.have_account')) ?>
-                <a href="<?= e(url('login')) ?>"><?= e(__('auth.register.login')) ?></a>
+                <a href="<?= e(url('login') . $nextQuery) ?>"><?= e(__('auth.register.login')) ?></a>
             </p>
         </div>
     </div>

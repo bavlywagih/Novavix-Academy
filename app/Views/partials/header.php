@@ -8,6 +8,7 @@ $supported = App\Core\Locale::supported();
 $active    = locale();
 $isDev     = is_dev();
 $isIn      = App\Services\Auth::check();
+$isStudent = $isIn && App\Services\Auth::hasRole('student');
 $canAdmin  = $isIn && App\Services\Auth::can('admin.access');
 ?>
 <header class="site-header" id="top">
@@ -28,7 +29,10 @@ $canAdmin  = $isIn && App\Services\Auth::can('admin.access');
                 <?php if ($canAdmin): ?>
                     <a class="nav-link-nv" href="<?= e(url('admin')) ?>"><?= e(__('nav.admin')) ?></a>
                 <?php endif; ?>
-                <a class="nav-link-nv nav-link-strong" href="<?= e(url('account')) ?>"><?= e(__('nav.account')) ?></a>
+                <?php if ($isStudent): ?>
+                    <a class="nav-link-nv nav-link-strong" href="<?= e(url('student')) ?>"><?= e(__('nav.learning')) ?></a>
+                <?php endif; ?>
+                <a class="nav-link-nv<?= $isStudent ? '' : ' nav-link-strong' ?>" href="<?= e(url('account')) ?>"><?= e(__('nav.account')) ?></a>
             <?php else: ?>
                 <a class="nav-link-nv" href="<?= e(url('login')) ?>"><?= e(__('nav.login')) ?></a>
                 <a class="nav-link-nv nav-link-strong" href="<?= e(url('register')) ?>"><?= e(__('nav.register')) ?></a>
@@ -79,7 +83,10 @@ $canAdmin  = $isIn && App\Services\Auth::can('admin.access');
                     <?php if ($canAdmin): ?>
                         <a class="mobile-link" href="<?= e(url('admin')) ?>"><?= e(__('nav.admin')) ?></a>
                     <?php endif; ?>
-                    <a class="mobile-link mobile-link-strong" href="<?= e(url('account')) ?>"><?= e(__('nav.account')) ?></a>
+                    <?php if ($isStudent): ?>
+                        <a class="mobile-link mobile-link-strong" href="<?= e(url('student')) ?>"><?= e(__('nav.learning')) ?></a>
+                    <?php endif; ?>
+                    <a class="mobile-link<?= $isStudent ? '' : ' mobile-link-strong' ?>" href="<?= e(url('account')) ?>"><?= e(__('nav.account')) ?></a>
                 <?php else: ?>
                     <a class="mobile-link" href="<?= e(url('login')) ?>"><?= e(__('nav.login')) ?></a>
                     <a class="mobile-link mobile-link-strong" href="<?= e(url('register')) ?>"><?= e(__('nav.register')) ?></a>

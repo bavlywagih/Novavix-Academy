@@ -48,6 +48,18 @@ final class AdminAudit
     public const LEARNING_PATH_STATUS_UPDATE = 'learning_path.status.update';
     public const LEARNING_PATH_COURSES_UPDATE = 'learning_path.courses.update';
 
+    public const CERTIFICATE_ISSUED  = 'certificate.issue';
+    public const CERTIFICATE_REVOKED = 'certificate.revoke';
+
+    public const ORDER_CREATED         = 'order.create';
+    public const ORDER_PROOF_SUBMITTED = 'order.proof.submit';
+    public const ORDER_APPROVED        = 'order.approve';
+    public const ORDER_REJECTED        = 'order.reject';
+    public const ORDER_CANCELLED       = 'order.cancel';
+
+    public const PAYMENT_METHOD_CREATED = 'payment_method.create';
+    public const PAYMENT_METHOD_UPDATED = 'payment_method.update';
+
     public const STATUS_ACTIVE    = 'active';
     public const STATUS_SUSPENDED = 'suspended';
 
@@ -71,6 +83,15 @@ final class AdminAudit
         self::LEARNING_PATH_UPDATED        => ['target' => 'learning_path', 'metadata' => 'learning_path'],
         self::LEARNING_PATH_STATUS_UPDATE  => ['target' => 'learning_path', 'metadata' => 'learning_path_status'],
         self::LEARNING_PATH_COURSES_UPDATE => ['target' => 'learning_path', 'metadata' => 'learning_path_courses'],
+        self::CERTIFICATE_ISSUED  => ['target' => 'certificate', 'metadata' => 'certificate_issue'],
+        self::CERTIFICATE_REVOKED => ['target' => 'certificate', 'metadata' => 'certificate_revoke'],
+        self::ORDER_CREATED         => ['target' => 'order', 'metadata' => 'order_create'],
+        self::ORDER_PROOF_SUBMITTED => ['target' => 'order', 'metadata' => 'order_proof'],
+        self::ORDER_APPROVED        => ['target' => 'order', 'metadata' => 'order_status'],
+        self::ORDER_REJECTED        => ['target' => 'order', 'metadata' => 'order_reject'],
+        self::ORDER_CANCELLED       => ['target' => 'order', 'metadata' => 'order_status'],
+        self::PAYMENT_METHOD_CREATED => ['target' => 'payment_method', 'metadata' => 'payment_method'],
+        self::PAYMENT_METHOD_UPDATED => ['target' => 'payment_method', 'metadata' => 'payment_method'],
     ];
 
     /** @var array<int, string> */
@@ -89,6 +110,8 @@ final class AdminAudit
         'duration',
         'price',
         'discount_price',
+        'discount_starts_at',
+        'discount_ends_at',
         'image',
         'status',
         'instructor',
@@ -131,13 +154,37 @@ final class AdminAudit
     private const LEARNING_PATH_COURSE_FIELDS = ['courses', 'order'];
 
     /** @var array<int, string> */
-    private const CONTENT_ENTITIES = ['section', 'lesson', 'file'];
+    private const CONTENT_ENTITIES = ['section', 'lesson', 'file', 'block'];
 
     /** @var array<int, string> */
     private const CONTENT_OPERATIONS = ['create', 'update', 'delete', 'reorder', 'upload'];
 
     /** @var array<int, string> */
     private const COURSE_STATUSES = ['draft', 'published', 'archived'];
+
+    /** @var array<int, string> */
+    private const ORDER_STATUSES = [
+        'pending_payment',
+        'payment_submitted',
+        'under_review',
+        'paid',
+        'rejected',
+        'cancelled',
+        'refunded',
+    ];
+
+    /** @var array<int, string> */
+    private const PAYMENT_METHOD_FIELDS = [
+        'slug',
+        'name_ar',
+        'name_en',
+        'instructions_ar',
+        'instructions_en',
+        'details_ar',
+        'details_en',
+        'is_active',
+        'sort_order',
+    ];
 
     /** @var array<int, string> */
     private const PATH_STATUSES = ['draft', 'published', 'archived'];
@@ -215,6 +262,13 @@ final class AdminAudit
             'learning_path'  => ['fields'],
             'learning_path_status'  => ['old_status', 'new_status'],
             'learning_path_courses' => ['fields'],
+            'certificate_issue'  => ['course_id', 'student_user_id'],
+            'certificate_revoke' => ['reason'],
+            'order_create'       => ['course_id', 'amount', 'currency'],
+            'order_proof'        => ['payment_id', 'mime'],
+            'order_status'       => ['from_status', 'to_status', 'amount', 'currency'],
+            'order_reject'       => ['from_status', 'to_status', 'reason'],
+            'payment_method'     => ['fields'],
             default         => [],
         };
 
@@ -321,6 +375,106 @@ final class AdminAudit
             }
 
             return ['entity' => $entity, 'operation' => $operation, 'entity_id' => $entityId];
+        }
+
+        if ($kind === 'certificate_issue') {
+            $courseId  = $metadata['course_id'] ?? null;
+            $studentId = $metadata['student_user_id'] ?? null;
+
+            if (!is_int($courseId) || $courseId <= 0) {
+                throw new InvalidArgumentException('Certificate course id is invalid.');
+            }
+
+            if (!is_int($studentId) || $studentId <= 0) {
+                throw new InvalidArgumentException('Certificate student id is invalid.');
+            }
+
+            return ['course_id' => $courseId, 'student_user_id' => $studentId];
+        }
+
+        if ($kind === 'certificate_revoke') {
+            return ['reason' => self::reason($metadata['reason'] ?? null)];
+        }
+
+        if ($kind === 'order_create') {
+            $courseId = $metadata['course_id'] ?? null;
+            $amount   = self::money($metadata['amount'] ?? null);
+            $currency = self::currency($metadata['currency'] ?? null);
+
+            if (!is_int($courseId) || $courseId <= 0) {
+                throw new InvalidArgumentException('Order course id is invalid.');
+            }
+
+            return [
+                'course_id' => $courseId,
+                'amount'    => $amount,
+                'currency'  => $currency,
+            ];
+        }
+
+        if ($kind === 'order_proof') {
+            $paymentId = $metadata['payment_id'] ?? null;
+            $mime      = $metadata['mime'] ?? null;
+
+            if (!is_int($paymentId) || $paymentId <= 0) {
+                throw new InvalidArgumentException('Order payment id is invalid.');
+            }
+
+            if (!is_string($mime)
+                || preg_match('#^[a-z0-9.+-]+/[a-z0-9.+-]+$#', $mime) !== 1
+                || strlen($mime) > 100
+            ) {
+                throw new InvalidArgumentException('Order proof mime is invalid.');
+            }
+
+            return ['payment_id' => $paymentId, 'mime' => $mime];
+        }
+
+        if ($kind === 'order_status') {
+            $from     = self::orderStatus($metadata['from_status'] ?? null);
+            $to       = self::orderStatus($metadata['to_status'] ?? null);
+            $amount   = self::money($metadata['amount'] ?? null);
+            $currency = self::currency($metadata['currency'] ?? null);
+
+            if ($from === $to) {
+                throw new InvalidArgumentException('Order status audit metadata must describe a change.');
+            }
+
+            return [
+                'from_status' => $from,
+                'to_status'   => $to,
+                'amount'      => $amount,
+                'currency'    => $currency,
+            ];
+        }
+
+        if ($kind === 'order_reject') {
+            $from = self::orderStatus($metadata['from_status'] ?? null);
+            $to   = self::orderStatus($metadata['to_status'] ?? null);
+
+            if ($from === $to || $to !== 'rejected') {
+                throw new InvalidArgumentException('Order rejection metadata is invalid.');
+            }
+
+            return [
+                'from_status' => $from,
+                'to_status'   => $to,
+                'reason'      => self::reason($metadata['reason'] ?? null),
+            ];
+        }
+
+        if ($kind === 'payment_method') {
+            $fields = self::stringList(
+                $metadata['fields'] ?? null,
+                self::PAYMENT_METHOD_FIELDS,
+                'payment method field'
+            );
+
+            if ($fields === []) {
+                throw new InvalidArgumentException('Payment method audit metadata needs at least one field.');
+            }
+
+            return ['fields' => $fields];
         }
 
         if ($kind === 'status') {
@@ -438,6 +592,70 @@ final class AdminAudit
         }
 
         return $value;
+    }
+
+    /**
+     * @param mixed $value
+     */
+    private static function orderStatus($value): string
+    {
+        if (!is_string($value) || !in_array($value, self::ORDER_STATUSES, true)) {
+            throw new InvalidArgumentException('Audit order status is invalid.');
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param mixed $value
+     */
+    private static function money($value): string
+    {
+        if (!is_string($value) && !is_int($value) && !is_float($value)) {
+            throw new InvalidArgumentException('Audit amount is invalid.');
+        }
+
+        $value = trim((string) $value);
+
+        if (preg_match('/^\d{1,8}(?:\.\d{1,2})?$/', $value) !== 1) {
+            throw new InvalidArgumentException('Audit amount is invalid.');
+        }
+
+        return number_format((float) $value, 2, '.', '');
+    }
+
+    /**
+     * @param mixed $value
+     */
+    private static function currency($value): string
+    {
+        if (!is_string($value) || preg_match('/^[A-Z]{3}$/', $value) !== 1) {
+            throw new InvalidArgumentException('Audit currency is invalid.');
+        }
+
+        return $value;
+    }
+
+    /**
+     * Single-line, control-character-free free text between 3 and 500 chars.
+     *
+     * @param mixed $value
+     */
+    private static function reason($value): string
+    {
+        if (!is_string($value)) {
+            throw new InvalidArgumentException('Audit reason is invalid.');
+        }
+
+        $reason = trim((string) preg_replace('/\s+/u', ' ', $value));
+        $reason = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $reason);
+        $length = mb_strlen($reason);
+
+        if ($length < 3 || $length > 500) {
+            throw new InvalidArgumentException('Audit reason is invalid.');
+        }
+
+        return $reason;
     }
 
     /**

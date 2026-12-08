@@ -45,6 +45,7 @@ final class AdminCourseContent
             'ok'     => true,
             'course' => self::courseOutput($course),
             'sections' => self::sectionTree($courseId),
+            'blocks_supported' => CourseBlocks::supported(),
         ];
     }
 
@@ -832,7 +833,7 @@ final class AdminCourseContent
      *
      * @return array<string, mixed>
      */
-    public static function publicTree(string $slug, ?int $selectedLessonId): array
+    public static function publicTree(string $slug, ?int $selectedLessonId, int $userId = 0): array
     {
         $courseResult = AdminCourses::publicBySlug($slug);
 
@@ -842,6 +843,10 @@ final class AdminCourseContent
 
         $course = (array) $courseResult['course'];
         $courseId = (int) $course['id'];
+        $courseFree = (bool) $course['is_free'];
+        $enrolled = !$courseFree
+            && $userId > 0
+            && StudentLearning::hasActiveEnrollment($userId, $courseId);
 
         $sections = Database::fetchAll(
             'SELECT id, title_ar, title_en, summary_ar, summary_en, sort_order
@@ -867,6 +872,8 @@ final class AdminCourseContent
             $bySection[(int) $row['section_id']][] = $row;
         }
 
+        $blocksByLesson = CourseBlocks::publicForCourse($courseId);
+
         $selected = null;
         $output = [];
 
@@ -876,7 +883,8 @@ final class AdminCourseContent
 
             foreach ($bySection[$sectionId] ?? [] as $row) {
                 $lessonId = (int) $row['id'];
-                $isFree = (int) $row['is_free'] === 1 || (bool) $course['is_free'];
+                $isFree = (int) $row['is_free'] === 1 || $courseFree;
+                $unlocked = $isFree || $enrolled;
                 $lesson = [
                     'id'               => $lessonId,
                     'title_ar'         => (string) $row['title_ar'],
@@ -886,14 +894,16 @@ final class AdminCourseContent
                     'content_type'     => (string) $row['content_type'],
                     'duration_seconds' => $row['duration_seconds'] === null ? null : (int) $row['duration_seconds'],
                     'is_free'          => $isFree,
-                    'locked'           => !$isFree,
+                    'locked'           => !$unlocked,
                     'content'          => null,
                     'files'            => [],
+                    'blocks'           => [],
                 ];
 
-                if ($isFree) {
+                if ($unlocked) {
                     $lesson['content'] = $row['content'] === null ? null : (string) $row['content'];
                     $lesson['files']   = self::filesForLesson($lessonId);
+                    $lesson['blocks']  = $blocksByLesson[$lessonId] ?? [];
                 }
 
                 if ($selectedLessonId !== null && $selectedLessonId === $lessonId) {
@@ -918,6 +928,7 @@ final class AdminCourseContent
             'course'   => $course,
             'sections' => $output,
             'selected' => $selected,
+            'enrolled' => $enrolled,
             'lesson_missing' => $selectedLessonId !== null && $selected === null,
         ];
     }
@@ -952,7 +963,7 @@ final class AdminCourseContent
         }
 
         $row = Database::fetch(
-            'SELECT f.path, f.thumb_path, f.mime, f.original_name,
+            'SELECT f.path, f.thumb_path, f.mime, f.original_name, f.course_id,
                     l.is_visible, l.is_free, c.status, c.is_free AS course_free
              FROM nv_course_lesson_files f
              INNER JOIN nv_course_lessons l ON l.id = f.lesson_id
@@ -968,9 +979,14 @@ final class AdminCourseContent
         $admin = self::hasAdminView($actorUserId);
 
         if (!$admin) {
+            $enrolled = $actorUserId > 0
+                && StudentLearning::hasActiveEnrollment($actorUserId, (int) $row['course_id']);
+
             if ((string) $row['status'] !== 'published'
                 || (int) $row['is_visible'] !== 1
-                || ((int) $row['is_free'] !== 1 && (int) $row['course_free'] !== 1)
+                || (!$enrolled
+                    && (int) $row['is_free'] !== 1
+                    && (int) $row['course_free'] !== 1)
             ) {
                 return null;
             }
@@ -1045,7 +1061,7 @@ final class AdminCourseContent
 
         return Database::fetch(
             'SELECT c.id, c.title_ar, c.title_en, c.slug, c.status, c.is_free,
-                    c.image_path, c.instructor_id,
+                    c.image_path, c.instructor_id, c.updated_at,
                     i.first_name AS instructor_first_name,
                     i.last_name AS instructor_last_name
              FROM nv_courses c
@@ -1067,6 +1083,7 @@ final class AdminCourseContent
             'slug'            => (string) $course['slug'],
             'status'          => (string) $course['status'],
             'is_free'         => (int) $course['is_free'] === 1,
+            'updated_at'      => (string) ($course['updated_at'] ?? ''),
             'instructor_name' => trim(
                 (string) ($course['instructor_first_name'] ?? '') . ' '
                 . (string) ($course['instructor_last_name'] ?? '')
@@ -1080,6 +1097,8 @@ final class AdminCourseContent
      */
     private static function sectionTree(int $courseId): array
     {
+        $blocksByLesson = CourseBlocks::editorForCourse($courseId);
+
         $sections = Database::fetchAll(
             'SELECT id, title_ar, title_en, summary_ar, summary_en, sort_order
              FROM nv_course_sections
@@ -1099,7 +1118,7 @@ final class AdminCourseContent
         );
 
         $files = Database::fetchAll(
-            'SELECT id, lesson_id, kind, original_name, path, mime, size_bytes,
+            'SELECT id, lesson_id, kind, original_name, path, thumb_path, mime, size_bytes,
                     width, height, duration_seconds, state, error_message
              FROM nv_course_lesson_files
              WHERE course_id = ?
@@ -1130,6 +1149,7 @@ final class AdminCourseContent
                 'is_free'          => (int) $lesson['is_free'] === 1,
                 'is_visible'       => (int) $lesson['is_visible'] === 1,
                 'files'            => $filesByLesson[$lessonId] ?? [],
+                'blocks'           => $blocksByLesson[$lessonId] ?? [],
             ];
         }
 
@@ -1156,7 +1176,7 @@ final class AdminCourseContent
     private static function filesForLesson(int $lessonId): array
     {
         $rows = Database::fetchAll(
-            'SELECT id, lesson_id, kind, original_name, path, mime, size_bytes,
+            'SELECT id, lesson_id, kind, original_name, path, thumb_path, mime, size_bytes,
                     width, height, duration_seconds, state, error_message
              FROM nv_course_lesson_files
              WHERE lesson_id = ?
@@ -1184,7 +1204,9 @@ final class AdminCourseContent
             'state'            => (string) $file['state'],
             'error_message'    => (string) ($file['error_message'] ?? ''),
             'url'              => CourseMedia::lessonFileUrl($id),
-            'thumb_url'        => CourseMedia::lessonThumbUrl($id),
+            'thumb_url'        => ($file['thumb_path'] ?? null) !== null && (string) $file['thumb_path'] !== ''
+                ? CourseMedia::lessonThumbUrl($id)
+                : null,
         ];
     }
 
@@ -1436,7 +1458,7 @@ final class AdminCourseContent
     }
 
     /** @return array<string, mixed> */
-    private static function authorizeRead(int $actorUserId): array
+    public static function authorizeRead(int $actorUserId): array
     {
         if ($actorUserId <= 0) {
             return self::failure('forbidden');
@@ -1460,7 +1482,7 @@ final class AdminCourseContent
     }
 
     /** @return array<string, mixed> */
-    private static function authorizeWrite(int $actorUserId): array
+    public static function authorizeWrite(int $actorUserId): array
     {
         $context = AdminPolicy::lockWriteContext($actorUserId);
         $actor = $context['actor'];

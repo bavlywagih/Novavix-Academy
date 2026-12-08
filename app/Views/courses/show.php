@@ -7,6 +7,14 @@ declare(strict_types=1);
 /** @var array<string, mixed>|null $selected */
 /** @var bool $lessonMissing */
 /** @var array<string, mixed> $schema */
+/** @var array<string, mixed> $student */
+
+$isEnrolled    = (bool) ($student['enrolled'] ?? false);
+$completedIds  = array_map('intval', (array) ($student['completed_lesson_ids'] ?? []));
+$progress      = is_array($student['progress'] ?? null) ? $student['progress'] : null;
+$progressTotal = $progress !== null ? (int) $progress['total'] : 0;
+$progressDone  = $progress !== null ? (int) $progress['completed'] : 0;
+$progressPct   = $progress !== null ? (int) $progress['percent'] : 0;
 ?>
 <script type="application/ld+json" nonce="<?= e(csp_nonce()) ?>"><?= json_encode(
     $schema,
@@ -96,6 +104,84 @@ declare(strict_types=1);
             </div>
         <?php endif; ?>
 
+        <div class="course-enroll-panel" data-course-enroll>
+            <?php if ($isEnrolled): ?>
+                <div class="course-enroll-copy">
+                    <span class="course-enroll-badge"><?= icon('check', 'course-enroll-badge-icon') ?><?= e(__('student.course_detail.enrolled_badge')) ?></span>
+                    <?php if ($progress !== null && $progressTotal > 0): ?>
+                        <div class="course-enroll-progress">
+                            <div class="course-enroll-progress-head">
+                                <span><?= e(__('student.course.progress_label', ['title' => $course['title']])) ?></span>
+                                <strong><?= e((string) $progressPct) ?>%</strong>
+                            </div>
+                            <div class="student-progress course-enroll-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= e((string) $progressPct) ?>">
+                                <span style="width: <?= e((string) $progressPct) ?>%"></span>
+                            </div>
+                            <small><?= e(__('student.course.completed_of', ['completed' => $progressDone, 'total' => $progressTotal])) ?></small>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <div class="course-enroll-actions">
+                    <a class="btn btn-nv" href="<?= e((string) $student['resume_url']) ?>">
+                        <?= icon('play', 'btn-icon') ?><?= e($progressDone > 0 ? __('student.course.continue') : __('student.course.start')) ?>
+                    </a>
+                    <a class="btn btn-ghost" href="<?= e((string) $student['dashboard_url']) ?>"><?= e(__('student.dashboard.title')) ?></a>
+                </div>
+            <?php elseif (!$course['is_free']): ?>
+                <div class="course-enroll-copy">
+                    <strong><?= e(__('course_public.locked_title')) ?></strong>
+                    <?php if ($course['purchasable']): ?>
+                        <p><?= e(__('student.course_detail.paid_note')) ?></p>
+                        <p class="course-purchase-price">
+                            <strong><?= e($course['price_display']) ?></strong>
+                            <?php if ($course['price_original'] !== ''): ?>
+                                <s><?= e($course['price_original']) ?></s>
+                            <?php endif; ?>
+                            <?php if ($course['discount_active'] && $course['discount_until'] !== null): ?>
+                                <small class="course-discount-note"><?= e(__('course_public.discount_until', ['date' => $course['discount_until']])) ?></small>
+                            <?php endif; ?>
+                        </p>
+                    <?php else: ?>
+                        <p><?= e(__('student.course_detail.price_unavailable')) ?></p>
+                    <?php endif; ?>
+                </div>
+                <?php if ($course['purchasable']): ?>
+                    <?php if ($student['authenticated']): ?>
+                        <div class="course-enroll-actions">
+                            <a class="btn btn-nv" href="<?= e($course['checkout_url']) ?>" data-checkout-link>
+                                <?= icon('credit-card', 'btn-icon') ?><?= e(__('course_public.buy_now')) ?>
+                            </a>
+                            <a class="btn btn-ghost" href="<?= e((string) $student['dashboard_url']) ?>"><?= e(__('course_public.my_orders')) ?></a>
+                        </div>
+                    <?php else: ?>
+                        <div class="course-enroll-actions">
+                            <a class="btn btn-nv" href="<?= e(url('login') . '?next=' . rawurlencode('student/checkout/' . $course['slug'])) ?>"><?= e(__('student.player.sign_in')) ?></a>
+                            <a class="btn btn-ghost" href="<?= e(url('register') . '?next=' . rawurlencode('student/checkout/' . $course['slug'])) ?>"><?= e(__('student.player.create_account')) ?></a>
+                        </div>
+                    <?php endif; ?>
+                <?php endif; ?>
+            <?php elseif ($student['authenticated']): ?>
+                <div class="course-enroll-copy">
+                    <strong><?= e(__('student.course_detail.enroll')) ?></strong>
+                    <p><?= e(__('student.course_detail.enroll_note')) ?></p>
+                </div>
+                <form method="post" action="<?= e((string) $student['enroll_url']) ?>" class="course-enroll-actions" data-enroll-form>
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="slug" value="<?= e($course['slug']) ?>">
+                    <button class="btn btn-nv" type="submit"><?= icon('plus', 'btn-icon') ?><?= e(__('student.course_detail.enroll')) ?></button>
+                </form>
+            <?php else: ?>
+                <div class="course-enroll-copy">
+                    <strong><?= e(__('student.course_detail.guest_cta')) ?></strong>
+                    <p><?= e(__('student.course_detail.guest_note')) ?></p>
+                </div>
+                <div class="course-enroll-actions">
+                    <a class="btn btn-nv" href="<?= e((string) $student['login_url']) ?>"><?= e(__('student.player.sign_in')) ?></a>
+                    <a class="btn btn-ghost" href="<?= e((string) $student['register_url']) ?>"><?= e(__('student.player.create_account')) ?></a>
+                </div>
+            <?php endif; ?>
+        </div>
+
         <?php if ($lessonMissing): ?>
             <div class="alert-nv error" role="alert"><?= e(__('course_public.lesson_missing')) ?></div>
         <?php endif; ?>
@@ -129,7 +215,12 @@ declare(strict_types=1);
                                                 <small class="course-lesson-duration"><?= e($lesson['duration_label']) ?></small>
                                             <?php endif; ?>
                                         </span>
-                                        <?php if (!$lesson['locked']): ?>
+                                        <?php if (in_array((int) $lesson['id'], $completedIds, true)): ?>
+                                            <span class="course-lesson-done" role="img" aria-label="<?= e(__('student.player.completed_badge')) ?>" title="<?= e(__('student.player.completed_badge')) ?>">
+                                                <?= icon('check') ?>
+                                            </span>
+                                        <?php endif; ?>
+                                        <?php if (!$lesson['locked'] && ($course['is_free'] || $lesson['is_free'])): ?>
                                             <span class="badge-nv ok"><?= e(__('course_public.free')) ?></span>
                                         <?php else: ?>
                                             <span class="course-lesson-lock" title="<?= e(__('course_public.locked_title')) ?>">
@@ -146,7 +237,7 @@ declare(strict_types=1);
 
             <div class="course-lesson-panel">
                 <?php if ($selected === null): ?>
-                    <p class="course-pick"><?= e(__('course_public.lessons')) ?></p>
+                    <p class="course-pick"><?= e(__('course_public.select_lesson')) ?></p>
                     <p class="course-preview-note"><?= e(__('course_public.preview')) ?></p>
                 <?php elseif ($selected['locked']): ?>
                     <h2><?= e($selected['title']) ?></h2>

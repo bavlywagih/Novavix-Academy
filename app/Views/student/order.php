@@ -1,0 +1,287 @@
+<?php
+
+declare(strict_types=1);
+
+/** @var string $active */
+/** @var array<string, mixed> $order */
+
+$statusKey   = (string) $order['status'];
+$payments    = (array) ($order['payments'] ?? []);
+$events      = (array) ($order['events'] ?? []);
+$payment     = $payments === [] ? null : $payments[count($payments) - 1];
+$allProofs   = [];
+
+foreach ($payments as $attempt) {
+    foreach ((array) ($attempt['proofs'] ?? []) as $proof) {
+        $proof['payment_status'] = (string) $attempt['status'];
+        $allProofs[] = $proof;
+    }
+}
+
+$latestProof     = $allProofs === [] ? null : $allProofs[count($allProofs) - 1];
+$rejectionReason = null;
+
+foreach (array_reverse($allProofs) as $proof) {
+    if ((string) ($proof['rejection_reason'] ?? '') !== '') {
+        $rejectionReason = (string) $proof['rejection_reason'];
+        break;
+    }
+}
+
+$dateLabel = static function (?string $value): string {
+    if ($value === null || $value === '') {
+        return '';
+    }
+
+    $time = strtotime($value);
+
+    return $time === false ? '' : date('d/m/Y H:i', $time);
+};
+
+$enrollmentStatus = (string) ($order['enrollment_status'] ?? '');
+$enrollmentKey    = match ($enrollmentStatus) {
+    'active'    => 'student.orders.enrollment_active',
+    'completed' => 'student.orders.enrollment_completed',
+    default     => 'student.orders.enrollment_none',
+};
+
+$eventLabel = static function (string $event): string {
+    $key = 'student.orders.events.' . $event;
+
+    return __($key) === $key ? $event : __($key);
+};
+
+$proofStatusTone = static fn (string $status): string => match ($status) {
+    'approved' => 'ok',
+    'rejected' => 'warn',
+    default    => 'muted',
+};
+?>
+<section class="section student-page student-order-page">
+    <div class="nv-container">
+        <header class="student-hero">
+            <div class="student-hero-copy">
+                <span class="eyebrow"><?= e(__('student.orders.eyebrow')) ?></span>
+                <h1 class="section-title"><?= e(__('student.orders.detail_title')) ?></h1>
+                <p class="section-lead"><?= e(__('student.orders.detail_lead')) ?></p>
+            </div>
+            <div class="student-hero-actions">
+                <a class="btn btn-ghost" href="<?= e(url('student/orders')) ?>">
+                    <?= icon('arrow-left', 'btn-icon') ?><?= e(__('student.orders.back')) ?>
+                </a>
+            </div>
+        </header>
+
+        <?php require __DIR__ . '/_nav.php'; ?>
+
+        <div class="order-detail-layout"
+             id="student-order"
+             data-order-id="<?= (int) $order['id'] ?>"
+             data-endpoint="<?= e(url('student/orders/' . (int) $order['id'])) ?>"
+             data-proof-endpoint="<?= e(url('student/orders/' . (int) $order['id'] . '/proof')) ?>"
+             data-cancel-endpoint="<?= e(url('student/orders/' . (int) $order['id'] . '/cancel')) ?>"
+             data-status="<?= e($statusKey) ?>"
+             data-label-review="<?= e(__('student.orders.status.payment_submitted')) ?>"
+             data-label-cancelled="<?= e(__('student.orders.status.cancelled')) ?>"
+             data-label-proof-sent="<?= e(__('student.orders.proof_sent')) ?>"
+             data-label-cancelled-toast="<?= e(__('student.orders.cancelled')) ?>"
+             data-label-error="<?= e(__('student.errors.server')) ?>"
+             data-label-required="<?= e(__('student.errors.proof_required')) ?>"
+             data-label-uploading="<?= e(__('student.orders.proof_uploading')) ?>"
+             data-label-canceling="<?= e(__('student.orders.canceling')) ?>"
+             data-label-proof-pending="<?= e(__('student.orders.proof_status.pending')) ?>"
+             data-label-uncertain="<?= e(__('admin.orders.actions.result_uncertain')) ?>">
+
+            <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
+
+            <div class="alert-nv" id="student-order-flash" role="status" hidden></div>
+
+            <div class="order-detail-main">
+                <article class="order-summary-card status-<?= e($statusKey) ?>">
+                    <div class="order-summary-head">
+                        <div>
+                            <span class="order-summary-label"><?= e(__('student.orders.number')) ?></span>
+                            <strong class="order-summary-number" dir="ltr" lang="en"><?= e((string) $order['number']) ?></strong>
+                        </div>
+                        <span class="badge-nv order-status-badge tone-<?= e($statusKey) ?>" data-order-status-badge>
+                            <?= e((string) $order['status_label']) ?>
+                        </span>
+                    </div>
+
+                    <h2 class="order-summary-course">
+                        <a href="<?= e((string) $order['course']['url']) ?>"><?= e((string) $order['course']['title']) ?></a>
+                    </h2>
+
+                    <dl class="order-summary-grid">
+                        <div>
+                            <dt><?= e(__('student.orders.amount')) ?></dt>
+                            <dd class="order-summary-amount"><?= e((string) $order['amount_display']) ?></dd>
+                        </div>
+                        <?php if ((string) $order['method_name'] !== ''): ?>
+                            <div>
+                                <dt><?= e(__('student.orders.method')) ?></dt>
+                                <dd><?= e((string) $order['method_name']) ?></dd>
+                            </div>
+                        <?php endif; ?>
+                        <div>
+                            <dt><?= e(__('student.orders.created_at')) ?></dt>
+                            <dd dir="ltr"><?= e($dateLabel((string) $order['created_at'])) ?></dd>
+                        </div>
+                        <?php if ((string) ($order['paid_at'] ?? '') !== ''): ?>
+                            <div>
+                                <dt><?= e(__('student.orders.paid_at')) ?></dt>
+                                <dd dir="ltr"><?= e($dateLabel((string) $order['paid_at'])) ?></dd>
+                            </div>
+                        <?php endif; ?>
+                    </dl>
+
+                    <p class="order-enrollment-note"><?= icon($enrollmentStatus === 'none' ? 'lock' : 'check') ?> <?= e(__($enrollmentKey)) ?></p>
+
+                    <?php if ($enrollmentStatus === 'active' || $enrollmentStatus === 'completed'): ?>
+                        <a class="btn btn-nv" href="<?= e((string) $order['course']['url']) ?>">
+                            <?= icon('play', 'btn-icon') ?><?= e(__('student.orders.open_course')) ?>
+                        </a>
+                    <?php endif; ?>
+
+                    <?php if ($rejectionReason !== null && in_array($statusKey, ['rejected'], true)): ?>
+                        <div class="order-rejection" role="alert">
+                            <strong><?= e(__('student.orders.rejection_title')) ?></strong>
+                            <p><?= e($rejectionReason) ?></p>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php if ((bool) $order['can_cancel']): ?>
+                        <div class="order-summary-actions">
+                            <button class="btn btn-ghost btn-sm admin-danger-btn"
+                                    type="button"
+                                    data-order-cancel
+                                    data-confirm="<?= e(__('student.orders.cancel_confirm')) ?>">
+                                <?= e(__('student.orders.cancel')) ?>
+                            </button>
+                        </div>
+                    <?php endif; ?>
+                </article>
+
+                <?php if ($payment !== null): ?>
+                    <section class="order-payment-card" aria-labelledby="order-payment-title">
+                        <h2 id="order-payment-title" class="order-section-title"><?= e(__('student.orders.payment_title')) ?></h2>
+
+                        <?php if ((string) $payment['instructions'] !== ''): ?>
+                            <p class="order-payment-instructions"><?= nl2br(e((string) $payment['instructions'])) ?></p>
+                        <?php else: ?>
+                            <p class="student-muted"><?= e(__('student.orders.no_instructions')) ?></p>
+                        <?php endif; ?>
+
+                        <?php if ((string) $payment['details'] !== ''): ?>
+                            <div class="order-payment-details">
+                                <strong><?= e(__('student.orders.payment_details')) ?></strong>
+                                <p dir="auto"><?= nl2br(e((string) $payment['details'])) ?></p>
+                            </div>
+                        <?php endif; ?>
+                    </section>
+                <?php endif; ?>
+            </div>
+
+            <aside class="order-detail-side">
+                <section class="order-proof-card" aria-labelledby="order-proof-title">
+                    <h2 id="order-proof-title" class="order-section-title"><?= e(__('student.orders.proof_title')) ?></h2>
+
+                    <?php if ($allProofs === []): ?>
+                        <p class="student-muted" id="student-proof-empty"><?= e(__('student.orders.proof_empty')) ?></p>
+                        <ul class="order-proof-list" id="student-proof-list" hidden></ul>
+                    <?php else: ?>
+                        <p class="student-muted" id="student-proof-empty" hidden><?= e(__('student.orders.proof_empty')) ?></p>
+                        <ul class="order-proof-list" id="student-proof-list">
+                            <?php foreach ($allProofs as $proof): ?>
+                                <?php $proofStatus = (string) $proof['review_status']; ?>
+                                <li class="order-proof-item">
+                                    <a class="order-proof-link"
+                                       href="<?= e((string) $proof['url']) ?>"
+                                       target="_blank"
+                                       rel="noopener noreferrer">
+                                        <?= icon('receipt', 'btn-icon') ?>
+                                        <span dir="auto"><?= e((string) $proof['name']) ?></span>
+                                    </a>
+                                    <span class="badge-nv <?= e($proofStatusTone($proofStatus)) ?>">
+                                        <?= e(__('student.orders.proof_status.' . $proofStatus)) ?>
+                                    </span>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
+
+                    <?php if ((bool) $order['can_submit_proof']): ?>
+                        <form class="order-proof-form"
+                              id="student-proof-form"
+                              method="post"
+                              action="<?= e(url('student/orders/' . (int) $order['id'] . '/proof')) ?>"
+                              enctype="multipart/form-data"
+                              novalidate>
+                            <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
+
+                            <?php if ($allProofs !== []): ?>
+                                <p class="admin-create-hint"><?= e(__('student.orders.proof_reupload_note')) ?></p>
+                            <?php endif; ?>
+
+                            <label class="order-proof-label" for="student-proof-file"><?= e(__('student.orders.proof_upload')) ?></label>
+                            <input type="file"
+                                   id="student-proof-file"
+                                   name="proof"
+                                   accept="application/pdf,image/jpeg,image/png,image/webp"
+                                   required>
+                            <p class="admin-create-hint"><?= e(__('student.orders.proof_note')) ?></p>
+                            <p class="field-error" data-proof-error hidden></p>
+
+                            <button class="btn btn-nv" type="submit" data-proof-submit>
+                                <?= icon('upload', 'btn-icon') ?>
+                                <span data-proof-label><?= e(__('student.orders.proof_submit')) ?></span>
+                            </button>
+                        </form>
+                    <?php endif; ?>
+                </section>
+
+                <section class="order-events-card" aria-labelledby="order-events-title">
+                    <h2 id="order-events-title" class="order-section-title"><?= e(__('student.orders.events_title')) ?></h2>
+
+                    <?php if ($events === []): ?>
+                        <p class="student-muted"><?= e(__('student.orders.events_empty')) ?></p>
+                    <?php else: ?>
+                        <ol class="order-timeline">
+                            <?php foreach ($events as $event): ?>
+                                <li class="order-timeline-item">
+                                    <span class="order-timeline-dot" aria-hidden="true"></span>
+                                    <div>
+                                        <strong><?= e($eventLabel((string) $event['event'])) ?></strong>
+                                        <time dir="ltr" datetime="<?= e(str_replace(' ', 'T', (string) $event['created_at'])) ?>">
+                                            <?= e($dateLabel((string) $event['created_at'])) ?>
+                                        </time>
+                                    </div>
+                                </li>
+                            <?php endforeach; ?>
+                        </ol>
+                    <?php endif; ?>
+                </section>
+            </aside>
+
+            <dialog class="admin-modal student-order-cancel-dialog" id="student-order-cancel-dialog"
+                    aria-labelledby="student-order-cancel-title">
+                <div class="admin-modal-head">
+                    <div>
+                        <h2 class="auth-card-title" id="student-order-cancel-title"><?= e(__('student.orders.cancel')) ?></h2>
+                        <p class="admin-modal-lead"><?= e(__('student.orders.cancel_confirm')) ?></p>
+                    </div>
+                    <button class="admin-modal-close" type="button" data-order-cancel-close
+                            aria-label="<?= e(__('student.orders.close')) ?>">&times;</button>
+                </div>
+                <div class="admin-modal-actions">
+                    <button class="btn btn-ghost admin-danger-btn" type="button" data-order-cancel-confirm>
+                        <?= e(__('student.orders.cancel')) ?>
+                    </button>
+                    <button class="btn btn-ghost" type="button" data-order-cancel-close>
+                        <?= e(__('student.orders.close')) ?>
+                    </button>
+                </div>
+            </dialog>
+        </div>
+    </div>
+</section>

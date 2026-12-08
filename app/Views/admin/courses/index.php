@@ -251,6 +251,42 @@ $baseUrl = url('admin/courses');
                                        inputmode="decimal">
                                 <p class="field-error" data-error-for="discount_price" hidden></p>
                             </div>
+                            <?php if (\App\Services\CoursePricing::supportsDiscountDates()): ?>
+                            <div class="field-nv">
+                                <label for="admin-course-discount-start">
+                                    <?= e(__('admin.courses.form.discount_starts_at')) ?>
+                                    <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
+                                </label>
+                                <input type="text"
+                                       id="admin-course-discount-start"
+                                       name="discount_starts_at"
+                                       data-course-field="discount_starts_at"
+                                       inputmode="numeric"
+                                       maxlength="10"
+                                       placeholder="dd/mm/yyyy"
+                                       dir="ltr"
+                                       autocomplete="off">
+                                <p class="admin-create-hint"><?= e(__('admin.courses.form.discount_starts_at_hint')) ?></p>
+                                <p class="field-error" data-error-for="discount_starts_at" hidden></p>
+                            </div>
+                            <div class="field-nv">
+                                <label for="admin-course-discount-end">
+                                    <?= e(__('admin.courses.form.discount_ends_at')) ?>
+                                    <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
+                                </label>
+                                <input type="text"
+                                       id="admin-course-discount-end"
+                                       name="discount_ends_at"
+                                       data-course-field="discount_ends_at"
+                                       inputmode="numeric"
+                                       maxlength="10"
+                                       placeholder="dd/mm/yyyy"
+                                       dir="ltr"
+                                       autocomplete="off">
+                                <p class="admin-create-hint"><?= e(__('admin.courses.form.discount_ends_at_hint')) ?></p>
+                                <p class="field-error" data-error-for="discount_ends_at" hidden></p>
+                            </div>
+                            <?php endif; ?>
                         </div>
 
                         <div class="admin-create-grid">

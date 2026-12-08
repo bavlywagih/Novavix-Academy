@@ -60,7 +60,7 @@ $next   = $next ?? '';
 
             <p class="auth-switch">
                 <?= e(__('auth.login.no_account')) ?>
-                <a href="<?= e(url('register')) ?>"><?= e(__('auth.login.register')) ?></a>
+                <a href="<?= e(url('register') . ($next !== '' ? '?next=' . rawurlencode($next) : '')) ?>"><?= e(__('auth.login.register')) ?></a>
             </p>
 
             <a class="auth-back" href="<?= e(url()) ?>"><?= icon('home', 'btn-icon') ?><?= e(__('auth.login.back_home')) ?></a>

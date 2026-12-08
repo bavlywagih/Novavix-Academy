@@ -13,7 +13,7 @@ namespace App\Services;
  */
 final class YouTube
 {
-    private const ID_PATTERN = '/^[A-Za-z0-9_-]{11}$/';
+    public const ID_PATTERN = '/^[A-Za-z0-9_-]{11}$/';
 
     /** @var array<int, string> Normalised host names (www. removed). */
     private const HOSTS = [
@@ -97,6 +97,19 @@ final class YouTube
         $id = self::videoId($url);
 
         if ($id === null) {
+            return null;
+        }
+
+        return 'https://www.youtube-nocookie.com/embed/' . $id
+            . '?rel=0&modestbranding=1&playsinline=1';
+    }
+
+    /**
+     * Privacy-enhanced embed URL for an already validated video id.
+     */
+    public static function embedUrlForId(string $id): ?string
+    {
+        if (self::validId($id) !== true) {
             return null;
         }
 

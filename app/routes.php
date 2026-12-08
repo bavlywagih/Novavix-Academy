@@ -52,6 +52,29 @@ $router->post('/account/password', 'AccountController@changePassword', [$auth, $
 $router->post('/account/google/link', 'GoogleAuthController@link', [$auth, $csrf]);
 $router->post('/account/google/unlink', 'GoogleAuthController@unlink', [$auth, $csrf]);
 
+// Student area. Every read and write resolves the student from the session;
+// no route accepts a user id. Enrollment and progress writes require CSRF.
+$router->get('/student', 'StudentController@dashboard', [$auth]);
+$router->get('/student/courses', 'StudentController@courses', [$auth]);
+$router->get('/student/certificates', 'CertificateController@index', [$auth]);
+$router->get('/student/certificates/{id}', 'CertificateController@show', [$auth]);
+$router->get('/student/profile', 'StudentController@profile', [$auth]);
+$router->post('/student/profile', 'StudentController@updateProfile', [$auth, $csrf]);
+$router->post('/student/password', 'StudentController@changePassword', [$auth, $csrf]);
+$router->post('/student/enroll', 'StudentController@enroll', [$auth, $csrf]);
+
+// Paid course checkout and manual payment orders. Writes are CSRF protected;
+// every read/write resolves the student from the session and re-authorizes the
+// order owner inside OrderService.
+$router->get('/student/checkout/{slug}', 'StudentController@checkout', [$auth]);
+$router->get('/student/orders', 'StudentController@orders', [$auth]);
+$router->post('/student/orders', 'StudentController@createOrder', [$auth, $csrf]);
+$router->get('/student/orders/{id}', 'StudentController@orderShow', [$auth]);
+$router->post('/student/orders/{id}/proof', 'StudentController@submitProof', [$auth, $csrf]);
+$router->post('/student/orders/{id}/cancel', 'StudentController@cancelOrder', [$auth, $csrf]);
+$router->post('/student/lessons/{id}/complete', 'StudentController@completeLesson', [$auth, $csrf]);
+$router->post('/student/lessons/{id}/position', 'StudentController@savePosition', [$auth, $csrf]);
+
 // Admin area
 $router->get('/admin', 'AdminController@index', [
     $auth,
@@ -216,6 +239,105 @@ $router->post('/admin/courses/{id}/files/{fileId}/delete', 'AdminCourseContentCo
     new AdminApiWriteGate(['admin.access', 'courses.manage']),
 ]);
 
+// Ordered content blocks inside a lesson (migration 013). The service answers
+// "unavailable" while the runtime database is still at migration 011.
+$router->post('/admin/courses/{id}/lessons/{lessonId}/blocks', 'AdminCourseContentController@createBlock', [
+    new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+$router->post('/admin/courses/{id}/blocks/{blockId}', 'AdminCourseContentController@updateBlock', [
+    new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+$router->post('/admin/courses/{id}/blocks/{blockId}/delete', 'AdminCourseContentController@deleteBlock', [
+    new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+$router->post('/admin/courses/{id}/blocks/{blockId}/move', 'AdminCourseContentController@moveBlock', [
+    new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+// Certificate management. Reads use courses.view; revoking a certificate
+// requires courses.manage, a CSRF token and a reason. No new permission and no
+// route can edit the core certificate data or issue one manually.
+$router->get('/admin/certificates', 'AdminCertificatesController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+
+$router->get('/admin/certificates/data', 'AdminCertificatesController@data', [
+    new AdminApiGate(['admin.access', 'courses.view']),
+]);
+
+$router->get('/admin/certificates/{id}/data', 'AdminCertificatesController@detail', [
+    new AdminApiGate(['admin.access', 'courses.view']),
+]);
+
+$router->post('/admin/certificates/{id}/revoke', 'AdminCertificatesController@revokeAction', [
+    new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+// Order review. Reads need admin.access + orders.review; approve/reject/cancel
+// repeat that permission at the transport layer, require CSRF and are
+// re-authorized under row locks in OrderService. Prices are never editable.
+$router->get('/admin/orders', 'AdminOrdersController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('orders.review'),
+]);
+
+$router->get('/admin/orders/data', 'AdminOrdersController@data', [
+    new AdminApiGate(['admin.access', 'orders.review']),
+]);
+
+$router->get('/admin/orders/{id}/data', 'AdminOrdersController@detail', [
+    new AdminApiGate(['admin.access', 'orders.review']),
+]);
+
+$router->post('/admin/orders/{id}/approve', 'AdminOrdersController@approveAction', [
+    new AdminApiWriteGate(['admin.access', 'orders.review']),
+]);
+
+$router->post('/admin/orders/{id}/reject', 'AdminOrdersController@rejectAction', [
+    new AdminApiWriteGate(['admin.access', 'orders.review']),
+]);
+
+$router->post('/admin/orders/{id}/cancel', 'AdminOrdersController@cancelAction', [
+    new AdminApiWriteGate(['admin.access', 'orders.review']),
+]);
+
+// Manual payment methods. Only administrators with settings.manage may edit
+// them. No external provider credentials exist anywhere in this flow.
+$router->get('/admin/payment-methods', 'AdminPaymentMethodsController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('settings.manage'),
+]);
+
+$router->get('/admin/payment-methods/data', 'AdminPaymentMethodsController@data', [
+    new AdminApiGate(['admin.access', 'settings.manage']),
+]);
+
+$router->get('/admin/payment-methods/{id}/data', 'AdminPaymentMethodsController@detail', [
+    new AdminApiGate(['admin.access', 'settings.manage']),
+]);
+
+$router->post('/admin/payment-methods', 'AdminPaymentMethodsController@createAction', [
+    new AdminApiWriteGate(['admin.access', 'settings.manage']),
+]);
+
+$router->post('/admin/payment-methods/{id}', 'AdminPaymentMethodsController@updateAction', [
+    new AdminApiWriteGate(['admin.access', 'settings.manage']),
+]);
+
+$router->post('/admin/payment-methods/{id}/toggle', 'AdminPaymentMethodsController@toggleAction', [
+    new AdminApiWriteGate(['admin.access', 'settings.manage']),
+]);
+
 // Learning-path management. Reads use the existing courses.view permission;
 // every write requires courses.manage and a valid CSRF token. No new
 // permission is introduced. Course links are edited incrementally so one
@@ -275,6 +397,7 @@ $router->get('/media/course/{id}/cover', 'CourseMediaController@courseCover');
 $router->get('/media/path/{id}/cover', 'CourseMediaController@pathCover');
 $router->get('/media/lesson/{id}', 'CourseMediaController@lessonFile');
 $router->get('/media/thumb/{id}', 'CourseMediaController@lessonThumb');
+$router->get('/media/order-proof/{id}', 'CourseMediaController@orderProof');
 
 // Public course catalogue and lesson player. These pages are open to guests;
 // paid lesson bodies and files stay gated inside the content service.
@@ -288,5 +411,9 @@ $router->get('/courses/{slug}', 'CourseController@show');
 $router->get('/paths', 'PathsController@index');
 $router->get('/paths/data', 'PathsController@data');
 $router->get('/paths/{slug}', 'PathsController@show');
+
+// Public certificate verification by random code. No login; the controller
+// never accepts a certificate id or an e-mail address.
+$router->get('/verify/{code}', 'CertificateController@verify');
 
 $router->fallback('SiteController@notFound');

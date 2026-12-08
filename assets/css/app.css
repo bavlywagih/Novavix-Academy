@@ -237,6 +237,7 @@ a:hover {
     color: var(--nv-muted);
     font-size: 0.92rem;
     font-weight: 500;
+    white-space: nowrap;
 }
 
 .nav-link-nv:hover {
@@ -1232,6 +1233,32 @@ html[dir="ltr"] .eyebrow {
 
     .diag-table-head {
         display: grid;
+    }
+}
+
+/* Compact header between tablet and small desktop so the full navigation and
+   the language/theme controls never overflow (found at 1024px RTL). */
+@media (min-width: 992px) and (max-width: 1199.98px) {
+    .header-inner {
+        gap: 0.7rem;
+    }
+
+    .brand-sub {
+        display: none;
+    }
+
+    .nv-nav {
+        gap: 0.1rem;
+        margin-inline-start: 0.35rem;
+    }
+
+    .nav-link-nv {
+        padding: 0.5rem 0.55rem;
+        font-size: 0.88rem;
+    }
+
+    .lang-option {
+        padding: 0.26rem 0.48rem;
     }
 }
 
@@ -2693,6 +2720,7 @@ a.admin-page-num:hover {
     padding: 0;
     border: 1px solid var(--nv-border);
     border-radius: var(--nv-radius);
+    background: var(--nv-surface-solid);
     color: var(--nv-text);
     box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
 }
@@ -5596,3 +5624,2390 @@ a.admin-page-num:hover {
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+/* ============================================================
+   Phase 7 — Student dashboard, enrollment, course progress
+   ============================================================ */
+
+.student-page {
+    padding-top: 2rem;
+}
+
+.student-hero {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1.25rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.2rem;
+}
+
+.student-hero-copy .section-title {
+    margin: 0.35rem 0 0.45rem;
+}
+
+.student-hero-copy .section-lead {
+    margin: 0;
+    max-width: 680px;
+}
+
+.student-hero-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.student-tabs {
+    display: flex;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.6rem;
+    border-bottom: 1px solid var(--nv-border);
+}
+
+.student-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.55rem 0.95rem;
+    border-bottom: 2px solid transparent;
+    color: var(--nv-muted);
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.student-tab:hover {
+    color: var(--nv-text);
+}
+
+.student-tab.is-active {
+    border-bottom-color: var(--nv-violet);
+    color: var(--nv-text);
+}
+
+.student-tab-icon {
+    width: 17px;
+    height: 17px;
+}
+
+.student-muted {
+    color: var(--nv-muted);
+}
+
+.student-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* Empty state */
+
+.student-empty {
+    padding: 3rem 1.5rem;
+    border: 1px dashed var(--nv-border-strong);
+    border-radius: var(--nv-radius-lg);
+    background: var(--nv-surface);
+    text-align: center;
+}
+
+.student-empty-icon {
+    display: inline-flex;
+    width: 58px;
+    height: 58px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--nv-grad-soft);
+    color: var(--nv-accent);
+}
+
+.student-empty-icon .nv-icon {
+    width: 26px;
+    height: 26px;
+}
+
+.student-empty h2 {
+    margin: 1rem 0 0.4rem;
+    font-size: 1.3rem;
+}
+
+.student-empty p {
+    margin: 0 auto;
+    max-width: 540px;
+    color: var(--nv-muted);
+    line-height: 1.8;
+}
+
+.student-empty-actions {
+    display: flex;
+    justify-content: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    margin-top: 1.3rem;
+}
+
+/* Stats */
+
+.student-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+    margin-bottom: 2rem;
+}
+
+.student-stat {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 1.05rem 1.15rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+    background: var(--nv-surface);
+}
+
+.student-stat-icon {
+    display: inline-flex;
+    width: 34px;
+    height: 34px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    background: var(--nv-grad-soft);
+    color: var(--nv-accent);
+}
+
+.student-stat-icon .nv-icon {
+    width: 18px;
+    height: 18px;
+}
+
+.student-stat strong {
+    font-size: 1.55rem;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.student-stat > span:last-of-type {
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+}
+
+.student-stat .student-progress {
+    margin-top: 0.35rem;
+}
+
+/* Progress bar */
+
+.student-progress {
+    height: 8px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--nv-surface-2);
+}
+
+.student-progress > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--nv-grad);
+}
+
+/* Sections */
+
+.student-block {
+    margin-bottom: 2.2rem;
+}
+
+.student-block-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.1rem;
+}
+
+.student-block-head .section-title {
+    margin: 0 0 0.3rem;
+    font-size: 1.35rem;
+}
+
+.student-block-head .section-lead {
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.student-block-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--nv-accent);
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.student-block-link:hover {
+    color: var(--nv-accent-contrast);
+}
+
+/* Course cards */
+
+.student-course-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 1.1rem;
+}
+
+.student-course-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+    background: var(--nv-surface);
+}
+
+.student-course-card[hidden],
+.student-continue-card[hidden] {
+    display: none !important;
+}
+
+.student-course-cover {
+    display: block;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: var(--nv-surface-2);
+}
+
+.student-course-cover img,
+.student-continue-cover img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.student-course-cover-empty {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-height: 120px;
+    align-items: center;
+    justify-content: center;
+    color: var(--nv-faint);
+}
+
+.student-course-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 1rem 1.1rem 1.15rem;
+}
+
+.student-course-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.student-status.is-not_started {
+    border-color: var(--nv-border-strong);
+    color: var(--nv-muted);
+}
+
+.student-status.is-in_progress {
+    border-color: rgba(124, 92, 255, 0.4);
+    background: var(--nv-chip-bg);
+    color: var(--nv-accent);
+}
+
+.student-status.is-completed {
+    border-color: rgba(52, 211, 153, 0.35);
+    background: rgba(52, 211, 153, 0.12);
+    color: #34d399;
+}
+
+[data-bs-theme="light"] .student-status.is-completed {
+    border-color: #a7f3d0;
+    background: #ecfdf5;
+    color: #047857;
+}
+
+.student-course-level {
+    color: var(--nv-faint);
+    font-size: 0.76rem;
+}
+
+.student-course-title {
+    margin: 0;
+    font-size: 1.02rem;
+    line-height: 1.45;
+}
+
+.student-course-title a,
+.student-continue-title a {
+    color: var(--nv-heading);
+    text-decoration: none;
+}
+
+.student-course-title a:hover,
+.student-continue-title a:hover {
+    color: var(--nv-accent);
+}
+
+.student-course-instructor {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    margin: 0;
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+}
+
+.student-course-instructor small {
+    color: var(--nv-faint);
+    font-size: 0.72rem;
+}
+
+.student-course-meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--nv-muted);
+    font-size: 0.8rem;
+}
+
+.student-course-meta strong {
+    color: var(--nv-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.student-course-cta {
+    margin-top: auto;
+    justify-content: center;
+}
+
+/* Continue cards */
+
+.student-continue-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 1rem;
+}
+
+.student-continue-card {
+    display: grid;
+    grid-template-columns: 118px minmax(0, 1fr);
+    overflow: hidden;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+    background: var(--nv-surface);
+}
+
+.student-continue-cover {
+    display: block;
+    overflow: hidden;
+    background: var(--nv-surface-2);
+}
+
+.student-continue-body {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.9rem 1rem;
+}
+
+.student-continue-label {
+    color: var(--nv-accent);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.student-continue-title {
+    margin: 0;
+    font-size: 0.98rem;
+    line-height: 1.4;
+}
+
+.student-continue-body .student-course-cta {
+    margin-top: 0.35rem;
+    justify-content: center;
+}
+
+/* Activity */
+
+.student-activity {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+    background: var(--nv-surface);
+}
+
+.student-activity-item {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.85rem 1.05rem;
+    border-bottom: 1px solid var(--nv-border);
+}
+
+.student-activity-item:last-child {
+    border-bottom: 0;
+}
+
+.student-activity-icon {
+    display: inline-flex;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--nv-surface-2);
+    color: var(--nv-muted);
+}
+
+.student-activity-icon.is-completed {
+    background: rgba(52, 211, 153, 0.12);
+    color: #34d399;
+}
+
+.student-activity-icon .nv-icon {
+    width: 16px;
+    height: 16px;
+}
+
+.student-activity-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.student-activity-copy strong {
+    font-size: 0.88rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.student-activity-copy strong a {
+    color: var(--nv-text);
+    text-decoration: none;
+}
+
+.student-activity-copy span {
+    color: var(--nv-faint);
+    font-size: 0.78rem;
+}
+
+.student-activity-copy span a {
+    color: var(--nv-muted);
+    text-decoration: none;
+}
+
+.student-activity-type {
+    margin-inline-start: 0.4rem;
+}
+
+.student-activity-time {
+    flex: none;
+    color: var(--nv-faint);
+    font-size: 0.74rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Filters */
+
+.student-filters {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.7rem;
+}
+
+.student-filter {
+    padding: 0.45rem 0.9rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 999px;
+    background: var(--nv-surface);
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.student-filter:hover {
+    border-color: var(--nv-border-strong);
+    color: var(--nv-text);
+}
+
+.student-filter.is-active {
+    border-color: var(--nv-violet);
+    background: var(--nv-chip-bg);
+    color: var(--nv-accent);
+}
+
+.student-filter-summary {
+    margin: 0 0 1.1rem;
+    color: var(--nv-faint);
+    font-size: 0.8rem;
+}
+
+.student-filter-empty {
+    margin: 1rem 0 0;
+    font-size: 0.88rem;
+}
+
+/* Profile */
+
+.student-meta {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.4rem;
+    padding: 1.05rem 1.15rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+    background: var(--nv-surface);
+}
+
+.student-meta > div {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.student-meta strong {
+    overflow-wrap: anywhere;
+    font-size: 0.92rem;
+}
+
+.student-meta small {
+    color: var(--nv-faint);
+    font-size: 0.75rem;
+}
+
+.student-profile-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.2rem;
+    align-items: start;
+}
+
+/* Course page enrollment panel */
+
+.course-enroll-panel {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    flex-wrap: wrap;
+    margin-top: 1.3rem;
+    padding: 1.1rem 1.25rem;
+    border: 1px solid var(--nv-border-strong);
+    border-radius: var(--nv-radius);
+    background: var(--nv-grad-soft);
+}
+
+.course-enroll-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 320px;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.course-enroll-copy strong {
+    font-size: 1rem;
+}
+
+.course-enroll-copy p {
+    margin: 0;
+    color: var(--nv-muted);
+    font-size: 0.85rem;
+    line-height: 1.7;
+}
+
+.course-enroll-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--nv-success);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.course-enroll-badge-icon {
+    width: 16px;
+    height: 16px;
+}
+
+.course-enroll-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-top: 0.35rem;
+    max-width: 420px;
+}
+
+.course-enroll-progress-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--nv-muted);
+    font-size: 0.8rem;
+}
+
+.course-enroll-progress-head strong {
+    color: var(--nv-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.course-enroll-progress small {
+    color: var(--nv-faint);
+    font-size: 0.76rem;
+}
+
+.course-enroll-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin: 0;
+}
+
+.course-lesson-done {
+    display: inline-flex;
+    flex: none;
+    color: var(--nv-success);
+}
+
+.course-lesson-done .nv-icon {
+    width: 16px;
+    height: 16px;
+}
+
+/* Player progress and completion */
+
+.lesson-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-bottom: 1rem;
+    padding: 0.9rem 1.05rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 14px;
+    background: var(--nv-surface);
+}
+
+.lesson-progress-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+}
+
+.lesson-progress-head strong {
+    color: var(--nv-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.lesson-progress-bar {
+    height: 7px;
+}
+
+.lesson-progress-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.lesson-progress-foot small {
+    color: var(--nv-faint);
+    font-size: 0.76rem;
+}
+
+.lesson-progress-link {
+    color: var(--nv-accent);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.lesson-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    flex-wrap: wrap;
+    margin-top: 0.9rem;
+}
+
+.lesson-complete-btn {
+    border: 1px solid var(--nv-border-strong);
+    background: var(--nv-surface);
+    color: var(--nv-text);
+}
+
+.lesson-complete-btn:hover {
+    border-color: var(--nv-violet);
+    color: var(--nv-accent);
+}
+
+.lesson-complete-btn.is-completed {
+    border-color: rgba(52, 211, 153, 0.45);
+    background: rgba(52, 211, 153, 0.12);
+    color: #34d399;
+}
+
+[data-bs-theme="light"] .lesson-complete-btn.is-completed {
+    border-color: #a7f3d0;
+    background: #ecfdf5;
+    color: #047857;
+}
+
+.lesson-actions-hint {
+    color: var(--nv-faint);
+    font-size: 0.78rem;
+}
+
+.lesson-save-error {
+    margin: 0.6rem 0 0;
+    color: #f87171;
+    font-size: 0.82rem;
+}
+
+[data-bs-theme="light"] .lesson-save-error {
+    color: #b91c1c;
+}
+
+.lesson-callout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.1rem;
+    flex-wrap: wrap;
+    margin-top: 0.9rem;
+    padding: 1rem 1.15rem;
+    border: 1px solid var(--nv-border-strong);
+    border-radius: 14px;
+    background: var(--nv-grad-soft);
+}
+
+.lesson-callout-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 300px;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.lesson-callout-copy strong {
+    font-size: 0.95rem;
+}
+
+.lesson-callout-copy p {
+    margin: 0;
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+    line-height: 1.7;
+}
+
+.lesson-callout-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin: 0;
+}
+
+/* Responsive */
+
+@media (max-width: 980px) {
+    .student-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .student-profile-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .student-meta {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    .student-page {
+        padding-top: 1.3rem;
+    }
+
+    .student-hero {
+        align-items: flex-start;
+    }
+
+    .student-continue-card {
+        grid-template-columns: 96px minmax(0, 1fr);
+    }
+
+    .student-meta {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 640px) {
+    .student-course-grid,
+    .student-continue-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .student-hero-actions .btn {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+
+    .student-tabs {
+        overflow-x: auto;
+        flex-wrap: nowrap;
+    }
+
+    .student-tab {
+        white-space: nowrap;
+    }
+
+    .student-block-head {
+        align-items: flex-start;
+    }
+
+    .student-activity-item {
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+
+    .student-activity-time {
+        width: 100%;
+        padding-inline-start: calc(32px + 0.8rem);
+    }
+
+    .course-enroll-panel,
+    .lesson-callout {
+        align-items: stretch;
+    }
+
+    .course-enroll-actions,
+    .lesson-callout-actions,
+    .course-enroll-actions .btn,
+    .lesson-callout-actions .btn {
+        width: 100%;
+    }
+
+    .course-enroll-actions .btn,
+    .lesson-callout-actions .btn {
+        justify-content: center;
+    }
+}
+
+@media (max-width: 390px) {
+    .student-stats {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .student-tabs {
+        gap: 0.1rem;
+    }
+
+    .student-tab {
+        flex: 1 1 0;
+        justify-content: center;
+        gap: 0.3rem;
+        padding: 0.5rem 0.35rem;
+        font-size: 0.78rem;
+    }
+
+    .student-tab-icon {
+        width: 15px;
+        height: 15px;
+    }
+
+    .student-course-body,
+    .student-continue-body {
+        padding-inline: 0.85rem;
+    }
+
+    .student-continue-card {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .student-continue-cover {
+        aspect-ratio: 16 / 9;
+    }
+
+    .lesson-actions,
+    .lesson-actions .btn {
+        width: 100%;
+    }
+
+    .lesson-complete-btn {
+        justify-content: center;
+    }
+}
+
+/* ============================================================
+   Phase 8 — Certificates (student, verification, admin)
+   ============================================================ */
+
+/* Student certificates */
+
+.student-certificate-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 1.1rem;
+}
+
+.student-certificate-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    padding: 1.25rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius-lg);
+    background: var(--nv-surface);
+    overflow: hidden;
+}
+
+.student-certificate-card::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #c8a25c, #e3c98d);
+}
+
+.student-certificate-card.is-revoked {
+    border-color: rgba(248, 113, 113, 0.32);
+}
+
+.student-certificate-card.is-revoked::before {
+    background: linear-gradient(90deg, #b45353, #d98a8a);
+}
+
+.student-certificate-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+}
+
+.student-certificate-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: var(--nv-grad-soft);
+    color: var(--nv-accent);
+}
+
+.student-certificate-icon .nv-icon {
+    width: 21px;
+    height: 21px;
+}
+
+.student-certificate-course {
+    margin: 0;
+    font-size: 1.12rem;
+    line-height: 1.4;
+    color: var(--nv-heading);
+    overflow-wrap: anywhere;
+}
+
+.student-certificate-instructor {
+    margin: 0;
+    color: var(--nv-muted);
+    font-size: 0.86rem;
+    line-height: 1.6;
+}
+
+.student-certificate-instructor strong {
+    color: var(--nv-text);
+    font-weight: 600;
+}
+
+.student-certificate-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem 0.9rem;
+    margin: 0;
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--nv-border);
+}
+
+.student-certificate-meta dt {
+    margin: 0 0 0.2rem;
+    color: var(--nv-faint);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.student-certificate-meta dd {
+    margin: 0;
+    color: var(--nv-text);
+    font-size: 0.84rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+/* LTR values keep their direction but follow the RTL column alignment. */
+[dir="rtl"] .student-certificate-meta dd[dir="ltr"],
+[dir="rtl"] .certificate-verify-details dd[dir="ltr"] {
+    text-align: right;
+}
+
+.student-certificate-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: auto;
+    padding-top: 0.4rem;
+}
+
+.student-certificate-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+}
+
+.student-certificate-revoked-note {
+    margin: 0;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--nv-border);
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+    line-height: 1.65;
+}
+
+.student-certificates-empty .student-empty-icon {
+    color: #c8a25c;
+}
+
+/* Public verification page */
+
+.certificate-verify-page {
+    padding-top: clamp(2rem, 5vw, 3.6rem);
+    padding-bottom: clamp(2.4rem, 6vw, 4rem);
+}
+
+.certificate-verify-wrap {
+    max-width: 720px;
+}
+
+.certificate-verify-card {
+    display: grid;
+    justify-items: center;
+    gap: 0.6rem;
+    padding: clamp(1.6rem, 4vw, 2.6rem);
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius-lg);
+    background: var(--nv-surface);
+    text-align: center;
+}
+
+.certificate-verify-card .section-title {
+    margin: 0;
+}
+
+.certificate-verify-card .section-lead {
+    margin: 0;
+    max-width: 54ch;
+}
+
+.certificate-verify-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: var(--nv-grad-soft);
+    color: var(--nv-accent);
+}
+
+.certificate-verify-icon .nv-icon {
+    width: 27px;
+    height: 27px;
+}
+
+.certificate-verify-card.is-valid .certificate-verify-icon {
+    color: #5fb98b;
+}
+
+.certificate-verify-card.is-invalid .certificate-verify-icon {
+    color: #d98a8a;
+}
+
+.certificate-verify-details {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem 1.2rem;
+    width: 100%;
+    margin: 1rem 0 0;
+    padding-top: 1.1rem;
+    border-top: 1px solid var(--nv-border);
+    text-align: start;
+}
+
+.certificate-verify-details dt {
+    margin: 0 0 0.25rem;
+    color: var(--nv-faint);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.certificate-verify-details dd {
+    margin: 0;
+    color: var(--nv-text);
+    font-size: 0.94rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.certificate-verify-foot {
+    display: flex;
+    justify-content: center;
+    margin: 1.1rem 0 0;
+}
+
+/* Admin certificates */
+
+.admin-certificates {
+    display: grid;
+    gap: 1rem;
+}
+
+.admin-certificates-flash {
+    margin: 0;
+}
+
+.admin-certificates-table td:nth-child(2) {
+    min-width: 180px;
+}
+
+.admin-certificate-number {
+    color: var(--nv-heading);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.82rem;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+.admin-certificate-student {
+    display: block;
+    color: var(--nv-heading);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.admin-certificate-email {
+    display: block;
+    margin-top: 0.15rem;
+    color: var(--nv-muted);
+    font-size: 0.76rem;
+    overflow-wrap: anywhere;
+    unicode-bidi: plaintext;
+}
+
+.admin-certificate-dialog[open] {
+    display: block;
+    padding: 1.2rem;
+    overflow-y: auto;
+}
+
+.admin-certificate-loading {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0;
+    color: var(--nv-accent);
+    font-size: 0.86rem;
+}
+
+.admin-certificate-detail-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem 1.2rem;
+    margin: 0.4rem 0 0;
+}
+
+.admin-certificate-detail-grid dt {
+    margin: 0 0 0.22rem;
+    color: var(--nv-faint);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.admin-certificate-detail-grid dd {
+    margin: 0;
+    color: var(--nv-text);
+    font-size: 0.9rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.admin-certificate-detail-grid dd > .badge-nv {
+    justify-self: start;
+}
+
+.admin-certificate-revocation {
+    margin-top: 0.9rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid rgba(248, 113, 113, 0.36);
+    border-radius: 12px;
+    background: rgba(248, 113, 113, 0.07);
+}
+
+.admin-certificate-revocation h3 {
+    margin: 0 0 0.4rem;
+    font-size: 0.92rem;
+    color: var(--nv-heading);
+}
+
+.admin-certificate-revocation p {
+    margin: 0.25rem 0;
+    color: var(--nv-text);
+    font-size: 0.86rem;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+
+.admin-certificate-revocation small {
+    color: var(--nv-muted);
+    font-size: 0.78rem;
+}
+
+.admin-certificate-dialog .admin-modal-actions {
+    margin-top: 1rem;
+}
+
+.admin-certificate-revoke-form {
+    display: grid;
+    gap: 0.9rem;
+}
+
+.admin-danger-btn {
+    border-color: rgba(248, 113, 113, 0.4);
+    color: #fca5a5;
+}
+
+.admin-danger-btn:hover,
+.admin-danger-btn:focus-visible {
+    border-color: #f87171;
+    color: #fecaca;
+}
+
+.btn.admin-danger-btn.btn-nv {
+    background: linear-gradient(135deg, #b34545, #8f2f2f);
+    border-color: transparent;
+    color: #fff;
+}
+
+.btn.admin-danger-btn.btn-nv:hover,
+.btn.admin-danger-btn.btn-nv:focus-visible {
+    background: linear-gradient(135deg, #c25050, #9d3838);
+    color: #fff;
+}
+
+[data-bs-theme="light"] .admin-danger-btn {
+    color: #b42318;
+    border-color: #fda29b;
+}
+
+[data-bs-theme="light"] .admin-danger-btn:hover,
+[data-bs-theme="light"] .admin-danger-btn:focus-visible {
+    color: #912018;
+    border-color: #f97066;
+}
+
+[data-bs-theme="light"] .admin-certificate-revocation {
+    background: #fef3f2;
+    border-color: #fecdca;
+}
+
+[data-bs-theme="light"] .btn.admin-danger-btn.btn-nv {
+    color: #fff;
+}
+
+@media (max-width: 640px) {
+    .student-certificate-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .certificate-verify-details {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-certificate-detail-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 390px) {
+    .student-tabs {
+        flex-wrap: wrap;
+        overflow: visible;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.15rem;
+    }
+
+    .student-tab {
+        flex: initial;
+        min-height: 42px;
+        padding: 0.5rem 0.4rem;
+    }
+
+    .student-certificate-card {
+        padding: 1rem;
+    }
+
+    .student-certificate-meta {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* ============================================================
+   Phase 9 — Paid courses, checkout, orders, manual payments
+   ============================================================ */
+
+.admin-order-stats,
+.student-order-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
+    gap: 0.8rem;
+    margin-bottom: 1.4rem;
+}
+
+.admin-order-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--nv-border);
+    border-inline-start: 3px solid var(--nv-border-strong);
+    border-radius: 14px;
+    background: var(--nv-surface);
+}
+
+.admin-order-stat span {
+    color: var(--nv-muted);
+    font-size: 0.74rem;
+    line-height: 1.4;
+}
+
+.admin-order-stat strong {
+    color: var(--nv-heading);
+    font-size: 1.35rem;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.admin-order-stat.is-money strong {
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-order-stat.tone-pending_payment {
+    border-inline-start-color: #fbbf24;
+}
+
+.admin-order-stat.tone-payment_submitted {
+    border-inline-start-color: #a493ff;
+}
+
+.admin-order-stat.tone-paid {
+    border-inline-start-color: var(--nv-success);
+}
+
+.admin-order-stat.tone-rejected {
+    border-inline-start-color: #f87171;
+}
+
+.student-order-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* Status tones (order badges) */
+
+.order-status-badge {
+    white-space: nowrap;
+}
+
+.order-status-badge.tone-pending_payment {
+    border-color: rgba(251, 191, 36, 0.4);
+    background: rgba(251, 191, 36, 0.12);
+    color: #fcd34d;
+}
+
+.order-status-badge.tone-payment_submitted,
+.order-status-badge.tone-under_review {
+    border-color: rgba(164, 147, 255, 0.42);
+    background: rgba(124, 92, 255, 0.16);
+    color: #c4b7ff;
+}
+
+.order-status-badge.tone-paid {
+    border-color: rgba(52, 211, 153, 0.36);
+    background: rgba(52, 211, 153, 0.12);
+    color: #6ee7b7;
+}
+
+.order-status-badge.tone-rejected {
+    border-color: rgba(248, 113, 113, 0.4);
+    background: rgba(248, 113, 113, 0.12);
+    color: #fca5a5;
+}
+
+.order-status-badge.tone-cancelled,
+.order-status-badge.tone-refunded {
+    border-color: var(--nv-border-strong);
+    background: var(--nv-surface-2);
+    color: var(--nv-muted);
+}
+
+[data-bs-theme="light"] .order-status-badge.tone-pending_payment {
+    color: #92400e;
+    background: #fffbeb;
+    border-color: #fde68a;
+}
+
+[data-bs-theme="light"] .order-status-badge.tone-payment_submitted,
+[data-bs-theme="light"] .order-status-badge.tone-under_review {
+    color: #4630c9;
+    background: #f2efff;
+    border-color: #d8d0ff;
+}
+
+[data-bs-theme="light"] .order-status-badge.tone-paid {
+    color: #047857;
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+}
+
+[data-bs-theme="light"] .order-status-badge.tone-rejected {
+    color: #b91c1c;
+    background: #fef2f2;
+    border-color: #fecaca;
+}
+
+[data-bs-theme="light"] .order-status-badge.tone-cancelled,
+[data-bs-theme="light"] .order-status-badge.tone-refunded {
+    color: #4b5563;
+    background: #f3f4f6;
+    border-color: #e5e7eb;
+}
+
+/* Checkout */
+
+.checkout-layout,
+.order-detail-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 0.9fr);
+    gap: 1.4rem;
+    align-items: start;
+}
+
+.checkout-main {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.checkout-form {
+    display: grid;
+    gap: 0.9rem;
+    padding: 1.4rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius-lg);
+    background: var(--nv-surface);
+}
+
+.checkout-section-title {
+    margin: 0;
+    font-size: 1.3rem;
+}
+
+.checkout-form > .section-lead {
+    margin: 0;
+}
+
+.checkout-methods {
+    display: grid;
+    gap: 0.65rem;
+}
+
+.checkout-method {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    padding: 0.95rem 1rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 14px;
+    background: var(--nv-bg);
+    cursor: pointer;
+}
+
+.checkout-method:focus-within {
+    border-color: var(--nv-accent);
+}
+
+.checkout-method input[type="radio"] {
+    margin-top: 0.2rem;
+    accent-color: var(--nv-violet);
+    flex: 0 0 auto;
+}
+
+.checkout-method-body {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.checkout-method input[type="radio"]:checked + .checkout-method-body .checkout-method-name {
+    color: var(--nv-accent);
+}
+
+.checkout-method-name {
+    color: var(--nv-heading);
+    font-size: 0.98rem;
+    font-weight: 700;
+}
+
+.checkout-method-instructions {
+    color: var(--nv-muted);
+    font-size: 0.86rem;
+    line-height: 1.75;
+    overflow-wrap: anywhere;
+}
+
+.checkout-method-details {
+    display: block;
+    margin-top: 0.2rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 10px;
+    background: var(--nv-surface-2);
+    color: var(--nv-text);
+    font-size: 0.84rem;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+.checkout-method-details strong {
+    display: block;
+    margin-bottom: 0.15rem;
+    color: var(--nv-faint);
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.checkout-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    margin: 0;
+    color: var(--nv-muted);
+    font-size: 0.8rem;
+    line-height: 1.7;
+}
+
+.checkout-note .nv-icon {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    margin-top: 0.15rem;
+}
+
+.checkout-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.checkout-form-error {
+    margin: 0;
+}
+
+.checkout-side {
+    display: grid;
+    gap: 0.7rem;
+    padding: 1.2rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius-lg);
+    background: var(--nv-surface);
+    min-width: 0;
+}
+
+.checkout-side-title {
+    margin: 0;
+    font-size: 1.05rem;
+}
+
+.checkout-cover {
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+    border: 1px solid var(--nv-border);
+}
+
+.checkout-course-title {
+    margin: 0;
+    font-size: 1.05rem;
+    line-height: 1.5;
+}
+
+.checkout-course-summary {
+    margin: 0;
+    color: var(--nv-muted);
+    font-size: 0.84rem;
+    line-height: 1.7;
+}
+
+.checkout-totals {
+    display: grid;
+    gap: 0.45rem;
+    margin: 0.2rem 0 0;
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--nv-border);
+}
+
+.checkout-totals > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.checkout-totals dt {
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+}
+
+.checkout-totals dd {
+    margin: 0;
+    font-size: 0.92rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.checkout-totals del {
+    color: var(--nv-faint);
+}
+
+.checkout-discount-note {
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: var(--nv-accent);
+    text-align: end;
+}
+
+.checkout-total-row {
+    padding-top: 0.5rem;
+    border-top: 1px dashed var(--nv-border);
+}
+
+.checkout-total-row dd {
+    font-size: 1.12rem;
+    color: var(--nv-heading);
+}
+
+.checkout-unavailable {
+    margin: 0;
+}
+
+/* Student orders list */
+
+.student-orders-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 1.2rem;
+}
+
+.student-orders-filter {
+    display: inline-flex;
+    align-items: center;
+    min-height: 38px;
+    padding: 0.35rem 0.85rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 999px;
+    background: var(--nv-surface);
+    color: var(--nv-muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.student-orders-filter.is-active,
+.student-orders-filter[aria-current="page"] {
+    border-color: transparent;
+    background: var(--nv-grad);
+    color: #ffffff;
+}
+
+.student-orders-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.student-order-card {
+    display: grid;
+    gap: 0.7rem;
+    padding: 1.15rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+    background: var(--nv-surface);
+    min-width: 0;
+}
+
+.student-order-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.student-order-card-id {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.student-order-number {
+    color: var(--nv-heading);
+    font-family: var(--nv-mono);
+    font-size: 0.86rem;
+    overflow-wrap: anywhere;
+}
+
+.student-order-date {
+    color: var(--nv-faint);
+    font-size: 0.76rem;
+}
+
+.student-order-course {
+    margin: 0;
+    font-size: 1.05rem;
+    line-height: 1.5;
+}
+
+.student-order-course a {
+    color: var(--nv-heading);
+    text-decoration: none;
+}
+
+.student-order-course a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.student-order-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.6rem;
+    margin: 0;
+}
+
+.student-order-meta dt {
+    color: var(--nv-faint);
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.student-order-meta dd {
+    margin: 0.15rem 0 0;
+    font-size: 0.88rem;
+}
+
+.student-order-amount {
+    color: var(--nv-heading);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.student-order-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.student-orders-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 1.4rem;
+    color: var(--nv-muted);
+    font-size: 0.84rem;
+}
+
+/* Student order detail */
+
+.order-detail-main,
+.order-detail-side {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.order-summary-card,
+.order-payment-card,
+.order-proof-card,
+.order-events-card {
+    padding: 1.25rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius-lg);
+    background: var(--nv-surface);
+}
+
+.order-summary-card {
+    display: grid;
+    gap: 0.8rem;
+}
+
+.order-summary-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.order-summary-label {
+    display: block;
+    color: var(--nv-faint);
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.order-summary-number {
+    display: block;
+    margin-top: 0.15rem;
+    color: var(--nv-heading);
+    font-family: var(--nv-mono);
+    font-size: 0.94rem;
+    overflow-wrap: anywhere;
+}
+
+.order-summary-course {
+    margin: 0;
+    font-size: 1.25rem;
+    line-height: 1.45;
+}
+
+.order-summary-course a {
+    color: var(--nv-heading);
+    text-decoration: none;
+}
+
+.order-summary-course a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.order-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem 1.2rem;
+    margin: 0;
+}
+
+.order-summary-grid dt {
+    color: var(--nv-faint);
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.order-summary-grid dd {
+    margin: 0.15rem 0 0;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.order-summary-amount {
+    color: var(--nv-heading);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.order-enrollment-note {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    color: var(--nv-muted);
+    font-size: 0.84rem;
+}
+
+.order-enrollment-note .nv-icon {
+    width: 16px;
+    height: 16px;
+    color: var(--nv-accent);
+}
+
+.order-summary-card .btn-nv {
+    justify-self: start;
+}
+
+.order-rejection {
+    padding: 0.8rem 0.95rem;
+    border: 1px solid rgba(248, 113, 113, 0.4);
+    border-radius: 12px;
+    background: rgba(248, 113, 113, 0.08);
+}
+
+.order-rejection strong {
+    display: block;
+    margin-bottom: 0.25rem;
+    color: #fca5a5;
+    font-size: 0.82rem;
+}
+
+[data-bs-theme="light"] .order-rejection {
+    background: #fef2f2;
+    border-color: #fecaca;
+}
+
+[data-bs-theme="light"] .order-rejection strong {
+    color: #b91c1c;
+}
+
+.order-rejection p {
+    margin: 0;
+    color: var(--nv-text);
+    font-size: 0.86rem;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+.order-summary-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.order-section-title {
+    margin: 0 0 0.7rem;
+    font-size: 1.02rem;
+}
+
+.order-payment-instructions,
+.order-payment-details p {
+    margin: 0;
+    color: var(--nv-text);
+    font-size: 0.88rem;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+}
+
+.order-payment-details {
+    margin-top: 0.75rem;
+    padding: 0.7rem 0.85rem;
+    border-radius: 12px;
+    background: var(--nv-surface-2);
+}
+
+.order-payment-details strong {
+    display: block;
+    margin-bottom: 0.2rem;
+    color: var(--nv-faint);
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.order-proof-list {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.order-proof-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 12px;
+    background: var(--nv-bg);
+}
+
+.order-proof-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    color: var(--nv-text);
+    font-size: 0.84rem;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.order-proof-link:hover {
+    color: var(--nv-accent);
+}
+
+.order-proof-form {
+    display: grid;
+    gap: 0.55rem;
+    margin-top: 0.9rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--nv-border);
+}
+
+.order-proof-label {
+    color: var(--nv-text);
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.order-proof-form input[type="file"] {
+    width: 100%;
+    min-height: 44px;
+    padding: 0.55rem;
+    border: 1px dashed var(--nv-border-strong);
+    border-radius: 12px;
+    background: var(--nv-bg);
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+}
+
+.order-proof-form .btn-nv {
+    justify-self: start;
+}
+
+.order-timeline {
+    display: grid;
+    gap: 0.8rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.order-timeline-item {
+    position: relative;
+    display: flex;
+    gap: 0.65rem;
+    padding-inline-start: 0.2rem;
+}
+
+.order-timeline-dot {
+    flex: 0 0 auto;
+    width: 9px;
+    height: 9px;
+    margin-top: 0.45rem;
+    border-radius: 50%;
+    background: var(--nv-grad);
+}
+
+.order-timeline-item strong {
+    display: block;
+    font-size: 0.84rem;
+}
+
+.order-timeline-item time {
+    display: block;
+    margin-top: 0.1rem;
+    color: var(--nv-faint);
+    font-size: 0.74rem;
+}
+
+/* Admin orders */
+
+.admin-orders,
+.admin-payment-methods {
+    display: grid;
+    gap: 1.2rem;
+}
+
+.admin-order-filters {
+    grid-template-columns: minmax(0, 1.7fr) repeat(3, minmax(0, 0.85fr)) auto;
+}
+
+.admin-order-number {
+    color: var(--nv-heading);
+    font-family: var(--nv-mono);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+}
+
+.admin-order-student {
+    display: block;
+    color: var(--nv-heading);
+    font-size: 0.88rem;
+}
+
+.admin-order-email {
+    display: block;
+    margin-top: 0.1rem;
+    color: var(--nv-faint);
+    font-size: 0.74rem;
+    overflow-wrap: anywhere;
+}
+
+.admin-order-detail-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem 1.1rem;
+    margin: 0;
+}
+
+.admin-order-detail-grid dt {
+    color: var(--nv-faint);
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.admin-order-detail-grid dd {
+    margin: 0.12rem 0 0;
+    font-size: 0.88rem;
+    overflow-wrap: anywhere;
+}
+
+/* Numeric values keep LTR order but must stay aligned with their RTL label. */
+[dir="rtl"] .order-summary-grid dd[dir="ltr"],
+[dir="rtl"] .admin-order-detail-grid dd[dir="ltr"] {
+    text-align: right;
+}
+
+.admin-order-detail-section {
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--nv-border);
+}
+
+.admin-order-detail-section h3 {
+    margin: 0 0 0.5rem;
+    font-size: 0.9rem;
+}
+
+.admin-order-proofs,
+.admin-order-events {
+    display: grid;
+    gap: 0.45rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.admin-order-proofs li,
+.admin-order-events li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 10px;
+    background: var(--nv-bg);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+}
+
+.admin-order-events li {
+    justify-content: flex-start;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.1rem;
+}
+
+.admin-order-loading {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 1rem 0;
+    color: var(--nv-accent);
+    font-size: 0.84rem;
+}
+
+.admin-order-dialog {
+    width: min(720px, 94vw);
+}
+
+.admin-order-reject-form {
+    display: grid;
+    gap: 0.7rem;
+}
+
+/* Payment methods admin */
+
+.admin-payment-methods-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.8rem 1rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 14px;
+    background: var(--nv-surface);
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+    line-height: 1.7;
+}
+
+.admin-payment-methods-note .nv-icon {
+    flex: 0 0 auto;
+    width: 17px;
+    height: 17px;
+    margin-top: 0.12rem;
+    color: var(--nv-accent);
+}
+
+.admin-payment-method-alt {
+    display: block;
+    margin-top: 0.1rem;
+    color: var(--nv-faint);
+    font-size: 0.74rem;
+}
+
+.admin-payment-method-slug {
+    padding: 0.15rem 0.35rem;
+    border-radius: 6px;
+    background: var(--nv-surface-2);
+    color: var(--nv-text);
+    font-family: var(--nv-mono);
+    font-size: 0.76rem;
+}
+
+.admin-payment-method-dialog {
+    width: min(680px, 94vw);
+}
+
+.admin-payment-method-form {
+    display: grid;
+    gap: 0.7rem;
+}
+
+@media (max-width: 1180px) {
+    .admin-order-filters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .admin-order-filters .admin-filter-actions {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 1024px) {
+    .checkout-layout,
+    .order-detail-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .student-orders-list {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 900px) {
+    .admin-order-filters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 720px) {
+    .student-order-stats,
+    .admin-order-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .order-summary-grid,
+    .admin-order-detail-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 560px) {
+    .checkout-form,
+    .checkout-side,
+    .order-summary-card,
+    .order-payment-card,
+    .order-proof-card,
+    .order-events-card {
+        padding: 1rem;
+    }
+
+    .admin-order-filters {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-order-filters .admin-filter-actions {
+        grid-column: auto;
+    }
+}
+
+@media (max-width: 390px) {
+    .admin-order-stats,
+    .student-order-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.55rem;
+    }
+
+    .admin-order-stat {
+        padding: 0.7rem 0.75rem;
+    }
+
+    .admin-order-stat strong {
+        font-size: 1.15rem;
+    }
+
+    .student-orders-filter {
+        min-height: 36px;
+        padding: 0.3rem 0.7rem;
+        font-size: 0.76rem;
+    }
+
+    .order-proof-item {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+

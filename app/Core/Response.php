@@ -69,7 +69,7 @@ final class Response
         $response = new self('', $status, array_merge([
             'Content-Type'   => $mime,
             'Content-Length' => $size === false ? '0' : (string) $size,
-            'Accept-Ranges'  => 'none',
+            'Accept-Ranges'  => 'bytes',
         ], $headers));
 
         $response->filePath = $path;
@@ -85,6 +85,55 @@ final class Response
     public function body(): string
     {
         return $this->body;
+    }
+
+    /**
+     * Parse a single `bytes=` Range header against a known file size.
+     *
+     * @return array{start: int, end: int, length: int}|null null when the
+     *         range is malformed, multi-part or cannot be satisfied.
+     */
+    private static function byteRange(int $size, string $header): ?array
+    {
+        if ($size <= 0
+            || preg_match('/^bytes=(\d*)-(\d*)$/i', trim($header), $match) !== 1
+        ) {
+            return null;
+        }
+
+        $startRaw = $match[1];
+        $endRaw   = $match[2];
+
+        if ($startRaw === '' && $endRaw === '') {
+            return null;
+        }
+
+        if ($startRaw === '') {
+            // Suffix range: the last N bytes.
+            $suffix = (int) $endRaw;
+
+            if ($suffix <= 0) {
+                return null;
+            }
+
+            $start = max(0, $size - $suffix);
+            $end   = $size - 1;
+        } else {
+            $start = (int) $startRaw;
+            $end   = $endRaw === '' ? $size - 1 : (int) $endRaw;
+        }
+
+        if ($start >= $size || $start > $end) {
+            return null;
+        }
+
+        $end = min($end, $size - 1);
+
+        return [
+            'start'  => $start,
+            'end'    => $end,
+            'length' => $end - $start + 1,
+        ];
     }
 
     /**
@@ -104,6 +153,38 @@ final class Response
 
     public function send(): void
     {
+        $fileSize = null;
+        $range    = null;
+
+        if ($this->filePath !== null && is_file($this->filePath)) {
+            $size = filesize($this->filePath);
+
+            if ($size !== false) {
+                $fileSize = $size;
+                $this->headers['Accept-Ranges'] = 'bytes';
+
+                $header = (string) ($_SERVER['HTTP_RANGE'] ?? '');
+
+                if ($header !== '') {
+                    $range = self::byteRange($size, $header);
+
+                    if ($range === null) {
+                        // Unsatisfiable or unsupported range: answer 416 and
+                        // never fall back to streaming the whole file.
+                        $this->status = 416;
+                        $this->headers['Content-Range']  = 'bytes */' . $size;
+                        $this->headers['Content-Length'] = '0';
+                    } else {
+                        $this->status = 206;
+                        $this->headers['Content-Range']  = 'bytes ' . $range['start'] . '-' . $range['end'] . '/' . $size;
+                        $this->headers['Content-Length'] = (string) $range['length'];
+                    }
+                } else {
+                    $this->headers['Content-Length'] = (string) $size;
+                }
+            }
+        }
+
         if (!headers_sent()) {
             // Apache (notably on Windows) turns status codes without a known
             // reason phrase into 500, so send the status line explicitly for
@@ -122,9 +203,35 @@ final class Response
         }
 
         if ($this->filePath !== null && is_file($this->filePath)) {
-            if ($_SERVER['REQUEST_METHOD'] !== 'HEAD') {
-                readfile($this->filePath);
+            if ($_SERVER['REQUEST_METHOD'] === 'HEAD' || $this->status === 416) {
+                return;
             }
+
+            if ($range !== null && $fileSize !== null) {
+                $handle = fopen($this->filePath, 'rb');
+
+                if ($handle !== false) {
+                    fseek($handle, $range['start']);
+                    $remaining = $range['length'];
+
+                    while ($remaining > 0 && !feof($handle)) {
+                        $chunk = fread($handle, min(8192, $remaining));
+
+                        if ($chunk === false || $chunk === '') {
+                            break;
+                        }
+
+                        echo $chunk;
+                        $remaining -= strlen($chunk);
+                    }
+
+                    fclose($handle);
+
+                    return;
+                }
+            }
+
+            readfile($this->filePath);
 
             return;
         }

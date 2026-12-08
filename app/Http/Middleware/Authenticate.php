@@ -19,6 +19,15 @@ final class Authenticate
     public function __invoke(array $params, callable $next): Response
     {
         if (!Auth::check()) {
+            if (Request::isAjax()) {
+                return Response::json([
+                    'ok'    => false,
+                    'error' => ['code' => 'guest', 'message' => (string) __('student.errors.guest')],
+                ], 401)
+                    ->withHeader('Cache-Control', 'no-store, private')
+                    ->withHeader('X-Robots-Tag', 'noindex, nofollow');
+            }
+
             $target = Request::path();
             $query  = (string) ($_SERVER['QUERY_STRING'] ?? '');
 

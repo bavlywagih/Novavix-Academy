@@ -77,7 +77,7 @@ final class AuthController extends Controller
 
         flash_set('success', 'auth.flash.logged_in');
 
-        return $this->redirect($next !== null ? base_url() . $next : url('account'));
+        return $this->redirect($next !== null ? base_url() . $next : Auth::homeUrl());
     }
 
     public function registerForm(): Response
@@ -86,12 +86,15 @@ final class AuthController extends Controller
             'seo'       => $this->seo(__('auth.register.title'), __('auth.register.lead')),
             'old'       => ['first_name' => '', 'last_name' => '', 'email' => ''],
             'errors'    => [],
+            'next'      => safe_next_path((string) Request::query('next', '')) ?? '',
             'bodyClass' => 'page-auth',
         ]);
     }
 
     public function register(): Response
     {
+        $next = safe_next_path(Request::string('next'));
+
         $data = [
             'first_name'            => (string) Request::post('first_name', ''),
             'last_name'             => (string) Request::post('last_name', ''),
@@ -111,6 +114,7 @@ final class AuthController extends Controller
                 'seo'       => $this->seo(__('auth.register.title'), __('auth.register.lead')),
                 'old'       => $data,
                 'errors'    => ['form' => __('auth.errors.rate_limited', ['minutes' => $minutes])],
+                'next'      => $next ?? '',
                 'bodyClass' => 'page-auth',
             ], 429);
         }
@@ -122,6 +126,7 @@ final class AuthController extends Controller
                 'seo'       => $this->seo(__('auth.register.title'), __('auth.register.lead')),
                 'old'       => $data,
                 'errors'    => $this->errorMessages($result['errors'] ?? []),
+                'next'      => $next ?? '',
                 'bodyClass' => 'page-auth',
             ], 422);
         }
@@ -129,7 +134,7 @@ final class AuthController extends Controller
         Auth::loginById((int) $result['id']);
         flash_set('success', 'auth.flash.registered');
 
-        return $this->redirect(url('account'));
+        return $this->redirect($next !== null ? base_url() . $next : Auth::homeUrl());
     }
 
     public function logout(): Response

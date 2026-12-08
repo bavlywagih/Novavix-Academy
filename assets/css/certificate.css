@@ -1,0 +1,550 @@
+/* ============================================================
+   Novavix Academy — Certificate sheet + verification page
+   Standalone layout: never inherits the site dark theme.
+   Official palette: ivory paper, ink text, warm gold accents.
+   ============================================================ */
+
+:root {
+    --cert-paper: #fbf7ee;
+    --cert-paper-edge: #f1e8d6;
+    --cert-ink: #1c2136;
+    --cert-ink-soft: #3c4257;
+    --cert-muted: #6d6a62;
+    --cert-gold: #b1873f;
+    --cert-gold-soft: #d8b877;
+    --cert-gold-line: rgba(177, 135, 63, 0.45);
+    --cert-navy: #1b2141;
+    --cert-frame: #c8a25c;
+    --cert-font: "Rubik", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+.certificate-page {
+    margin: 0;
+    min-height: 100vh;
+    background: #14151d;
+    color: #f4f1e8;
+    font-family: var(--cert-font);
+    -webkit-font-smoothing: antialiased;
+}
+
+.certificate-page *,
+.certificate-page *::before,
+.certificate-page *::after {
+    box-sizing: border-box;
+}
+
+/* Toolbar (screen only) */
+
+.certificate-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    padding: 0.7rem 1rem;
+    background: rgba(20, 21, 29, 0.94);
+    border-bottom: 1px solid rgba(216, 184, 119, 0.22);
+    backdrop-filter: blur(6px);
+}
+
+.certificate-toolbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    max-width: 1180px;
+    margin: 0 auto;
+    flex-wrap: wrap;
+}
+
+.certificate-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.certificate-tool,
+.certificate-print {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 42px;
+    padding: 0.5rem 0.95rem;
+    border-radius: 10px;
+    font-family: inherit;
+    font-size: 0.86rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.certificate-tool {
+    border: 1px solid rgba(216, 184, 119, 0.3);
+    background: transparent;
+    color: #e9e2d2;
+}
+
+.certificate-tool:hover,
+.certificate-tool:focus-visible {
+    border-color: var(--cert-gold-soft);
+    color: #fff;
+}
+
+.certificate-print {
+    border: 1px solid transparent;
+    background: linear-gradient(135deg, #c9a45c, #a97c34);
+    color: #1c1508;
+}
+
+.certificate-print:hover,
+.certificate-print:focus-visible {
+    background: linear-gradient(135deg, #d8b877, #b98b41);
+}
+
+.certificate-locale {
+    display: inline-flex;
+    padding: 3px;
+    border: 1px solid rgba(216, 184, 119, 0.28);
+    border-radius: 10px;
+    gap: 2px;
+}
+
+.certificate-lang {
+    min-width: 40px;
+    min-height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 7px;
+    color: #bfb8a7;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.certificate-lang.is-active {
+    background: rgba(216, 184, 119, 0.16);
+    color: #f6eeda;
+}
+
+/* Stage + sheet */
+
+.certificate-stage {
+    width: 100%;
+    padding: clamp(1rem, 3vw, 2.4rem) clamp(0.75rem, 3vw, 2rem);
+    display: flex;
+    justify-content: center;
+}
+
+.certificate-sheet {
+    position: relative;
+    width: min(1120px, 100%);
+    aspect-ratio: 297 / 210;
+    padding: clamp(1.2rem, 3.2vw, 3rem) clamp(1.3rem, 3.8vw, 3.6rem);
+    display: flex;
+    flex-direction: column;
+    background: var(--cert-paper);
+    background-image:
+        radial-gradient(circle at 18% 12%, rgba(216, 184, 119, 0.16), transparent 46%),
+        radial-gradient(circle at 82% 88%, rgba(27, 33, 65, 0.06), transparent 52%);
+    color: var(--cert-ink);
+    border-radius: 4px;
+    box-shadow: 0 26px 70px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
+.certificate-frame {
+    position: absolute;
+    inset: clamp(0.55rem, 1.5vw, 0.95rem);
+    border: 2px solid var(--cert-frame);
+    border-radius: 2px;
+    pointer-events: none;
+}
+
+.certificate-frame::after {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border: 1px solid var(--cert-gold-line);
+}
+
+/* Header */
+
+.certificate-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: clamp(0.4rem, 1.2vw, 0.9rem);
+    border-bottom: 1px solid var(--cert-gold-line);
+}
+
+.certificate-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.certificate-mark {
+    width: clamp(38px, 4.4vw, 54px);
+    height: auto;
+    flex: 0 0 auto;
+}
+
+.certificate-brand-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1;
+}
+
+.certificate-brand-word {
+    font-size: clamp(0.9rem, 1.5vw, 1.15rem);
+    font-weight: 800;
+    letter-spacing: 0.24em;
+    color: var(--cert-navy);
+}
+
+.certificate-brand-sub {
+    margin-top: 0.25rem;
+    font-size: clamp(0.55rem, 0.9vw, 0.66rem);
+    font-weight: 600;
+    letter-spacing: 0.42em;
+    color: var(--cert-gold);
+}
+
+.certificate-academy {
+    margin: 0;
+    font-size: clamp(0.7rem, 1.1vw, 0.85rem);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--cert-ink-soft);
+    text-align: end;
+}
+
+/* Body */
+
+.certificate-body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: clamp(0.6rem, 1.8vw, 1.4rem) 0;
+}
+
+.certificate-kicker {
+    margin: 0 0 clamp(0.5rem, 1.4vw, 1rem);
+    font-size: clamp(1rem, 2.6vw, 2rem);
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--cert-gold);
+}
+
+.certificate-presented,
+.certificate-completed {
+    margin: 0;
+    font-size: clamp(0.68rem, 1.1vw, 0.86rem);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--cert-muted);
+}
+
+.certificate-name {
+    margin: clamp(0.45rem, 1.2vw, 0.85rem) 0;
+    max-width: 100%;
+    font-size: clamp(1.7rem, 5.4vw, 3.9rem);
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--cert-navy);
+    overflow-wrap: anywhere;
+}
+
+.certificate-course {
+    margin: clamp(0.4rem, 1vw, 0.75rem) 0 0;
+    max-width: 92%;
+    font-size: clamp(1rem, 2.3vw, 1.65rem);
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--cert-ink);
+    overflow-wrap: anywhere;
+}
+
+.certificate-instructor {
+    margin: clamp(0.55rem, 1.4vw, 1rem) 0 0;
+    font-size: clamp(0.72rem, 1.05vw, 0.85rem);
+    color: var(--cert-muted);
+}
+
+.certificate-instructor strong {
+    color: var(--cert-ink-soft);
+    font-weight: 600;
+}
+
+/* Seal */
+
+.certificate-seal {
+    position: absolute;
+    inset-inline-end: clamp(1.6rem, 4.2vw, 3.4rem);
+    top: 44%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    width: clamp(64px, 9vw, 104px);
+    color: var(--cert-gold);
+    text-align: center;
+    pointer-events: none;
+}
+
+.certificate-seal-ring {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 2px solid var(--cert-gold);
+    box-shadow: inset 0 0 0 4px var(--cert-paper), inset 0 0 0 5px var(--cert-gold-line);
+}
+
+.certificate-seal-icon {
+    width: 46%;
+    height: 46%;
+}
+
+.certificate-seal-text {
+    font-size: clamp(0.48rem, 0.8vw, 0.6rem);
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+/* Footer */
+
+.certificate-foot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 1rem;
+    padding-top: clamp(0.5rem, 1.2vw, 0.9rem);
+    border-top: 1px solid var(--cert-gold-line);
+}
+
+.certificate-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: clamp(0.58rem, 0.9vw, 0.72rem);
+    color: var(--cert-muted);
+}
+
+.certificate-meta strong {
+    font-size: clamp(0.72rem, 1.1vw, 0.86rem);
+    color: var(--cert-ink);
+    letter-spacing: 0.03em;
+}
+
+/* LTR values keep their direction but follow the RTL column alignment. */
+[dir="rtl"] .certificate-meta strong[dir="ltr"] {
+    text-align: right;
+}
+
+.certificate-meta.is-end {
+    align-items: flex-end;
+    text-align: end;
+}
+
+.certificate-sign {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    text-align: center;
+}
+
+.certificate-sign-line {
+    width: 72%;
+    height: 1px;
+    margin-bottom: 0.3rem;
+    background: var(--cert-ink-soft);
+    opacity: 0.5;
+}
+
+.certificate-sign strong {
+    font-size: clamp(0.72rem, 1.1vw, 0.9rem);
+    color: var(--cert-navy);
+}
+
+.certificate-sign small {
+    font-size: clamp(0.58rem, 0.9vw, 0.7rem);
+    color: var(--cert-muted);
+}
+
+.certificate-verify {
+    margin-top: clamp(0.3rem, 0.8vw, 0.55rem);
+    font-size: clamp(0.55rem, 0.85vw, 0.68rem);
+    color: var(--cert-muted);
+    text-align: center;
+    word-break: break-all;
+}
+
+.certificate-verify a {
+    color: var(--cert-ink-soft);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+/* Screen hint */
+
+.certificate-hint {
+    max-width: 760px;
+    margin: 0 auto 2rem;
+    padding: 0 1rem;
+    color: #9d9789;
+    font-size: 0.8rem;
+    text-align: center;
+    line-height: 1.7;
+}
+
+/* Responsive: stack the sheet on narrow screens, keep the hierarchy */
+
+@media (max-width: 760px) {
+    .certificate-sheet {
+        aspect-ratio: auto;
+        min-height: 0;
+        padding: 1.4rem 1.15rem 1.2rem;
+    }
+
+    .certificate-head {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.5rem;
+    }
+
+    .certificate-academy {
+        text-align: start;
+        padding-inline-start: calc(clamp(38px, 4.4vw, 54px) + 0.65rem);
+    }
+
+    .certificate-seal {
+        position: static;
+        transform: none;
+        flex-direction: row;
+        justify-content: center;
+        width: auto;
+        margin: 0.4rem auto 0.6rem;
+        gap: 0.6rem;
+    }
+
+    .certificate-seal-ring {
+        width: 52px;
+    }
+
+    .certificate-foot {
+        grid-template-columns: 1fr;
+        gap: 0.85rem;
+        text-align: start;
+    }
+
+    .certificate-meta.is-end {
+        align-items: flex-start;
+        text-align: start;
+    }
+
+    .certificate-sign {
+        align-items: flex-start;
+        text-align: start;
+    }
+
+    .certificate-sign-line {
+        width: 55%;
+    }
+}
+
+/* Print: A4 landscape, one sheet, official colours */
+
+@page {
+    size: A4 landscape;
+    margin: 0;
+}
+
+@media print {
+    html,
+    body.certificate-page {
+        background: #ffffff !important;
+        color: #000000;
+    }
+
+    .certificate-page {
+        min-height: auto;
+    }
+
+    .certificate-toolbar,
+    .certificate-hint {
+        display: none !important;
+    }
+
+    .certificate-stage {
+        padding: 0;
+        display: block;
+    }
+
+    .certificate-sheet {
+        width: 297mm;
+        height: 210mm;
+        aspect-ratio: auto;
+        border-radius: 0;
+        box-shadow: none;
+        padding: 14mm 17mm 12mm;
+        overflow: hidden;
+        break-inside: avoid;
+        page-break-inside: avoid;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    .certificate-frame {
+        inset: 7mm;
+        border-width: 1.4pt;
+    }
+
+    .certificate-sheet,
+    .certificate-sheet * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+        color-adjust: exact;
+    }
+
+    .certificate-name {
+        font-size: 32pt;
+    }
+
+    .certificate-kicker {
+        font-size: 15pt;
+    }
+
+    .certificate-course {
+        font-size: 14pt;
+    }
+
+    .certificate-brand-word {
+        font-size: 11pt;
+    }
+
+    .certificate-brand-sub {
+        font-size: 7pt;
+    }
+
+    .certificate-seal {
+        width: 26mm;
+    }
+
+    .certificate-verify a {
+        color: inherit;
+    }
+}

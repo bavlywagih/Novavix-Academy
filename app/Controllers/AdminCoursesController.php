@@ -11,6 +11,7 @@ use App\Services\AdminCourseCategories;
 use App\Services\AdminCourses;
 use App\Services\Auth;
 use App\Services\CourseMedia;
+use App\Services\CoursePricing;
 use Throwable;
 
 /**
@@ -36,6 +37,8 @@ final class AdminCoursesController extends Controller
         'duration',
         'price',
         'discount_price',
+        'discount_starts_at',
+        'discount_ends_at',
         'is_free',
         'is_featured',
         'instructor_id',
@@ -486,11 +489,12 @@ final class AdminCoursesController extends Controller
     {
         $status = (string) ($item['status'] ?? AdminCourses::STATUS_DRAFT);
         $level  = (string) ($item['level'] ?? AdminCourses::LEVEL_BEGINNER);
-        $price  = self::nullableString($item['price'] ?? null);
-        $discount = self::nullableString($item['discount_price'] ?? null);
-        $finalPrice = $discount ?? $price;
-        $imageUrl   = self::nullableString($item['image_url'] ?? null);
         $isFree     = (bool) ($item['is_free'] ?? false);
+        $pricing    = CoursePricing::effective($item);
+        $finalPrice = $pricing['amount'];
+        $price      = $pricing['price'];
+        $discount   = $pricing['discount_active'] ? $pricing['discount'] : null;
+        $imageUrl   = self::nullableString($item['image_url'] ?? null);
         $coverUrl   = (string) ($item['cover_url'] ?? '');
 
         $titleAr = (string) ($item['title_ar'] ?? '');
@@ -522,6 +526,8 @@ final class AdminCoursesController extends Controller
                 : ($finalPrice === null ? '' : self::money($finalPrice)),
             'price_original'   => !$isFree && $discount !== null && $price !== null ? self::money($price) : '',
             'has_discount'     => !$isFree && $discount !== null && $price !== null,
+            'discount_starts_at' => (string) ($item['discount_starts_at'] ?? ''),
+            'discount_ends_at'   => (string) ($item['discount_ends_at'] ?? ''),
             'is_free'          => $isFree,
             'is_featured'      => (bool) ($item['is_featured'] ?? false),
             'views_count'      => (int) ($item['views_count'] ?? 0),
@@ -703,6 +709,9 @@ final class AdminCoursesController extends Controller
             'price_format'            => 'admin.courses.errors.price_format',
             'discount_price'          => 'admin.courses.errors.discount_price',
             'discount_without_price'  => 'admin.courses.errors.discount_without_price',
+            'discount_date_without_discount' => 'admin.courses.errors.discount_date_without_discount',
+            'date_format'             => 'admin.courses.errors.date_format',
+            'date_order'              => 'admin.courses.errors.date_order',
             'invalid_option'          => 'admin.courses.errors.invalid_option',
             'url_format'              => 'admin.courses.errors.image_url',
             'image_format'            => 'admin.courses.errors.image_invalid',

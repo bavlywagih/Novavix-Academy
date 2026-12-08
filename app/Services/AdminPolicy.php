@@ -41,6 +41,9 @@ final class AdminPolicy
     public const PERM_USERS_VIEW   = 'users.view';
     public const PERM_USERS_MANAGE = 'users.manage';
     public const PERM_ROLES_MANAGE = 'roles.manage';
+    public const PERM_COURSES_VIEW = 'courses.view';
+    public const PERM_ORDERS_REVIEW = 'orders.review';
+    public const PERM_SETTINGS_MANAGE = 'settings.manage';
 
     /**
      * Test runners may define this constant only through
@@ -177,6 +180,42 @@ final class AdminPolicy
 
         return self::canAccessAdmin($actor, $permissions)
             && in_array(self::PERM_USERS_MANAGE, $permissions, true);
+    }
+
+    /**
+     * @param array<string, mixed> $actor
+     * @param array<int, string>|null $permissions
+     */
+    public static function canViewCourses(array $actor, ?array $permissions = null): bool
+    {
+        $permissions ??= self::permissions($actor);
+
+        return self::canAccessAdmin($actor, $permissions)
+            && in_array(self::PERM_COURSES_VIEW, $permissions, true);
+    }
+
+    /**
+     * @param array<string, mixed> $actor
+     * @param array<int, string>|null $permissions
+     */
+    public static function canReviewOrders(array $actor, ?array $permissions = null): bool
+    {
+        $permissions ??= self::permissions($actor);
+
+        return self::canAccessAdmin($actor, $permissions)
+            && in_array(self::PERM_ORDERS_REVIEW, $permissions, true);
+    }
+
+    /**
+     * @param array<string, mixed> $actor
+     * @param array<int, string>|null $permissions
+     */
+    public static function canManageSettings(array $actor, ?array $permissions = null): bool
+    {
+        $permissions ??= self::permissions($actor);
+
+        return self::canAccessAdmin($actor, $permissions)
+            && in_array(self::PERM_SETTINGS_MANAGE, $permissions, true);
     }
 
     /**

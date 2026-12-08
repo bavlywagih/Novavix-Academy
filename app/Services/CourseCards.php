@@ -32,9 +32,10 @@ final class CourseCards
             $id         = (int) ($item['id'] ?? 0);
             $slug       = (string) ($item['slug'] ?? '');
             $isFree     = (bool) ($item['is_free'] ?? false);
-            $price      = self::nullable($item['price'] ?? null);
-            $discount   = self::nullable($item['discount_price'] ?? null);
-            $finalPrice = $discount ?? $price;
+            $pricing    = CoursePricing::effective($item);
+            $price      = $pricing['price'];
+            $discount   = $pricing['discount_active'] ? $pricing['discount'] : null;
+            $finalPrice = $pricing['amount'];
             $level      = (string) ($item['level'] ?? '');
             $seconds    = max(0, (int) ($item['total_seconds'] ?? 0));
             $lessons    = max(0, (int) ($item['lesson_count'] ?? 0));

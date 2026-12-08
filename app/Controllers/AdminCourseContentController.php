@@ -9,6 +9,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Services\AdminCourseContent;
 use App\Services\Auth;
+use App\Services\CourseBlocks;
 use Throwable;
 
 /**
@@ -46,6 +47,7 @@ final class AdminCourseContentController extends Controller
             'course'     => (array) ($tree['course'] ?? []),
             'sections'   => (array) ($tree['sections'] ?? []),
             'canManage'  => Auth::can('courses.manage'),
+            'blocksSupported' => (bool) ($tree['blocks_supported'] ?? false),
             'bodyClass'  => 'page-admin page-admin-course-content',
         ]));
     }
@@ -74,6 +76,7 @@ final class AdminCourseContentController extends Controller
         return $this->json(['ok' => true, 'data' => [
             'course'   => $result['course'],
             'sections' => $result['sections'],
+            'blocks_supported' => (bool) ($result['blocks_supported'] ?? false),
         ]]);
     }
 
@@ -199,6 +202,57 @@ final class AdminCourseContentController extends Controller
         });
     }
 
+    /** @param array<string, string> $params */
+    public function createBlock(array $params): Response
+    {
+        return $this->write($params, static function (int $actorId, int $courseId) use ($params): array {
+            return CourseBlocks::create(
+                $actorId,
+                $courseId,
+                (int) ($params['lessonId'] ?? 0),
+                self::blockInput()
+            );
+        });
+    }
+
+    /** @param array<string, string> $params */
+    public function updateBlock(array $params): Response
+    {
+        return $this->write($params, static function (int $actorId, int $courseId) use ($params): array {
+            return CourseBlocks::update(
+                $actorId,
+                $courseId,
+                (int) ($params['blockId'] ?? 0),
+                self::blockInput()
+            );
+        });
+    }
+
+    /** @param array<string, string> $params */
+    public function deleteBlock(array $params): Response
+    {
+        return $this->write($params, static function (int $actorId, int $courseId) use ($params): array {
+            return CourseBlocks::delete(
+                $actorId,
+                $courseId,
+                (int) ($params['blockId'] ?? 0)
+            );
+        });
+    }
+
+    /** @param array<string, string> $params */
+    public function moveBlock(array $params): Response
+    {
+        return $this->write($params, static function (int $actorId, int $courseId) use ($params): array {
+            return CourseBlocks::move(
+                $actorId,
+                $courseId,
+                (int) ($params['blockId'] ?? 0),
+                (string) Request::post('direction', '')
+            );
+        });
+    }
+
     /**
      * @param array<string, string> $params
      * @param callable(int, int): array<string, mixed> $operation
@@ -237,7 +291,7 @@ final class AdminCourseContentController extends Controller
     {
         $reason = (string) ($result['reason'] ?? '');
 
-        if ($reason === 'not_found') {
+        if ($reason === 'not_found' || $reason === 'unavailable') {
             return $this->jsonError('not_found', __('admin.course_content.errors.not_found'), 404);
         }
 
@@ -252,6 +306,18 @@ final class AdminCourseContentController extends Controller
                 422,
                 $this->validationFields((array) ($result['errors'] ?? []))
             );
+        }
+
+        if ($reason === 'too_many_blocks') {
+            return $this->jsonError(
+                'too_many_blocks',
+                __('admin.course_content.errors.too_many_blocks'),
+                422
+            );
+        }
+
+        if ($reason === 'invalid_direction') {
+            return $this->jsonError('invalid_direction', __('admin.course_content.errors.validation'), 422);
         }
 
         return $this->jsonError('forbidden', __('admin.course_content.errors.forbidden'), 403);
@@ -288,6 +354,9 @@ final class AdminCourseContentController extends Controller
             'encode_failed'     => 'admin.course_content.errors.file_failed',
             'upload_failed'     => 'admin.course_content.errors.file_failed',
             'invalid_file'      => 'admin.course_content.errors.invalid_type',
+            'file_not_ready'    => 'admin.course_content.errors.file_not_ready',
+            'duplicate_image'   => 'admin.course_content.errors.duplicate_image',
+            'invalid_count'     => 'admin.course_content.errors.invalid_count',
             'store_failed'      => 'admin.course_content.errors.file_failed',
         ];
 
@@ -318,6 +387,24 @@ final class AdminCourseContentController extends Controller
             'duration_seconds' => Request::post('duration_seconds', ''),
             'is_free'          => Request::post('is_free', '0'),
             'is_visible'       => Request::post('is_visible', '1'),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private static function blockInput(): array
+    {
+        $images = Request::post('images', []);
+
+        return [
+            'type'        => Request::post('type', 'text'),
+            'title_ar'    => Request::post('title_ar', ''),
+            'title_en'    => Request::post('title_en', ''),
+            'body_ar'     => Request::post('body_ar', ''),
+            'body_en'     => Request::post('body_en', ''),
+            'youtube_url' => Request::post('youtube_url', ''),
+            'file_id'     => Request::post('file_id', ''),
+            'is_visible'  => Request::post('is_visible', '1'),
+            'images'      => is_array($images) ? array_slice(array_values($images), 0, CourseBlocks::MAX_GALLERY) : [],
         ];
     }
 

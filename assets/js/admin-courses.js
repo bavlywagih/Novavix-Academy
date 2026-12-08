@@ -599,8 +599,17 @@
         }
     }
 
-    function setField(name, value) {
-        if (!form) {
+    function dateInputValue(value) {
+        if (value === null || value === undefined || value === '') {
+            return '';
+        }
+
+        var match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+        return match ? match[3] + '/' + match[2] + '/' + match[1] : String(value);
+    }
+
+    function setField(name, value) {        if (!form) {
             return;
         }
 
@@ -806,6 +815,8 @@
             setField('duration', course.duration);
             setField('price', course.price === null ? '' : course.price);
             setField('discount_price', course.discount_price === null ? '' : course.discount_price);
+            setField('discount_starts_at', dateInputValue(course.discount_starts_at));
+            setField('discount_ends_at', dateInputValue(course.discount_ends_at));
             setField('status', course.status);
             setField('instructor_id', course.instructor_id === null || course.instructor_id === undefined ? '' : course.instructor_id);
             setField('sort_order', course.sort_order === null || course.sort_order === undefined ? '0' : course.sort_order);

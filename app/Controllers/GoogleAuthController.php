@@ -185,7 +185,7 @@ final class GoogleAuthController extends Controller
 
         flash_set('success', $result['created'] ? 'auth.flash.google_registered' : 'auth.flash.google_logged_in');
 
-        return $this->redirect($next !== null ? base_url() . $next : url('account', $locale));
+        return $this->redirect($next !== null ? base_url() . $next : Auth::homeUrl($locale));
     }
 
     public function unlink(): Response

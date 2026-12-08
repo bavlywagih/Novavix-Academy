@@ -202,8 +202,16 @@ if (!function_exists('asset')) {
     function asset(string $path): string
     {
         $version = (string) config('app.version', '1');
+        $relative = ltrim($path, '/');
+        $absolute = NV_BASE_PATH . '/' . $relative;
 
-        return base_url() . '/' . ltrim($path, '/') . '?v=' . rawurlencode($version);
+        // Cache-bust per file so UI fixes reach browsers even when the
+        // application version stays pinned. Missing files keep the app version.
+        if (is_file($absolute)) {
+            $version .= '-' . (string) filemtime($absolute);
+        }
+
+        return base_url() . '/' . $relative . '?v=' . rawurlencode($version);
     }
 }
 
@@ -327,6 +335,12 @@ if (!function_exists('icon')) {
             'database'   => '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/><path d="M4 11.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/>',
             'lock'       => '<rect x="4.5" y="10" width="15" height="10.5" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
             'play'       => '<path d="M8.5 5.5v13L19 12 8.5 5.5Z"/>',
+            'pause'      => '<rect x="7" y="5" width="3.4" height="14" rx="1"/><rect x="13.6" y="5" width="3.4" height="14" rx="1"/>',
+            'volume'     => '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z"/><path d="M16 9.2a4 4 0 0 1 0 5.6M18.5 6.7a7.5 7.5 0 0 1 0 10.6"/>',
+            'volume-x'   => '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z"/><path d="m16.5 9.5 4 5M20.5 9.5l-4 5"/>',
+            'maximize'   => '<path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/>',
+            'minimize'   => '<path d="M8 3v5H3M16 3v5h5M21 16h-5v5M3 16h5v5"/>',
+            'image'      => '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="m21 15.5-4.5-4.5L7 20"/>',
             'chevron-left' => '<path d="m15 18-6-6 6-6"/>',
             'chevron-right' => '<path d="m9 18 6-6-6-6"/>',
             'arrow-left' => '<path d="M19 12H5M11 6l-6 6 6 6"/>',
@@ -338,6 +352,12 @@ if (!function_exists('icon')) {
             'target'     => '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
             'route'      => '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H14a4 4 0 0 1 0 8H9a4 4 0 0 0 0 8h6.5"/>',
             'clock'      => '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+            'credit-card' => '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19"/><path d="M6 15h4"/>',
+            'wallet'     => '<path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h11.5A2.5 2.5 0 0 1 20 7.5v9A2.5 2.5 0 0 1 17.5 19H6a2.5 2.5 0 0 1-2.5-2.5v-9Z"/><path d="M3.5 9h17M15.5 14h2"/>',
+            'receipt'    => '<path d="M6 3.5h12V21l-2-1.5-2 1.5-2-1.5L10 21l-2-1.5L6 21V3.5Z"/><path d="M9.5 8h5M9.5 12h5M9.5 16h3"/>',
+            'upload'     => '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-3"/>',
+            'filter'     => '<path d="M3.5 5h17l-6.5 8v6l-4 2v-8L3.5 5Z"/>',
+            'x'          => '<path d="M6 6l12 12M18 6 6 18"/>',
             'grip'       => '<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>',
             'plus'       => '<path d="M12 5v14M5 12h14"/>',
             'chevron-up' => '<path d="m6 15 6-6 6 6"/>',

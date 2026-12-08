@@ -141,6 +141,15 @@ final class Auth
     }
 
     /**
+     * Where a signed-in account belongs after authentication. Students land
+     * on their learning dashboard; everyone else keeps the account page.
+     */
+    public static function homeUrl(?string $locale = null): string
+    {
+        return self::hasRole('student') ? url('student', $locale) : url('account', $locale);
+    }
+
+    /**
      * @param string|array<int, string> $roles
      */
     public static function hasRole($roles): bool

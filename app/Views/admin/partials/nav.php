@@ -10,6 +10,13 @@ $canViewUsers   = (bool) ($canViewUsers ?? false);
 $canViewCourses = (bool) ($canViewCourses ?? (
     \App\Services\Auth::check() && \App\Services\Auth::can('courses.view')
 ));
+$canReviewOrders = (bool) ($canReviewOrders ?? (
+    \App\Services\Auth::check() && \App\Services\Auth::can('orders.review')
+));
+$canManageSettings = (bool) ($canManageSettings ?? (
+    \App\Services\Auth::check() && \App\Services\Auth::can('settings.manage')
+));
+$ordersAvailable = \App\Services\OrderService::available();
 ?>
 <nav class="admin-subnav" aria-label="<?= e(__('admin.nav.label')) ?>">
     <a class="admin-subnav-link<?= $active === 'dashboard' ? ' is-active' : '' ?>"
@@ -33,6 +40,12 @@ $canViewCourses = (bool) ($canViewCourses ?? (
             <?= icon('layers', 'admin-subnav-icon') ?>
             <span><?= e(__('admin.nav.courses')) ?></span>
         </a>
+        <a class="admin-subnav-link<?= $active === 'certificates' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/certificates')) ?>"
+           <?= $active === 'certificates' ? 'aria-current="page"' : '' ?>>
+            <?= icon('award', 'admin-subnav-icon') ?>
+            <span><?= e(__('admin.nav.certificates')) ?></span>
+        </a>
         <a class="admin-subnav-link<?= $active === 'paths' ? ' is-active' : '' ?>"
            href="<?= e(url('admin/learning-paths')) ?>"
            <?= $active === 'paths' ? 'aria-current="page"' : '' ?>>
@@ -44,6 +57,22 @@ $canViewCourses = (bool) ($canViewCourses ?? (
            <?= $active === 'categories' ? 'aria-current="page"' : '' ?>>
             <?= icon('target', 'admin-subnav-icon') ?>
             <span><?= e(__('admin.nav.categories')) ?></span>
+        </a>
+    <?php endif; ?>
+    <?php if ($canReviewOrders && $ordersAvailable): ?>
+        <a class="admin-subnav-link<?= $active === 'orders' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/orders')) ?>"
+           <?= $active === 'orders' ? 'aria-current="page"' : '' ?>>
+            <?= icon('credit-card', 'admin-subnav-icon') ?>
+            <span><?= e(__('admin.nav.orders')) ?></span>
+        </a>
+    <?php endif; ?>
+    <?php if ($canManageSettings && $ordersAvailable): ?>
+        <a class="admin-subnav-link<?= $active === 'payment-methods' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/payment-methods')) ?>"
+           <?= $active === 'payment-methods' ? 'aria-current="page"' : '' ?>>
+            <?= icon('wallet', 'admin-subnav-icon') ?>
+            <span><?= e(__('admin.nav.payment_methods')) ?></span>
         </a>
     <?php endif; ?>
 </nav>

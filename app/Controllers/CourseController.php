@@ -10,8 +10,12 @@ use App\Core\Response;
 use App\Core\View;
 use App\Services\AdminCourseContent;
 use App\Services\AdminCourses;
+use App\Services\Auth;
 use App\Services\CourseCards;
 use App\Services\CourseCatalog;
+use App\Services\CoursePricing;
+use App\Services\OrderService;
+use App\Services\StudentLearning;
 use App\Services\YouTube;
 use Throwable;
 
@@ -110,7 +114,7 @@ final class CourseController extends Controller
             : null;
 
         try {
-            $result = AdminCourseContent::publicTree($slug, $lessonId);
+            $result = AdminCourseContent::publicTree($slug, $lessonId, (int) (Auth::id() ?? 0));
         } catch (Throwable $exception) {
             Logger::error('courses.show_failed', [
                 'slug'    => $slug,
@@ -175,6 +179,7 @@ final class CourseController extends Controller
             'selected'   => $selected,
             'lessonMissing' => (bool) ($result['lesson_missing'] ?? false),
             'schema'     => $this->courseSchema($view),
+            'student'    => $this->studentState((int) $view['id'], (string) $view['slug']),
             'bodyClass'  => 'page-course',
         ]));
     }
@@ -194,7 +199,7 @@ final class CourseController extends Controller
         $lessonId = (int) $rawId;
 
         try {
-            $result = AdminCourseContent::publicTree($slug, $lessonId);
+            $result = AdminCourseContent::publicTree($slug, $lessonId, (int) (Auth::id() ?? 0));
         } catch (Throwable $exception) {
             Logger::error('courses.lesson_failed', [
                 'slug'    => $slug,
@@ -261,6 +266,31 @@ final class CourseController extends Controller
 
         $media = $this->lessonMedia($lesson);
 
+        $student = $this->studentState((int) $view['id'], (string) $view['slug']);
+
+        if ($student['enrolled'] && isset($student['user_id'])) {
+            $userId = (int) $student['user_id'];
+
+            try {
+                StudentLearning::recordView($userId, $lessonId);
+                $state = StudentLearning::lessonState($userId, $lessonId);
+
+                $student['completed']  = $state['completed'];
+                $student['position']   = $state['position'];
+                $student['progress']   = StudentLearning::courseProgress($userId, (int) $view['id']);
+            } catch (Throwable $exception) {
+                Logger::error('courses.lesson_view_failed', [
+                    'user_id'   => $userId,
+                    'lesson_id' => $lessonId,
+                    'message'   => $exception->getMessage(),
+                ]);
+            }
+
+            if ($media['embed_url'] !== null) {
+                $media['embed_url'] .= '&enablejsapi=1&origin=' . rawurlencode($this->origin());
+            }
+        }
+
         $seo = $this->seo(
             $lesson['title'] . ' — ' . $view['title'],
             $lesson['description'] !== '' ? $lesson['description'] : $view['summary'],
@@ -277,8 +307,96 @@ final class CourseController extends Controller
             'total'        => count($available),
             'previous'     => $previous,
             'next'         => $next,
+            'student'      => $student,
             'bodyClass'    => 'page-course page-course-player',
         ]));
+    }
+
+    /**
+     * Enrollment and progress of the signed-in visitor for one course.
+     * Guests get only the URLs needed for the sign-in prompts.
+     *
+     * @return array<string, mixed>
+     */
+    private function studentState(int $courseId, string $slug): array
+    {
+        $loginNext = '?next=' . rawurlencode(Request::path());
+
+        $state = [
+            'authenticated'       => false,
+            'enrolled'            => false,
+            'user_id'             => 0,
+            'completed'           => false,
+            'position'            => 0,
+            'progress'            => null,
+            'completed_lesson_ids' => [],
+            'resume_url'          => url('courses/' . $slug),
+            'dashboard_url'       => url('student'),
+            'enroll_url'          => url('student/enroll'),
+            'login_url'           => url('login') . $loginNext,
+            'register_url'        => url('register') . $loginNext,
+        ];
+
+        $user = Auth::user();
+
+        if ($user === null) {
+            return $state;
+        }
+
+        $state['authenticated'] = true;
+        $state['user_id']       = (int) $user['id'];
+
+        if ($courseId <= 0) {
+            return $state;
+        }
+
+        try {
+            $enrollment = StudentLearning::enrollment((int) $user['id'], $courseId);
+        } catch (Throwable $exception) {
+            Logger::error('courses.student_state_failed', [
+                'user_id'   => (int) $user['id'],
+                'course_id' => $courseId,
+                'message'   => $exception->getMessage(),
+            ]);
+
+            return $state;
+        }
+
+        if ($enrollment === null) {
+            return $state;
+        }
+
+        $state['enrolled'] = true;
+
+        try {
+            $progress = StudentLearning::courseProgress((int) $user['id'], $courseId);
+            $state['progress'] = $progress;
+            $state['completed_lesson_ids'] = StudentLearning::completedLessonIds((int) $user['id'], $courseId);
+
+            $resume = $progress['resume_lesson_id'];
+
+            if ($resume !== null) {
+                $state['resume_url'] = url('courses/' . $slug . '/lesson/' . (int) $resume);
+            }
+        } catch (Throwable $exception) {
+            Logger::error('courses.student_progress_failed', [
+                'user_id'   => (int) $user['id'],
+                'course_id' => $courseId,
+                'message'   => $exception->getMessage(),
+            ]);
+        }
+
+        return $state;
+    }
+
+    private function origin(): string
+    {
+        $parts  = parse_url(base_url());
+        $scheme = is_array($parts) ? (string) ($parts['scheme'] ?? 'https') : 'https';
+        $host   = is_array($parts) ? (string) ($parts['host'] ?? 'localhost') : 'localhost';
+        $port   = is_array($parts) && isset($parts['port']) ? ':' . (int) $parts['port'] : '';
+
+        return $scheme . '://' . $host . $port;
     }
 
     /**
@@ -288,9 +406,10 @@ final class CourseController extends Controller
     private function courseView(array $course): array
     {
         $isFree     = (bool) ($course['is_free'] ?? false);
-        $price      = $this->nullablePrice($course['price'] ?? null);
-        $discount   = $this->nullablePrice($course['discount_price'] ?? null);
-        $finalPrice = $discount ?? $price;
+        $pricing    = CoursePricing::effective($course);
+        $price      = $pricing['price'];
+        $discount   = $pricing['discount_active'] ? $pricing['discount'] : null;
+        $finalPrice = $pricing['amount'];
         $level      = (string) ($course['level'] ?? '');
         $seconds    = max(0, (int) ($course['total_seconds'] ?? 0));
         $lessons    = max(0, (int) ($course['lesson_count'] ?? 0));
@@ -333,6 +452,14 @@ final class CourseController extends Controller
             'price_original'  => !$isFree && $discount !== null && $price !== null ? $this->money($price) : '',
             'has_discount'    => !$isFree && $discount !== null && $price !== null,
             'price_value'     => $finalPrice,
+            'discount_active' => (bool) $pricing['discount_active'],
+            'discount_until'  => $pricing['discount_active'] && $pricing['ends_at'] !== null
+                ? CoursePricing::displayDate($pricing['ends_at'])
+                : null,
+            'purchasable'     => !$isFree && $finalPrice !== null && OrderService::available(),
+            'checkout_url'    => !$isFree
+                ? url('student/checkout/' . (string) ($course['slug'] ?? ''))
+                : '',
             'cover_url'       => (string) ($course['cover_url'] ?? ''),
             'instructor_name' => (string) ($course['instructor_name'] ?? ''),
             'instructor_initials' => $this->initials((string) ($course['instructor_name'] ?? '')),
@@ -353,6 +480,27 @@ final class CourseController extends Controller
             ? (int) $lesson['duration_seconds']
             : null;
 
+        $blocks = [];
+
+        foreach ((array) ($lesson['blocks'] ?? []) as $block) {
+            if (!is_array($block)) {
+                continue;
+            }
+
+            if ((string) ($block['type'] ?? '') === 'youtube') {
+                $embed = YouTube::embedUrlForId((string) ($block['youtube_id'] ?? ''));
+
+                if ($embed === null) {
+                    continue;
+                }
+
+                $block['embed_url'] = $embed
+                    . '&enablejsapi=1&origin=' . rawurlencode($this->origin());
+            }
+
+            $blocks[] = $block;
+        }
+
         return [
             'id'             => $id,
             'title'          => $this->localized($lesson, 'title_ar', 'title_en'),
@@ -364,6 +512,7 @@ final class CourseController extends Controller
             'locked'         => $locked,
             'content'        => $lesson['content'] ?? null,
             'files'          => (array) ($lesson['files'] ?? []),
+            'blocks'         => $blocks,
             'url'            => $locked
                 ? url('courses/' . $slug) . '?lesson=' . $id
                 : url('courses/' . $slug . '/lesson/' . $id),

@@ -98,7 +98,8 @@ final class AdminCourses
         if ($total > 0) {
             $rows = Database::fetchAll(
                 'SELECT c.id, c.title_ar, c.title_en, c.slug, c.summary_ar, c.summary_en,
-                        c.level, c.duration, c.price, c.discount_price, c.image_path,
+                        c.level, c.duration, c.price, c.discount_price,
+                        ' . CoursePricing::dateSelect('c') . ', c.image_path,
                         c.status, c.is_free, c.is_featured, c.views_count, c.sort_order, c.instructor_id,
                         c.created_at, c.updated_at,
                         i.first_name AS instructor_first_name,
@@ -189,7 +190,8 @@ final class AdminCourses
         if ($total > 0) {
             $rows = Database::fetchAll(
                 'SELECT c.id, c.title_ar, c.title_en, c.slug, c.summary_ar, c.summary_en,
-                        c.level, c.duration, c.price, c.discount_price, c.image_path,
+                        c.level, c.duration, c.price, c.discount_price,
+                        ' . CoursePricing::dateSelect('c') . ', c.image_path,
                         c.status, c.is_free, c.is_featured, c.views_count,
                         c.sort_order, c.instructor_id, c.created_at, c.updated_at,
                         i.first_name AS instructor_first_name,
@@ -392,34 +394,48 @@ final class AdminCourses
             }
 
             try {
+                $columns  = [
+                    'title_ar', 'title_en', 'slug', 'summary_ar', 'summary_en',
+                    'description_ar', 'description_en', 'instructor_id', 'level', 'duration',
+                    'price', 'discount_price',
+                ];
+                $params = [
+                    $values['title_ar'],
+                    $values['title_en'],
+                    $values['slug'],
+                    $values['summary_ar'],
+                    $values['summary_en'],
+                    $values['description_ar'],
+                    $values['description_en'],
+                    $values['instructor_id'],
+                    $values['level'],
+                    $values['duration'],
+                    $values['price'],
+                    $values['discount_price'],
+                ];
+
+                if (CoursePricing::supportsDiscountDates()) {
+                    $columns[] = 'discount_starts_at';
+                    $columns[] = 'discount_ends_at';
+                    $params[]  = $values['discount_starts_at'];
+                    $params[]  = $values['discount_ends_at'];
+                }
+
+                foreach (['is_free', 'is_featured', 'image_path', 'status', 'sort_order'] as $field) {
+                    $columns[] = $field;
+                    $params[]  = $values[$field === 'image_path' ? 'image_url' : $field]
+                        ?? null;
+                }
+
+                $columns[] = 'created_by';
+                $columns[] = 'updated_by';
+                $params[]  = $actorUserId;
+                $params[]  = $actorUserId;
+
                 $affected = Database::execute(
-                    'INSERT INTO nv_courses
-                        (title_ar, title_en, slug, summary_ar, summary_en,
-                         description_ar, description_en, instructor_id, level, duration,
-                         price, discount_price, is_free, is_featured, image_path, status, sort_order,
-                         created_by, updated_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    [
-                        $values['title_ar'],
-                        $values['title_en'],
-                        $values['slug'],
-                        $values['summary_ar'],
-                        $values['summary_en'],
-                        $values['description_ar'],
-                        $values['description_en'],
-                        $values['instructor_id'],
-                        $values['level'],
-                        $values['duration'],
-                        $values['price'],
-                        $values['discount_price'],
-                        $values['is_free'] ? 1 : 0,
-                        $values['is_featured'] ? 1 : 0,
-                        $values['image_url'],
-                        $values['status'],
-                        $values['sort_order'],
-                        $actorUserId,
-                        $actorUserId,
-                    ]
+                    'INSERT INTO nv_courses (' . implode(', ', $columns) . ')
+                     VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ')',
+                    $params
                 );
             } catch (PDOException $exception) {
                 if (self::isDuplicateKey($exception)) {
@@ -527,35 +543,46 @@ final class AdminCourses
             }
 
             if ($fieldChanges !== []) {
+                $set = [
+                    'title_ar = ?', 'title_en = ?', 'slug = ?', 'summary_ar = ?',
+                    'summary_en = ?', 'description_ar = ?', 'description_en = ?',
+                    'instructor_id = ?', 'level = ?', 'duration = ?', 'price = ?',
+                    'discount_price = ?',
+                ];
+                $params = [
+                    $values['title_ar'],
+                    $values['title_en'],
+                    $values['slug'],
+                    $values['summary_ar'],
+                    $values['summary_en'],
+                    $values['description_ar'],
+                    $values['description_en'],
+                    $values['instructor_id'],
+                    $values['level'],
+                    $values['duration'],
+                    $values['price'],
+                    $values['discount_price'],
+                ];
+
+                if (CoursePricing::supportsDiscountDates()) {
+                    $set[]    = 'discount_starts_at = ?';
+                    $set[]    = 'discount_ends_at = ?';
+                    $params[] = $values['discount_starts_at'];
+                    $params[] = $values['discount_ends_at'];
+                }
+
+                foreach (['is_free', 'is_featured', 'image_path', 'status', 'sort_order'] as $field) {
+                    $set[]    = $field . ' = ?';
+                    $params[] = $values[$field === 'image_path' ? 'image_url' : $field] ?? null;
+                }
+
+                $set[]    = 'updated_by = ?';
+                $params[] = $actorUserId;
+                $params[] = $courseId;
+
                 $affected = Database::execute(
-                    'UPDATE nv_courses
-                     SET title_ar = ?, title_en = ?, slug = ?, summary_ar = ?,
-                         summary_en = ?, description_ar = ?, description_en = ?,
-                         instructor_id = ?, level = ?, duration = ?, price = ?,
-                         discount_price = ?, is_free = ?, is_featured = ?, image_path = ?,
-                         status = ?, sort_order = ?, updated_by = ?
-                     WHERE id = ?',
-                    [
-                        $values['title_ar'],
-                        $values['title_en'],
-                        $values['slug'],
-                        $values['summary_ar'],
-                        $values['summary_en'],
-                        $values['description_ar'],
-                        $values['description_en'],
-                        $values['instructor_id'],
-                        $values['level'],
-                        $values['duration'],
-                        $values['price'],
-                        $values['discount_price'],
-                        $values['is_free'] ? 1 : 0,
-                        $values['is_featured'] ? 1 : 0,
-                        $values['image_url'],
-                        $values['status'],
-                        $values['sort_order'],
-                        $actorUserId,
-                        $courseId,
-                    ]
+                    'UPDATE nv_courses SET ' . implode(', ', $set) . ' WHERE id = ?',
+                    $params
                 );
 
                 if ($affected !== 1) {
@@ -799,10 +826,22 @@ final class AdminCourses
 
         $price         = self::normalizePrice($input['price'] ?? '');
         $discountPrice = self::normalizePrice($input['discount_price'] ?? '');
+        $discountStart = CoursePricing::normalizeDate($input['discount_starts_at'] ?? '');
+        $discountEnd   = CoursePricing::normalizeDate($input['discount_ends_at'] ?? '');
 
         if ($isFree) {
             $price         = null;
             $discountPrice = null;
+            $discountStart = null;
+            $discountEnd   = null;
+        }
+
+        // Older runtime schemas have no discount window columns. Ignore any
+        // submitted window rather than failing validation or writing columns
+        // that do not exist.
+        if (!CoursePricing::supportsDiscountDates()) {
+            $discountStart = null;
+            $discountEnd   = null;
         }
 
         if ($price === false) {
@@ -813,6 +852,14 @@ final class AdminCourses
             $errors['discount_price'] = 'price_format';
         }
 
+        if ($discountStart === false) {
+            $errors['discount_starts_at'] = 'date_format';
+        }
+
+        if ($discountEnd === false) {
+            $errors['discount_ends_at'] = 'date_format';
+        }
+
         if (!$isFree && $price !== false && $discountPrice !== false) {
             if ($price === null && $discountPrice !== null) {
                 $errors['discount_price'] = 'discount_without_price';
@@ -820,6 +867,17 @@ final class AdminCourses
                 && (float) $discountPrice >= (float) $price
             ) {
                 $errors['discount_price'] = 'discount_price';
+            }
+
+            // A discount window without a discount would silently do nothing.
+            if ($discountPrice === null
+                && (is_string($discountStart) || is_string($discountEnd))
+            ) {
+                $errors['discount_price'] = $errors['discount_price'] ?? 'discount_date_without_discount';
+            } elseif (is_string($discountStart) && is_string($discountEnd)
+                && strcmp($discountStart, $discountEnd) > 0
+            ) {
+                $errors['discount_ends_at'] = 'date_order';
             }
         }
 
@@ -850,6 +908,8 @@ final class AdminCourses
                 'duration'       => $dur,
                 'price'          => $isFree ? null : $price,
                 'discount_price' => $isFree ? null : $discountPrice,
+                'discount_starts_at' => $isFree ? null : (is_string($discountStart) ? $discountStart : null),
+                'discount_ends_at'   => $isFree ? null : (is_string($discountEnd) ? $discountEnd : null),
                 'is_free'        => $isFree,
                 'is_featured'    => $isFeatured,
                 'image_url'      => ($cover['ok'] ?? false) === true && ($cover['value'] ?? null) !== null
@@ -1106,6 +1166,14 @@ final class AdminCourses
             $fields[] = 'discount_price';
         }
 
+        if (($values['discount_starts_at'] ?? null) !== null) {
+            $fields[] = 'discount_starts_at';
+        }
+
+        if (($values['discount_ends_at'] ?? null) !== null) {
+            $fields[] = 'discount_ends_at';
+        }
+
         if (($values['image_url'] ?? null) !== null) {
             $fields[] = 'image';
         }
@@ -1186,6 +1254,19 @@ final class AdminCourses
             }
         }
 
+        foreach (['discount_starts_at', 'discount_ends_at'] as $field) {
+            if (!CoursePricing::supportsDiscountDates()) {
+                break;
+            }
+
+            $old = substr((string) ($current[$field] ?? ''), 0, 10);
+            $new = (string) ($values[$field] ?? '');
+
+            if ($old !== $new) {
+                $changed[] = $field;
+            }
+        }
+
         $oldImage = self::nullableString($current['image_path'] ?? null);
 
         if ($oldImage !== $values['image_url']) {
@@ -1242,6 +1323,8 @@ final class AdminCourses
             'duration'       => (string) $row['duration'],
             'price'          => self::nullableDecimal($row['price'] ?? null),
             'discount_price' => self::nullableDecimal($row['discount_price'] ?? null),
+            'discount_starts_at' => substr((string) ($row['discount_starts_at'] ?? ''), 0, 10) ?: null,
+            'discount_ends_at'   => substr((string) ($row['discount_ends_at'] ?? ''), 0, 10) ?: null,
             'is_free'        => (int) ($row['is_free'] ?? 0) === 1,
             'is_featured'    => (int) ($row['is_featured'] ?? 0) === 1,
             'views_count'    => (int) ($row['views_count'] ?? 0),

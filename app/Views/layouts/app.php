@@ -63,6 +63,7 @@ $bootstrap  = is_rtl()
                 var theme = (query === 'light' || query === 'dark') ? query : stored;
                 if (theme !== 'light' && theme !== 'dark') { theme = 'dark'; }
                 root.setAttribute('data-bs-theme', theme);
+                root.style.colorScheme = theme;
             } catch (e) {
                 root.setAttribute('data-bs-theme', 'dark');
             }
@@ -76,6 +77,13 @@ $bootstrap  = is_rtl()
     <link rel="stylesheet" href="<?= e(asset('assets/css/fonts.css')) ?>">
     <link rel="stylesheet" href="<?= e(asset($bootstrap)) ?>">
     <link rel="stylesheet" href="<?= e(asset('assets/css/app.css')) ?>">
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-course-player ') !== false): ?>
+        <link rel="stylesheet" href="<?= e(asset('assets/css/course-player.css')) ?>">
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-course-content ') !== false): ?>
+        <link rel="stylesheet" href="<?= e(asset('assets/vendor/trumbowyg/ui/trumbowyg.min.css')) ?>">
+        <link rel="stylesheet" href="<?= e(asset('assets/css/course-builder.css')) ?>">
+    <?php endif; ?>
 </head>
 <body class="<?= e($bodyClass) ?>">
     <a class="skip-link" href="#main"><?= e(__('common.skip')) ?></a>
@@ -117,13 +125,37 @@ $bootstrap  = is_rtl()
         <script src="<?= e(asset('assets/js/admin-categories.js')) ?>"></script>
     <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-course-content ') !== false): ?>
+        <script src="<?= e(asset('assets/vendor/trumbowyg/trumbowyg.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/trumbowyg/plugins/table/trumbowyg.table.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/trumbowyg/plugins/preformatted/trumbowyg.preformatted.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/trumbowyg/langs/ar.min.js')) ?>"></script>
         <script src="<?= e(asset('assets/js/admin-course-content.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-certificates ') !== false): ?>
+        <script src="<?= e(asset('assets/js/admin-certificates.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-orders ') !== false): ?>
+        <script src="<?= e(asset('assets/js/admin-orders.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-payment-methods ') !== false): ?>
+        <script src="<?= e(asset('assets/js/admin-payment-methods.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-student-checkout ') !== false
+        || strpos(' ' . $bodyClass . ' ', ' page-student-orders ') !== false
+        || strpos(' ' . $bodyClass . ' ', ' page-student-order ') !== false): ?>
+        <script src="<?= e(asset('assets/js/student-orders.js')) ?>"></script>
     <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-courses ') !== false): ?>
         <script src="<?= e(asset('assets/js/courses-catalog.js')) ?>"></script>
     <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-paths ') !== false): ?>
         <script src="<?= e(asset('assets/js/paths-catalog.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-student ') !== false): ?>
+        <script src="<?= e(asset('assets/js/student.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-course-player ') !== false): ?>
+        <script src="<?= e(asset('assets/js/lesson-player.js')) ?>"></script>
     <?php endif; ?>
 </body>
 </html>

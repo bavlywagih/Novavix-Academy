@@ -8,6 +8,7 @@ use App\Core\Response;
 use App\Services\AdminCourseContent;
 use App\Services\AdminLearningPaths;
 use App\Services\Auth;
+use App\Services\OrderService;
 
 /**
  * Streams private course media. No file under storage/private is exposed by
@@ -61,6 +62,30 @@ final class CourseMediaController extends Controller
         return $asset === null
             ? $this->notFound()
             : $this->stream($asset['path'], $asset['mime'], $asset['name']);
+    }
+
+    /**
+     * Manual payment receipts are private: only the owning student and an
+     * administrator with orders.review can stream one, and nothing is cached.
+     *
+     * @param array<string, string> $params
+     */
+    public function orderProof(array $params): Response
+    {
+        $actorId = (int) (Auth::id() ?? 0);
+        $asset   = OrderService::proofForServing($this->id($params, 'id'), $actorId);
+
+        if ($asset === null) {
+            return $this->notFound();
+        }
+
+        $name = preg_replace('/[^A-Za-z0-9._-]/', '_', $asset['name']) ?: 'receipt';
+
+        return Response::file($asset['path'], $asset['mime'])
+            ->withHeader('Cache-Control', 'no-store, private')
+            ->withHeader('X-Robots-Tag', 'noindex, nofollow')
+            ->withHeader('X-Content-Type-Options', 'nosniff')
+            ->withHeader('Content-Disposition', 'inline; filename="' . $name . '"');
     }
 
     private function stream(string $path, string $mime, string $name): Response
