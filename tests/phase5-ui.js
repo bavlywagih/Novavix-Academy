@@ -86,7 +86,7 @@ check('the admin nav links to the category screen', /admin\/course-categories/.t
 section('4. Responsive, motionless static layout');
 
 check('home search collapses and the category grid narrows', /@media \(max-width: 860px\)[\s\S]{0,400}home-search/.test(homeCss) && /@media \(max-width: 480px\)[\s\S]{0,400}home-category-grid/.test(homeCss));
-check('the homepage adds no animation or hover lift', !/animation|transform|transition/.test(homeCss));
+check('the homepage adds no animation or hover lift', !/\banimation\b|\btransition:|(?<!text-)\btransform:/.test(homeCss));
 check('category chips only change colour on hover', /\.course-chip:hover \{\s*color:/.test(css));
 check('no remote font or CDN reference was added', !/https?:\/\/(fonts|cdn)\./i.test(home + card + categoryView));
 

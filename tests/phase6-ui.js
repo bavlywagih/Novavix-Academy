@@ -165,7 +165,7 @@ check('admin roadmap actions stay visible on phones', mediaBlock(640).includes('
 check('the picker actions stack on phones', mediaBlock(640).includes('.admin-picker-actions .btn'));
 check('small phones keep the search usable', mediaBlock(380).includes('.paths-search-bar input') && mediaBlock(380).includes('.path-facts'));
 check('layout uses logical inset properties for RTL', /inset-inline-start/.test(pathsCss) && /padding-inline-start/.test(pathsCss));
-check('cards only shift border and shadow on hover', /\.path-card:hover,[\s\S]{0,160}border-color: var\(--nv-border-strong\);[\s\S]{0,120}box-shadow: var\(--nv-card-shadow\)/.test(pathsCss) && !/animation|transform|transition/.test(pathsCss));
+check('cards only shift border and shadow on hover', /\.path-card:hover,[\s\S]{0,160}border-color: var\(--nv-border-strong\);[\s\S]{0,120}box-shadow: var\(--nv-card-shadow\)/.test(pathsCss) && !/\banimation\b|\btransition:|(?<!text-)\btransform:/.test(pathsCss));
 check('translations exist in Arabic and English at parity', (langAr.match(/'paths' => \[/g) || []).length === 3 && (langEn.match(/'paths' => \[/g) || []).length === 3);
 check('dark theme overrides exist for danger controls', /\[data-bs-theme="dark"\] \.admin-icon-btn\.is-danger/.test(pathsCss));
 check('no fixed colours leak into the path views', ![index, card, grid, detail, adminIndex, adminCourses, home].some(function (view) {

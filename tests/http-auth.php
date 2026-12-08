@@ -192,7 +192,7 @@ try {
         return '419';
     });
 
-    check('Registration creates a session and lands on the account page', static function () use ($base, $jar, $email, $pass) {
+    check('Registration creates a session and lands on the student dashboard', static function () use ($base, $jar, $email, $pass) {
         $form = http($base, $jar, 'GET', '/en/register');
         expect($form['status'] === 200, 'register page ' . $form['status']);
         expect(strpos($form['body'], 'lang="en"') !== false && strpos($form['body'], 'dir="ltr"') !== false, 'LTR markup missing');
@@ -209,7 +209,7 @@ try {
         ]);
 
         expect($created['status'] === 302, 'expected 302, got ' . $created['status']);
-        expect(str_ends_with((string) ($created['headers']['location'] ?? ''), '/en/account'), 'redirect target missing');
+        expect(str_ends_with((string) ($created['headers']['location'] ?? ''), '/en/student'), 'redirect target missing');
 
         $account = http($base, $jar, 'GET', '/en/account');
         expect($account['status'] === 200, 'account page ' . $account['status']);
@@ -224,7 +224,7 @@ try {
         expect($row['status'] === 'active', 'registration status was tampered with');
         expect((int) $row['role_id'] === 4, 'registration role was tampered with');
 
-        return '302 -> /en/account + CSRF rotation + student/active';
+        return '302 -> /en/student + CSRF rotation + student/active';
     });
 
     check('The account page shows Google status and protects unlinking', static function () use ($base, $jar) {
