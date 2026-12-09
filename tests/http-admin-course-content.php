@@ -311,6 +311,10 @@ try {
         $page = hcHttp($base, $adminJar, 'GET', '/en/admin/courses/' . $courseId . '/content', null, ['Accept: text/html']);
         hcExpect($page['status'] === 200, 'admin page ' . $page['status']);
         hcExpect(str_contains($page['body'], 'id="admin-course-content"'), 'content root missing');
+        hcExpect(
+            str_contains($page['body'], '<h1 class="section-title">HTTP content course</h1>'),
+            'heading is not localized to the English course title'
+        );
         $token = hcToken($page['body']);
         hcExpect(strlen($token) === 64, 'token length ' . strlen($token));
 

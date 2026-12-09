@@ -128,6 +128,9 @@ if (session_status() === PHP_SESSION_NONE) {
 if (PHP_SAPI !== 'cli' && !headers_sent()) {
     $nonce = csp_nonce();
 
+    // Do not advertise the PHP build on every response.
+    header_remove('X-Powered-By');
+
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: SAMEORIGIN');
     header('Referrer-Policy: strict-origin-when-cross-origin');

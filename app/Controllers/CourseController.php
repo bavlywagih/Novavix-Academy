@@ -291,8 +291,15 @@ final class CourseController extends Controller
             }
         }
 
+        // Some legacy lessons repeat the course title. Avoid rendering the
+        // same phrase twice in the document title.
+        $seoTitle = $lesson['title'];
+        if (mb_strtolower(trim((string) $lesson['title'])) !== mb_strtolower(trim((string) $view['title']))) {
+            $seoTitle .= ' — ' . $view['title'];
+        }
+
         $seo = $this->seo(
-            $lesson['title'] . ' — ' . $view['title'],
+            $seoTitle,
             $lesson['description'] !== '' ? $lesson['description'] : $view['summary'],
             'noindex,follow'
         );

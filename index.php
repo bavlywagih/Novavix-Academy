@@ -30,6 +30,19 @@ if ($uri === '/index.php') {
     exit;
 }
 
+// Crawler endpoints stay at the site root (no locale prefix). Dispatch them
+// before locale resolution so /robots.txt and /sitemap.xml are never redirected
+// to a localized 404.
+if ($uri === '/robots.txt' || $uri === '/sitemap.xml') {
+    $router = new Router();
+    require __DIR__ . '/app/routes.php';
+
+    /** @var Response $response */
+    $response = $router->dispatch(Request::method(), $uri);
+    $response->send();
+    exit;
+}
+
 [$locale, $rest] = Locale::split($uri);
 
 if ($locale === null) {

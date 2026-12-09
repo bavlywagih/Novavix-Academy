@@ -54,7 +54,18 @@ No Composer, Node.js, npm or build tools are required at runtime. Node.js is use
 
 Migrations 010-013 add student learning, certificates, orders/payments and content blocks. Apply migrations on the runtime database only after a verified backup and explicit approval.
 
+The current schema is **13 migrations / 29 tables** (28 application tables plus `nv_schema_migrations`):
+
+- Core: `nv_settings`, `nv_users`, `nv_roles`, `nv_permissions`, `nv_role_permissions`, `nv_login_attempts`, `nv_password_resets`, `nv_rate_limits`, `nv_oauth_identities`, `nv_activity_log`.
+- Catalogue: `nv_courses`, `nv_course_categories`, `nv_course_category`, `nv_course_sections`, `nv_course_lessons`, `nv_course_lesson_files`.
+- Learning paths: `nv_learning_paths`, `nv_learning_path_courses`.
+- Learning: `nv_course_enrollments`, `nv_lesson_progress`, `nv_certificates`.
+- Manual payments: `nv_course_orders`, `nv_order_payments`, `nv_payment_methods`, `nv_payment_proofs`, `nv_order_events`.
+- Content blocks: `nv_course_content_blocks`, `nv_course_block_images`.
+
 Legacy lesson content stored in `nv_course_lessons.content` continues to render when no content blocks exist.
+
+Crawler endpoints are generated dynamically at `/robots.txt` and `/sitemap.xml`; the sitemap contains only published, publicly indexable pages and both locales.
 
 ## Languages
 
@@ -82,6 +93,7 @@ node tests/phase9-ui.js
 # HTTP suites: start the test server first
 C:\xampp\php\php.exe -S 127.0.0.1:8099 tests/server.php
 C:\xampp\php\php.exe tests/http-route-smoke.php
+C:\xampp\php\php.exe tests/http-seo.php
 ```
 
 The test configuration (`config/config.test.php`) loads `config/config.local.php`, forces `app.env=testing`, restricts the HTTP URL to `127.0.0.1:8099` and requires database names ending in `_test`.
@@ -151,6 +163,18 @@ storage/        private uploads, logs, cache, temp, backups
 tests/          PHP, HTTP and JavaScript suites
 uploads/        public upload folders (legacy)
 ```
+
+## Known Limitations
+
+- **Email delivery:** the default mail driver is `log`. Password-reset and account messages are written as metadata-only log entries; no email leaves the server until a real SMTP account is configured. The UI must not be treated as proof that mail was delivered.
+- **Google sign-in:** the OAuth routes exist, but they require a Google client ID/secret and an exact redirect URI in `config/config.local.php`. They are not usable on a fresh local install.
+- **External payment gateways:** only manual bank-transfer payments with uploaded proofs are implemented. Fawry, cards and wallets are not integrated and require contracts, credentials and a separate implementation step. The runtime database ships with no payment method configured, so an administrator must add at least one manual method (with real transfer instructions) before checkout can accept orders.
+- **Production SEO:** canonical URLs, the sitemap and the robots file use the configured site URL. On localhost they correctly point to localhost; set the production HTTPS URL before launch. Admin, account, student, checkout, login and private media pages are `noindex`.
+- **Debug mode:** `app.debug` is `true` for local development. Set it to `false` in production, disable `expose_php` and reduce Apache `ServerTokens`/`ServerSignature`.
+- **Media conversion:** WebM generation depends on `ffmpeg` being available; otherwise the original MP4 remains the playable source. Upload limits also depend on `php.ini` (`upload_max_filesize`, `post_max_size`, `max_file_uploads`).
+- **Static caching:** assets are cache-busted per file with `?v=<version>-<mtime>` and rely on ETag/Last-Modified. No long-lived `Expires` header is added, so a deployment cannot leave stale CSS/JS behind a proxy.
+- **Visual QA:** automated suites cover routes, services, HTTP behavior and JavaScript logic; pixel-level screenshots are not part of the committed regression suite and must be reviewed in a real browser.
+- **Tests and storage:** tests use a dedicated `*_test` database but share the `storage/` tree, so test media directories can appear under `storage/private/uploads/`; they contain no runtime rows.
 
 ## License
 

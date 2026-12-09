@@ -123,7 +123,7 @@ return [
     ],
 
     'features' => [
-        'payments'                => false, // manual payments ready, disabled until needed
+        'payments'                => true, // manual bank-transfer payments are live; no external gateway
         'guest_enrollment_requests' => true, // request a place without an account
         'certificates'            => true,
         'reviews'                 => true,

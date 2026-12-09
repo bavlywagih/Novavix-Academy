@@ -2,6 +2,21 @@
 
 All notable changes to Novavix Academy. The project version is `0.5.0`.
 
+## [Unreleased] - 2026-12-09
+
+### Added
+
+- Dynamic `/robots.txt` and `/sitemap.xml` for published localized pages.
+- Release documentation: current schema map (13 migrations / 29 tables) and a `Known Limitations` section.
+- `tests/http-seo.php` covering crawler endpoints, HEAD handling and the PHP build header.
+
+### Fixed
+
+- `HEAD` requests now follow the normal GET route matrix instead of returning 404.
+- Lesson document titles no longer repeat the course title when both strings are identical.
+- The admin course-builder heading now uses the active locale's course title instead of always showing Arabic.
+- The `X-Powered-By` header is removed from application responses.
+
 ## [Unreleased] - 2026-12-08
 
 ### Added

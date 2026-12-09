@@ -232,7 +232,7 @@ a:hover {
 }
 
 .nav-link-nv {
-    padding: 0.5rem 0.8rem;
+    padding: 0.5rem 0.75rem;
     border-radius: 999px;
     color: var(--nv-muted);
     font-size: 0.92rem;
@@ -1237,10 +1237,15 @@ html[dir="ltr"] .eyebrow {
 }
 
 /* Compact header between tablet and small desktop so the full navigation and
-   the language/theme controls never overflow (found at 1024px RTL). */
+   the language/theme controls never overflow (found at 992-1024px LTR). */
 @media (min-width: 992px) and (max-width: 1199.98px) {
     .header-inner {
-        gap: 0.7rem;
+        gap: 0.5rem;
+        padding-inline: 20px;
+    }
+
+    .brand-word {
+        letter-spacing: 0.12em;
     }
 
     .brand-sub {
@@ -1248,17 +1253,17 @@ html[dir="ltr"] .eyebrow {
     }
 
     .nv-nav {
-        gap: 0.1rem;
-        margin-inline-start: 0.35rem;
+        gap: 0;
+        margin-inline-start: 0.25rem;
     }
 
     .nav-link-nv {
-        padding: 0.5rem 0.55rem;
-        font-size: 0.88rem;
+        padding: 0.5rem 0.4rem;
+        font-size: 0.84rem;
     }
 
     .lang-option {
-        padding: 0.26rem 0.48rem;
+        padding: 0.24rem 0.42rem;
     }
 }
 

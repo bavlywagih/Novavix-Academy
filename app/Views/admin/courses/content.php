@@ -9,6 +9,9 @@ declare(strict_types=1);
 
 $courseId = (int) ($course['id'] ?? 0);
 $writeBase = url('admin/courses/' . $courseId);
+$courseTitle = locale() === 'en' && trim((string) ($course['title_en'] ?? '')) !== ''
+    ? (string) $course['title_en']
+    : (string) ($course['title_ar'] ?? '');
 $lessonCount = 0;
 $blockCount = 0;
 
@@ -122,7 +125,7 @@ $labels = [
         <header class="account-head admin-users-head builder-head">
             <div>
                 <span class="eyebrow"><?= e(__('admin.course_content.title')) ?></span>
-                <h1 class="section-title"><?= e((string) ($course['title_ar'] ?? '')) ?></h1>
+                <h1 class="section-title"><?= e($courseTitle) ?></h1>
                 <p class="section-lead"><?= e(__('admin.course_content.lead')) ?></p>
                 <div class="builder-stats">
                     <span class="badge-nv <?= (string) ($course['status'] ?? '') === 'published' ? 'ok' : 'warn' ?>"

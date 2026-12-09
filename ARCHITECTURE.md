@@ -2,6 +2,8 @@
 
 > **ملاحظة:** هذا المستند يصف البنية حتى المرحلة 3.1 (الإصدار 0.3.1). للوضع الحالي (الإصدار 0.5.0، بما يشمل التعلّم والشهادات والطلبات وبلوكات المحتوى) راجع `README.md` و`CHANGELOG.md`.
 >
+> **الوضع الحالي (2026-12-09):** 13 Migration مطبقة، و29 جدولاً (28 تطبيق + `nv_schema_migrations`). خريطة الجداول الفعلية في 8.3.0، وخريطة الـ39 جدولاً التالية تاريخية/مخططة وليست كلها منفّذة.
+>
 > آخر تحديث أصلي: 2026-12-04 · الإصدار 0.3.1 · المرحلة 1 + Google OAuth (المرحلة 2) + إصلاح تسجيل الـquery + Phase 3 Step 1 (سجل النشاط)
 
 مرجع القرارات التقنية للمنصة، ومخطط قاعدة البيانات الكامل، وخطة النشر.
@@ -187,7 +189,21 @@ HTTP Request
 - المثبّت ينفّذ المعلّق فقط، ويمكن إعادة التشغيل بأمان.
 - بذور البيانات (`database/seeds/*.php`) idempotent.
 
-### 8.3 خريطة الجداول الكاملة (39 جدولاً)
+### 8.3.0 خريطة الجداول الحالية (0.5.0 — 29 جدولاً)
+
+| المجموعة | الجداول |
+|---|---|
+| الأساس | `nv_settings`, `nv_users`, `nv_roles`, `nv_permissions`, `nv_role_permissions`, `nv_login_attempts`, `nv_password_resets`, `nv_rate_limits`, `nv_oauth_identities`, `nv_activity_log` |
+| الكتالوج | `nv_courses`, `nv_course_categories`, `nv_course_category`, `nv_course_sections`, `nv_course_lessons`, `nv_course_lesson_files` |
+| مسارات التعلّم | `nv_learning_paths`, `nv_learning_path_courses` |
+| التعلّم والشهادات | `nv_course_enrollments`, `nv_lesson_progress`, `nv_certificates` |
+| الطلبات والمدفوعات اليدوية | `nv_course_orders`, `nv_order_payments`, `nv_payment_methods`, `nv_payment_proofs`, `nv_order_events` |
+| بلوكات المحتوى | `nv_course_content_blocks`, `nv_course_block_images` |
+| بنية تحتية | `nv_schema_migrations` |
+
+المحتوى القديم في `nv_course_lessons.content` يظل مصدر العرض عندما لا توجد بلوكات. لا توجد جداول `nv_pages`, `nv_quizzes`, `nv_assignments`, `nv_reviews` أو `nv_backups` في التنفيذ الحالي؛ وجودها في الخريطة التاريخية التالية لا يعني أنها منفّذة.
+
+### 8.3 خريطة الجداول التاريخية المخططة (39 جدولاً)
 
 | # | الجدول | المرحلة | الغرض |
 |---|---|---|---|

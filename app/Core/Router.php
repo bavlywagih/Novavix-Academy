@@ -65,10 +65,17 @@ final class Router
      */
     public function dispatch(string $method, string $path)
     {
-        $path = '/' . trim($path, '/');
+        $path   = '/' . trim($path, '/');
+        $method = strtoupper($method);
+
+        // HTTP HEAD must behave like GET without a response body. Response::send
+        // already suppresses the body for HEAD requests.
+        if ($method === 'HEAD') {
+            $method = 'GET';
+        }
 
         foreach ($this->routes as $route) {
-            if ($route['method'] !== strtoupper($method)) {
+            if ($route['method'] !== $method) {
                 continue;
             }
 

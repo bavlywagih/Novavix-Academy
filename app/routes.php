@@ -416,4 +416,10 @@ $router->get('/paths/{slug}', 'PathsController@show');
 // never accepts a certificate id or an e-mail address.
 $router->get('/verify/{code}', 'CertificateController@verify');
 
+// Crawler endpoints. They live outside the locale prefix so search engines can
+// fetch them from the site root; index.php dispatches them before locale
+// resolution.
+$router->get('/robots.txt', 'SeoController@robots');
+$router->get('/sitemap.xml', 'SeoController@sitemap');
+
 $router->fallback('SiteController@notFound');
