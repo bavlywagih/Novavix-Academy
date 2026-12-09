@@ -30,7 +30,9 @@ final class StudentLearning
     private const MAX_POSITION_SECONDS = 86400;
 
     private const CONTINUE_LIMIT = 3;
-    private const COURSE_LIMIT   = 60;
+    private const COURSE_LIMIT   = 200;
+    private const MY_COURSES_PER_PAGE = 9;
+    public const MAX_COURSE_SEARCH = 100;
 
     /**
      * Enroll the session's student in a free, published course.
@@ -140,7 +142,15 @@ final class StudentLearning
      *   courses: array<int, array<string, mixed>>,
      *   continue: array<int, array<string, mixed>>,
      *   activity: array<int, array<string, mixed>>,
-     *   stats: array{courses: int, completed_courses: int, completed_lessons: int, total_lessons: int, percent: int}
+     *   last_activity: array<string, mixed>|null,
+     *   stats: array{
+     *     courses: int,
+     *     in_progress_courses: int,
+     *     completed_courses: int,
+     *     completed_lessons: int,
+     *     total_lessons: int,
+     *     percent: int
+     *   }
      * }
      */
     public static function dashboard(int $userId): array
@@ -148,6 +158,7 @@ final class StudentLearning
         $courses = self::courses($userId);
 
         $completedCourses = 0;
+        $inProgressCourses = 0;
         $completedLessons = 0;
         $totalLessons     = 0;
         $continue         = [];
@@ -158,21 +169,43 @@ final class StudentLearning
 
             if ($course['learning_status'] === self::LEARNING_COMPLETED) {
                 $completedCourses++;
-            } elseif (count($continue) < self::CONTINUE_LIMIT) {
-                $continue[] = $course;
+            } else {
+                if ($course['learning_status'] === self::LEARNING_IN_PROGRESS) {
+                    $inProgressCourses++;
+                }
+
+                if (count($continue) < self::CONTINUE_LIMIT
+                    && $course['learning_status'] !== self::LEARNING_NOT_STARTED) {
+                    $continue[] = $course;
+                }
             }
         }
+
+        // A student who has only opened courses (no progress yet) still gets
+        // useful cards; fall back to the most recent enrollments.
+        if ($continue === []) {
+            foreach ($courses as $course) {
+                if ($course['learning_status'] !== self::LEARNING_COMPLETED
+                    && count($continue) < self::CONTINUE_LIMIT) {
+                    $continue[] = $course;
+                }
+            }
+        }
+
+        $activity = self::recentActivity($userId);
 
         return [
             'courses'  => $courses,
             'continue' => $continue,
-            'activity' => self::recentActivity($userId),
+            'activity' => $activity,
+            'last_activity' => $activity[0] ?? null,
             'stats'    => [
-                'courses'           => count($courses),
-                'completed_courses' => $completedCourses,
-                'completed_lessons' => $completedLessons,
-                'total_lessons'     => $totalLessons,
-                'percent'           => $totalLessons > 0
+                'courses'            => count($courses),
+                'in_progress_courses'=> $inProgressCourses,
+                'completed_courses'  => $completedCourses,
+                'completed_lessons'  => $completedLessons,
+                'total_lessons'      => $totalLessons,
+                'percent'            => $totalLessons > 0
                     ? self::percent($completedLessons, $totalLessons)
                     : 0,
             ],
@@ -248,6 +281,111 @@ final class StudentLearning
     }
 
     /**
+     * My Courses page data: search, status filter and pagination. Progress
+     * status is derived per course, so filtering happens after the scoped
+     * query in PHP; the course list is capped at COURSE_LIMIT.
+     *
+     * @param array<string, mixed> $filters
+     * @return array{
+     *   items: array<int, array<string, mixed>>,
+     *   pagination: array{page: int, per_page: int, total: int, pages: int},
+     *   query: array{q: string, filter: string, page: int},
+     *   counts: array{all: int, in_progress: int, not_started: int, completed: int},
+     *   enrolled_total: int
+     * }
+     */
+    public static function paginatedCourses(int $userId, array $filters = []): array
+    {
+        $search = is_scalar($filters['search'] ?? null)
+            ? mb_substr(trim((string) $filters['search']), 0, self::MAX_COURSE_SEARCH)
+            : '';
+
+        $status = is_scalar($filters['filter'] ?? null)
+            ? strtolower(trim((string) $filters['filter']))
+            : 'all';
+
+        if (!in_array($status, [
+            'all',
+            self::LEARNING_IN_PROGRESS,
+            self::LEARNING_NOT_STARTED,
+            self::LEARNING_COMPLETED,
+        ], true)) {
+            $status = 'all';
+        }
+
+        $page = max(1, (int) ($filters['page'] ?? 1));
+
+        if ($page > 10000) {
+            $page = 1;
+        }
+
+        $all = self::courses($userId);
+        $enrolledTotal = count($all);
+
+        if ($search !== '') {
+            $needle = mb_strtolower($search);
+            $all = array_values(array_filter($all, static function (array $item) use ($needle): bool {
+                $haystack = (string) ($item['search_text'] ?? '');
+
+                if ($haystack === '') {
+                    $haystack = mb_strtolower(implode(' ', [
+                        (string) ($item['title'] ?? ''),
+                        (string) ($item['summary'] ?? ''),
+                        (string) ($item['instructor_name'] ?? ''),
+                    ]));
+                }
+
+                return mb_strpos($haystack, $needle) !== false;
+            }));
+        }
+
+        $counts = [
+            'all'         => count($all),
+            'in_progress' => 0,
+            'not_started' => 0,
+            'completed'   => 0,
+        ];
+
+        foreach ($all as $item) {
+            $key = (string) ($item['learning_status'] ?? self::LEARNING_NOT_STARTED);
+
+            if (isset($counts[$key])) {
+                $counts[$key]++;
+            }
+        }
+
+        $filtered = $status === 'all'
+            ? $all
+            : array_values(array_filter(
+                $all,
+                static fn (array $item): bool => (string) ($item['learning_status'] ?? '') === $status
+            ));
+
+        $total   = count($filtered);
+        $perPage = self::MY_COURSES_PER_PAGE;
+        $pages   = $total > 0 ? (int) ceil($total / $perPage) : 0;
+        $page    = $pages > 0 ? min($page, $pages) : 1;
+        $offset  = ($page - 1) * $perPage;
+
+        return [
+            'items'      => array_slice($filtered, $offset, $perPage),
+            'pagination' => [
+                'page'     => $page,
+                'per_page' => $perPage,
+                'total'    => $total,
+                'pages'    => $pages,
+            ],
+            'query'      => [
+                'q'      => $search,
+                'filter' => $status,
+                'page'   => $page,
+            ],
+            'counts'     => $counts,
+            'enrolled_total' => $enrolledTotal,
+        ];
+    }
+
+    /**
      * Progress of one course for one student, including the next lesson to
      * open and the last lesson the student opened.
      *
@@ -279,7 +417,7 @@ final class StudentLearning
             'SELECT COUNT(*)
              FROM nv_lesson_progress p
              INNER JOIN nv_course_lessons l ON l.id = p.lesson_id AND l.is_visible = 1
-             WHERE p.user_id = ? AND p.course_id = ? AND p.position_seconds > 0',
+             WHERE p.user_id = ? AND p.course_id = ?',
             [$userId, $courseId]
         );
 
@@ -581,6 +719,10 @@ final class StudentLearning
     }
 
     /**
+     * Latest lesson events plus enrollments that have no lesson activity yet
+     * (a student who joined but has not started watching). Everything comes
+     * from existing rows; no separate activity log is written.
+     *
      * @return array<int, array<string, mixed>>
      */
     private static function recentActivity(int $userId, int $limit = 5): array
@@ -622,8 +764,48 @@ final class StudentLearning
                 'url'          => url('courses/' . $slug . '/lesson/' . (int) $row['lesson_id']),
                 'course_url'   => url('courses/' . $slug),
                 'at'           => date('Y-m-d H:i', strtotime((string) $row['updated_at'])),
+                '_ts'          => strtotime((string) $row['updated_at']) ?: 0,
             ];
         }
+
+        $enrollments = Database::fetchAll(
+            'SELECT e.created_at, c.slug, c.title_ar AS course_title_ar, c.title_en AS course_title_en
+             FROM nv_course_enrollments e
+             INNER JOIN nv_courses c ON c.id = e.course_id AND c.status = ?
+             WHERE e.user_id = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM nv_lesson_progress p
+                   WHERE p.user_id = e.user_id AND p.course_id = e.course_id
+                     AND (p.completed_at IS NOT NULL OR p.position_seconds > 0)
+               )
+             ORDER BY e.created_at DESC, e.id DESC
+             LIMIT ' . $limit,
+            [AdminCourses::STATUS_PUBLISHED, $userId]
+        );
+
+        foreach ($enrollments as $row) {
+            $slug = (string) $row['slug'];
+
+            $items[] = [
+                'type'         => 'started',
+                'label'        => (string) __('student.activity.started'),
+                'title'        => self::localized($row, 'course_title_ar', 'course_title_en'),
+                'course_title' => self::localized($row, 'course_title_ar', 'course_title_en'),
+                'url'          => url('courses/' . $slug),
+                'course_url'   => url('courses/' . $slug),
+                'at'           => date('Y-m-d H:i', strtotime((string) $row['created_at'])),
+                '_ts'          => strtotime((string) $row['created_at']) ?: 0,
+            ];
+        }
+
+        usort($items, static fn (array $a, array $b): int => ($b['_ts'] ?? 0) <=> ($a['_ts'] ?? 0));
+
+        $items = array_slice($items, 0, $limit);
+
+        foreach ($items as &$item) {
+            unset($item['_ts']);
+        }
+        unset($item);
 
         return $items;
     }
@@ -662,11 +844,20 @@ final class StudentLearning
 
         $level = (string) ($row['level'] ?? '');
 
+        $searchText = mb_strtolower(implode(' ', [
+            (string) ($row['title_ar'] ?? ''),
+            (string) ($row['title_en'] ?? ''),
+            (string) ($row['summary_ar'] ?? ''),
+            (string) ($row['summary_en'] ?? ''),
+            trim((string) ($row['instructor_first_name'] ?? '') . ' ' . (string) ($row['instructor_last_name'] ?? '')),
+        ]));
+
         return [
             'id'                => $courseId,
             'slug'              => $slug,
             'title'             => self::localized($row, 'title_ar', 'title_en'),
             'summary'           => self::localized($row, 'summary_ar', 'summary_en'),
+            'search_text'       => $searchText,
             'cover_url'         => CourseMedia::coverUrl(
                 $courseId,
                 isset($row['image_path']) && (string) $row['image_path'] !== '' ? (string) $row['image_path'] : null
@@ -761,7 +952,7 @@ final class StudentLearning
             'SELECT p.course_id, COUNT(*) AS started
              FROM nv_lesson_progress p
              INNER JOIN nv_course_lessons l ON l.id = p.lesson_id AND l.is_visible = 1
-             WHERE p.user_id = ? AND p.position_seconds > 0
+             WHERE p.user_id = ?
                AND p.course_id IN (' . $placeholders . ')
              GROUP BY p.course_id',
             array_merge([$userId], $courseIds)

@@ -108,12 +108,12 @@ section('4. Path detail roadmap');
 check('the breadcrumb is labelled and points home and paths', /course-breadcrumb/.test(detail) && /aria-label="<\?= e\(__\('paths\.breadcrumb_label'\)\) \?>"/.test(detail) && /url\('paths'\)/.test(detail));
 check('breadcrumb chevrons follow the reading direction', /is_rtl\(\) \? 'chevron-left' : 'chevron-right'/.test(detail));
 check('the hero shows level, course count and duration facts', /paths\.level_label/.test(detail) && /paths\.courses_label/.test(detail) && /paths\.duration_label/.test(detail) && /path-facts/.test(detail));
-check('the primary CTA starts the path and links back to all paths', /paths\.start_path/.test(detail) && /e\(\$startUrl\)/.test(detail) && /paths\.all_paths/.test(detail));
+check('the primary CTA starts the path and links back to all paths', /e\(\$startUrl\)/.test(detail) && /e\(\$startLabel\)/.test(detail) && /paths\.all_paths/.test(detail));
 check('the description is escaped before nl2br', /nl2br\(e\(\$description\)\)/.test(detail));
 check('the roadmap is an ordered list of numbered steps', /<ol class="path-roadmap">/.test(detail) && /path-step-marker/.test(detail) && /counter\(path-step, decimal-leading-zero\)/.test(pathsCss));
-check('each step shows price, free state, lessons and duration', /paths\.open_course/.test(detail) && /is_free/.test(detail) && /price_display/.test(detail) && /lessons_label/.test(detail) && /total_time/.test(detail));
+check('each step shows price, free state, lessons and duration', /continue_label/.test(detail) && /is_free/.test(detail) && /price_display/.test(detail) && /lessons_label/.test(detail) && /total_time/.test(detail));
 check('step cover links are hidden from assistive tech but title links stay', /class="path-step-media" href="<\?= e\(\$course\['url'\]\) \?>" tabindex="-1" aria-hidden="true"/.test(detail) && /path-step-title[\s\S]{0,120}e\(\$course\['url'\]\)/.test(detail));
-check('detail pages do not load the catalogue script', /'bodyClass' => 'page-path-detail'/.test(pathsController) && !/page-path-detail[\s\S]{0,200}page-paths/.test(layout));
+check('detail pages do not load the catalogue script', /'bodyClass'\s*=>\s*'page-path-detail'/.test(pathsController) && !/page-path-detail[\s\S]{0,200}page-paths/.test(layout));
 
 section('5. Admin learning-path list');
 

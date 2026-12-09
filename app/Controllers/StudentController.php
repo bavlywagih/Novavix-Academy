@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Logger;
 use App\Core\Request;
 use App\Core\Response;
+use App\Core\View;
 use App\Services\AdminCourses;
 use App\Services\Auth;
 use App\Services\CoursePricing;
@@ -81,11 +82,61 @@ final class StudentController extends Controller
             return $this->redirect(url('login'));
         }
 
+        $data = StudentLearning::paginatedCourses((int) $user['id'], $this->courseFilters());
+
         return $this->privateView('student.courses', [
-            'seo'       => $this->seo(__('student.courses.title'), __('student.courses.lead')),
-            'active'    => 'courses',
-            'items'     => StudentLearning::courses((int) $user['id']),
-            'bodyClass' => 'page-student page-student-courses',
+            'seo'          => $this->seo(__('student.courses.title'), __('student.courses.lead')),
+            'active'       => 'courses',
+            'items'        => (array) ($data['items'] ?? []),
+            'pagination'   => (array) ($data['pagination'] ?? []),
+            'query'        => (array) ($data['query'] ?? []),
+            'counts'       => (array) ($data['counts'] ?? []),
+            'enrolledTotal'=> (int) ($data['enrolled_total'] ?? 0),
+            'bodyClass'    => 'page-student page-student-courses',
+        ]);
+    }
+
+    /**
+     * JSON feed for the My Courses search, status filter and pagination.
+     * The HTML fragment is rendered on the server so every string stays
+     * translated and escaped.
+     */
+    public function coursesData(): Response
+    {
+        $user = $this->student();
+
+        if ($user === null) {
+            return $this->jsonError('guest', __('student.errors.guest'), 401);
+        }
+
+        try {
+            $data = StudentLearning::paginatedCourses((int) $user['id'], $this->courseFilters());
+            $html = View::render('student._course_results', [
+                'items'         => (array) ($data['items'] ?? []),
+                'pagination'    => (array) ($data['pagination'] ?? []),
+                'query'         => (array) ($data['query'] ?? []),
+                'counts'        => (array) ($data['counts'] ?? []),
+                'enrolledTotal' => (int) ($data['enrolled_total'] ?? 0),
+            ]);
+        } catch (Throwable $exception) {
+            Logger::error('student.courses_data_failed', [
+                'user_id' => (int) $user['id'],
+                'message' => $exception->getMessage(),
+            ]);
+
+            return $this->jsonError('server', __('student.courses.error'), 500);
+        }
+
+        return $this->json([
+            'ok'   => true,
+            'data' => [
+                'html'          => $html,
+                'items'         => (array) ($data['items'] ?? []),
+                'pagination'    => (array) ($data['pagination'] ?? []),
+                'query'         => (array) ($data['query'] ?? []),
+                'counts'        => (array) ($data['counts'] ?? []),
+                'enrolled_total'=> (int) ($data['enrolled_total'] ?? 0),
+            ],
         ]);
     }
 
@@ -696,6 +747,18 @@ final class StudentController extends Controller
             'joined'    => date('Y-m-d', strtotime((string) $user['created_at'])),
             'bodyClass' => 'page-student page-student-profile',
         ], $status);
+    }
+
+    /**
+     * @return array{search: mixed, filter: mixed, page: mixed}
+     */
+    private function courseFilters(): array
+    {
+        return [
+            'search' => Request::query('q', ''),
+            'filter' => Request::query('filter', 'all'),
+            'page'   => Request::query('page', '1'),
+        ];
     }
 
     /**

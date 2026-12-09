@@ -19,11 +19,13 @@ const read = function (relative) {
 
 const dashboard = read('app/Views/student/dashboard.php');
 const coursesView = read('app/Views/student/courses.php');
+const courseResults = read('app/Views/student/_course_results.php');
 const cardView = read('app/Views/student/_course_card.php');
 const continueCard = read('app/Views/student/_continue_card.php');
 const navView = read('app/Views/student/_nav.php');
 const profileView = read('app/Views/student/profile.php');
 const studentJs = read('assets/js/student.js');
+const coursesJs = read('assets/js/student-courses.js');
 const playerView = read('app/Views/courses/player.php');
 const courseShow = read('app/Views/courses/show.php');
 const playerJs = read('assets/js/lesson-player.js');
@@ -88,10 +90,14 @@ check('the card progress bar carries a labelled accessible value', /role="progre
 check('the card shows percent, completed-of-total and a continue CTA', /<\?= \(int\) \$item\['percent'\] \?>%/.test(cardView) && /\$item\['progress_text'\]/.test(cardView) && /\$item\['continue_label'\]/.test(cardView));
 check('covers are decorative, lazy and sized', /tabindex="-1" aria-hidden="true"/.test(cardView) && /loading="lazy" decoding="async"/.test(cardView) && /width="480" height="270"/.test(cardView));
 check('the continue card mirrors the same progress contract', /student-continue-card/.test(continueCard) && /student\.dashboard\.resume_label/.test(continueCard) && /\$item\['continue_url'\]/.test(continueCard));
-check('four filters ship with pressed state and all selected by default', /\['key' => 'all'/.test(coursesView) && /\['key' => 'in_progress'/.test(coursesView) && /\['key' => 'not_started'/.test(coursesView) && /\['key' => 'completed'/.test(coursesView) && /aria-pressed="<\?= \$filter\['key'\] === 'all' \? 'true' : 'false' \?>"/.test(coursesView));
-check('the summary template and filtered-empty line exist', /data-summary-template="<\?= e\(__\('student\.courses\.showing'\)\) \?>"/.test(coursesView) && /data-course-summary aria-live="polite"/.test(coursesView) && /data-course-filter-empty hidden/.test(coursesView));
-check('filters run in place and persist to the URL', /card\.hidden = !match/.test(studentJs) && /history\.replaceState/.test(studentJs) && /\.replace\(':shown'/.test(studentJs) && /\.replace\(':total'/.test(studentJs));
-check('filtering issues no request at all', studentJs.indexOf('fetch(') === -1 && studentJs.indexOf('XMLHttpRequest') === -1);
+check('the My Courses page ships a search form and an AJAX results container', /data-course-search/.test(coursesView) && /data-course-search-input/.test(coursesView) && /data-course-results data-endpoint=/.test(coursesView) && /student\._course_results/.test(coursesView));
+check('the reset control stays hidden until a query exists', /data-course-reset<\?= \(string\) \$query\['q'\] === '' \? ' hidden' : '' \?>/.test(coursesView));
+check('four filters ship with counts and a pressed state', /'key' => 'all'/.test(courseResults) && /'key' => 'in_progress'/.test(courseResults) && /'key' => 'not_started'/.test(courseResults) && /'key' => 'completed'/.test(courseResults) && /aria-pressed="<\?= \$active \? 'true' : 'false' \?>"/.test(courseResults) && /student-filter-count/.test(courseResults));
+check('the results partial has a live summary, pagination and filtered-empty state', /student\.courses\.showing/.test(courseResults) && /data-course-summary aria-live="polite"/.test(courseResults) && /data-course-page/.test(courseResults) && /student\.courses\.no_results/.test(courseResults) && /data-course-filter-empty/.test(courseResults));
+check('filters, search and pages load in place and persist to the URL', /fetch\(endpoint/.test(coursesJs) && /pushState/.test(coursesJs) && /replaceState/.test(coursesJs) && /addEventListener\('popstate'/.test(coursesJs) && /history/.test(coursesJs));
+check('search is debounced, cancellable and validated before rendering', /window\.setTimeout/.test(coursesJs) && /400/.test(coursesJs) && /AbortController/.test(coursesJs) && /payload\.ok !== true/.test(coursesJs) && /typeof payload\.data\.html !== 'string'/.test(coursesJs));
+check('failed searches surface a retry instead of a silent blank page', /data-course-retry/.test(coursesView) && /showError\(true\)/.test(coursesJs) && /data-course-error/.test(coursesView));
+check('the server-rendered links still work without JavaScript', /method="get" action=/.test(coursesView) && /href="<\?= e\(\$filterUrl/.test(courseResults) && /href="<\?= e\(\$pageUrl/.test(courseResults));
 check('the enroll form blocks a double submit', /data-busy/.test(studentJs) && /aria-busy/.test(studentJs) && /button\.disabled = true/.test(studentJs));
 
 section('3. Lesson player UI');
@@ -132,7 +138,7 @@ check('progress responses stay private and unindexed', /no-store, private/.test(
 
 section('6. Layout, navigation and translations');
 
-check('student and player scripts load only on their pages', /page-student/.test(layout) && /student\.js/.test(layout) && /page-course-player/.test(layout) && /lesson-player\.js/.test(layout));
+check('student, search and player scripts load only on their pages', /page-student/.test(layout) && /student\.js/.test(layout) && /page-student-courses/.test(layout) && /student-courses\.js/.test(layout) && /page-course-player/.test(layout) && /lesson-player\.js/.test(layout));
 check('students get a strong My learning nav entry in both menus', (header.match(/nav\.learning/g) || []).length >= 2 && /nav-link-strong/.test(header) && /mobile-link-strong/.test(header));
 check('the account link steps down for students', /nav-link-nv<\?= \$isStudent \? '' : ' nav-link-strong' \?>/.test(header));
 check('service strings live in the language files, not the views', !/[\u0600-\u06FF]/.test(dashboard + coursesView + cardView + continueCard + navView + profileView) && !/[\u0600-\u06FF]/.test(playerView));

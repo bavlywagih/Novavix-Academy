@@ -240,13 +240,17 @@
         });
 
         video.addEventListener('pause', function () {
+            if (video.ended) {
+                return;
+            }
+
             lastKnown = video.currentTime;
             savePosition(video.currentTime, false);
         });
 
         video.addEventListener('ended', function () {
-            lastKnown = video.currentTime;
-            savePosition(isFinite(video.duration) ? video.duration : video.currentTime, false);
+            lastKnown = 0;
+            savePosition(0, false);
         });
     });
 
@@ -568,7 +572,8 @@
             }
 
             if (info.playerState === 0) {
-                savePosition(currentTime, false);
+                lastKnown = 0;
+                savePosition(0, false);
             }
         });
 
@@ -782,7 +787,8 @@
             }
 
             if (info.playerState === 0) {
-                savePosition(info.currentTime, false);
+                lastKnown = 0;
+                savePosition(0, false);
             }
         });
     }

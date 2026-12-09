@@ -137,6 +137,42 @@ return [
             'empty'   => 'No categories yet.',
         ],
 
+        'features' => [
+            'eyebrow' => 'Why Novavix',
+            'title'   => 'Structured learning from the first lesson to the certificate',
+            'lead'    => 'Everything you need to keep learning lives inside the platform.',
+            'items'   => [
+                [
+                    'icon'  => 'layers',
+                    'title' => 'Structured courses',
+                    'text'  => 'Lessons grouped into sections, with a clear duration for every lesson.',
+                ],
+                [
+                    'icon'  => 'route',
+                    'title' => 'Learning paths',
+                    'text'  => 'Courses ordered the right way, from the basics to the project.',
+                ],
+                [
+                    'icon'  => 'chart',
+                    'title' => 'Progress tracking',
+                    'text'  => 'Automatic video position saving, completed lessons and a progress percentage per course.',
+                ],
+                [
+                    'icon'  => 'award',
+                    'title' => 'Certificates',
+                    'text'  => 'A certificate is issued when every lesson in the course is completed.',
+                ],
+            ],
+        ],
+
+        'cta' => [
+            'eyebrow'   => 'Start now',
+            'title'     => 'Ready to take the first step?',
+            'lead'      => 'Browse the published courses or pick a complete path and start learning.',
+            'primary'   => 'Browse courses',
+            'secondary' => 'Explore learning paths',
+        ],
+
         'rails' => [
             'all' => 'All courses',
             'featured' => [
@@ -448,6 +484,12 @@ return [
         'roadmap_title'        => 'Path roadmap',
         'roadmap_lead'         => 'Follow the courses in order: every step builds on the one before it.',
         'open_course'          => 'Open course',
+        'continue_path'        => 'Continue where you left off',
+        'continue_course'      => 'Continue learning',
+        'review_course'        => 'Review course',
+        'owned_badge'          => 'Enrolled',
+        'owned_summary'        => 'You are enrolled in :owned of :total courses in this path (:completed completed).',
+        'owned_progress'       => ':percent% complete',
         'breadcrumb_label'     => 'Breadcrumb',
         'pagination'           => 'Path pages',
         'previous'             => 'Previous',
@@ -1534,12 +1576,14 @@ return [
             'activity_title' => 'Recent learning activity',
             'activity_lead'  => 'The latest lessons you completed or watched.',
             'activity_empty' => 'Your activity will appear here once you start watching lessons.',
+            'last_activity'  => 'Last activity',
         ],
         'stats' => [
-            'courses'           => 'Enrolled courses',
-            'completed_courses' => 'Completed courses',
-            'completed_lessons' => 'Completed lessons',
-            'overall'           => 'Overall progress',
+            'courses'            => 'Enrolled courses',
+            'in_progress_courses' => 'In progress',
+            'completed_courses'  => 'Completed courses',
+            'completed_lessons'  => 'Completed lessons',
+            'overall'            => 'Overall progress',
         ],
         'status' => [
             'not_started' => 'Not started',
@@ -1563,6 +1607,19 @@ return [
             'filter_completed'   => 'Completed',
             'showing'            => 'Showing :shown of :total courses',
             'filter_empty'       => 'No courses in this filter.',
+            'search_label'       => 'Search my courses',
+            'search_placeholder' => 'Search by course or instructor',
+            'search'             => 'Search',
+            'clear'              => 'Clear',
+            'loading'            => 'Updating…',
+            'error'              => 'Courses could not be loaded. Please try again.',
+            'retry'              => 'Try again',
+            'no_results'         => 'No matching courses.',
+            'no_results_lead'    => 'Try another search term or a different filter.',
+            'page'               => 'Page :page of :pages',
+            'prev'               => 'Previous',
+            'next'               => 'Next',
+            'pagination_label'   => 'My courses pagination',
         ],
         'profile' => [
             'title'         => 'My profile',
@@ -1616,6 +1673,7 @@ return [
         'activity' => [
             'completed' => 'Completed lesson',
             'watching'  => 'Watched lesson',
+            'started'   => 'Started course',
         ],
         'flash' => [
             'enrolled' => 'You joined the course. You can start now.',
@@ -1737,5 +1795,7 @@ return [
         'enrolled_badge' => 'Enrolled',
         'free_preview_badge' => 'Free preview',
         'discount_until' => 'Discount valid until :date',
+        'related_title' => 'Courses you may like',
+        'related_lead' => 'Published courses from the same category, then the most viewed.',
     ],
 ];

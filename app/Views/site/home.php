@@ -112,6 +112,26 @@ $statMeta = [
     </div>
 </section>
 
+<section class="section home-features" id="home-features" aria-labelledby="home-features-title">
+    <div class="nv-container">
+        <header class="section-head">
+            <span class="eyebrow"><?= e(__('home.features.eyebrow')) ?></span>
+            <h2 id="home-features-title" class="section-title"><?= e(__('home.features.title')) ?></h2>
+            <p class="section-lead"><?= e(__('home.features.lead')) ?></p>
+        </header>
+
+        <div class="home-feature-grid">
+            <?php foreach (lang_array('home.features.items') as $feature): ?>
+                <article class="home-feature-card">
+                    <span class="home-feature-icon"><?= icon((string) ($feature['icon'] ?? 'spark')) ?></span>
+                    <h3><?= e((string) ($feature['title'] ?? '')) ?></h3>
+                    <p><?= e((string) ($feature['text'] ?? '')) ?></p>
+                </article>
+            <?php endforeach; ?>
+        </div>
+    </div>
+</section>
+
 <?php if (!$hasCourses): ?>
     <section class="section home-empty" aria-labelledby="home-empty-title">
         <div class="nv-container">
@@ -172,3 +192,21 @@ $statMeta = [
         </div>
     </section>
 <?php endforeach; ?>
+
+<section class="section home-cta" aria-labelledby="home-cta-title">
+    <div class="nv-container">
+        <div class="home-cta-panel">
+            <span class="eyebrow"><?= e(__('home.cta.eyebrow')) ?></span>
+            <h2 id="home-cta-title" class="section-title"><?= e(__('home.cta.title')) ?></h2>
+            <p class="section-lead"><?= e(__('home.cta.lead')) ?></p>
+            <div class="home-cta-actions">
+                <a class="btn btn-nv" href="<?= e(url('courses')) ?>">
+                    <?= icon('layers', 'btn-icon') ?><?= e(__('home.cta.primary')) ?>
+                </a>
+                <a class="btn btn-ghost" href="<?= e(url('paths')) ?>">
+                    <?= icon('route', 'btn-icon') ?><?= e(__('home.cta.secondary')) ?>
+                </a>
+            </div>
+        </div>
+    </div>
+</section>

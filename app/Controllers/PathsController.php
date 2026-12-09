@@ -9,7 +9,9 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
 use App\Services\AdminCourses;
+use App\Services\Auth;
 use App\Services\PathCatalog;
+use App\Services\StudentLearning;
 use Throwable;
 
 /**
@@ -105,6 +107,8 @@ final class PathsController extends Controller
 
         $path    = (array) $result['path'];
         $courses = (array) $result['courses'];
+        $owned   = $this->decorateOwnership($courses);
+        $courses = $owned['courses'];
         $seo     = $this->seo(
             (string) $path['title'],
             $path['summary'] !== '' ? (string) $path['summary'] : (string) __('paths.title'),
@@ -114,12 +118,112 @@ final class PathsController extends Controller
         $seo['image']      = $path['image_url'];
 
         return $this->publicResponse($this->view('paths.show', [
-            'seo'       => $seo,
-            'path'      => $path,
-            'courses'   => $courses,
-            'startUrl'  => $courses !== [] ? (string) $courses[0]['url'] : url('courses'),
-            'bodyClass' => 'page-path-detail',
+            'seo'            => $seo,
+            'path'           => $path,
+            'courses'        => $courses,
+            'startUrl'       => $owned['start_url'],
+            'startLabel'     => $owned['start_label'],
+            'ownedCount'     => $owned['owned_count'],
+            'completedCount' => $owned['completed_count'],
+            'bodyClass'      => 'page-path-detail',
         ]));
+    }
+
+    /**
+     * Adds the signed-in student's own enrollment state to the roadmap.
+     * A path never grants access: a course is only "owned" when the student
+     * really has an active enrollment, read from the session user id.
+     *
+     * @param array<int, array<string, mixed>> $courses
+     * @return array{
+     *   courses: array<int, array<string, mixed>>,
+     *   start_url: string,
+     *   start_label: string,
+     *   owned_count: int,
+     *   completed_count: int
+     * }
+     */
+    private function decorateOwnership(array $courses): array
+    {
+        $userId  = (int) (Auth::id() ?? 0);
+        $cards   = [];
+        $ownedInProgress = null;
+        $ownedOpen = null;
+        $ownedAny  = null;
+        $ownedCount = 0;
+        $completedCount = 0;
+        $started = false;
+
+        if ($userId > 0) {
+            try {
+                foreach (StudentLearning::courses($userId) as $card) {
+                    $cards[(int) $card['id']] = $card;
+                }
+            } catch (Throwable $exception) {
+                Logger::error('paths.ownership_failed', [
+                    'user_id' => $userId,
+                    'message' => $exception->getMessage(),
+                ]);
+            }
+        }
+
+        foreach ($courses as $index => $course) {
+            $card    = $cards[(int) $course['id']] ?? null;
+            $isOwned = $card !== null;
+            $status  = $isOwned
+                ? (string) $card['learning_status']
+                : StudentLearning::LEARNING_NOT_STARTED;
+
+            $courses[$index]['owned']             = $isOwned;
+            $courses[$index]['learning_status']   = $status;
+            $courses[$index]['status_label']      = $isOwned
+                ? (string) $card['status_label']
+                : (string) __('student.status.not_started');
+            $courses[$index]['percent']           = $isOwned ? (int) $card['percent'] : 0;
+            $courses[$index]['completed_lessons'] = $isOwned ? (int) $card['completed_lessons'] : 0;
+            $courses[$index]['total_lessons']     = $isOwned
+                ? (int) $card['total_lessons']
+                : (int) ($course['lessons_count'] ?? 0);
+            $courses[$index]['progress_text']     = $isOwned ? (string) $card['progress_text'] : '';
+            $courses[$index]['continue_url']      = $isOwned ? (string) $card['continue_url'] : (string) $course['url'];
+            $courses[$index]['continue_label']    = !$isOwned
+                ? (string) __('paths.open_course')
+                : ($status === StudentLearning::LEARNING_COMPLETED
+                    ? (string) __('paths.review_course')
+                    : (string) __('paths.continue_course'));
+
+            if (!$isOwned) {
+                continue;
+            }
+
+            $ownedCount++;
+
+            if ($status === StudentLearning::LEARNING_COMPLETED) {
+                $completedCount++;
+            } else {
+                $ownedOpen = $ownedOpen ?? (string) $card['continue_url'];
+            }
+
+            if ($status === StudentLearning::LEARNING_IN_PROGRESS) {
+                $started = true;
+                $ownedInProgress = $ownedInProgress ?? (string) $card['continue_url'];
+            }
+
+            $ownedAny = $ownedAny ?? (string) $card['continue_url'];
+        }
+
+        $startUrl = $ownedInProgress ?? $ownedOpen ?? $ownedAny ?? (string) ($courses[0]['url'] ?? url('courses'));
+        $startLabel = $started
+            ? (string) __('paths.continue_path')
+            : ($ownedCount > 0 ? (string) __('paths.continue_path') : (string) __('paths.start_path'));
+
+        return [
+            'courses'         => $courses,
+            'start_url'       => $startUrl,
+            'start_label'     => $startLabel,
+            'owned_count'     => $ownedCount,
+            'completed_count' => $completedCount,
+        ];
     }
 
     /**

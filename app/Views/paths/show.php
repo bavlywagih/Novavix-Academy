@@ -6,6 +6,9 @@ declare(strict_types=1);
 /** @var array<string, mixed> $path */
 /** @var array<int, array<string, mixed>> $courses */
 /** @var string $startUrl */
+/** @var string $startLabel */
+/** @var int $ownedCount */
+/** @var int $completedCount */
 
 $arrow = is_rtl() ? 'arrow-left' : 'arrow-up-right';
 $description = trim((string) $path['description']);
@@ -57,9 +60,20 @@ $description = trim((string) $path['description']);
                     <?php endif; ?>
                 </ul>
 
+                <?php if ($ownedCount > 0): ?>
+                    <p class="path-owned-summary">
+                        <?= icon('check', 'path-owned-icon') ?>
+                        <span><?= e(__('paths.owned_summary', [
+                            'owned'     => $ownedCount,
+                            'total'     => (int) $path['courses_count'],
+                            'completed' => $completedCount,
+                        ])) ?></span>
+                    </p>
+                <?php endif; ?>
+
                 <div class="path-hero-actions">
                     <a class="btn btn-nv" href="<?= e($startUrl) ?>">
-                        <?= e(__('paths.start_path')) ?>
+                        <?= e($startLabel) ?>
                         <?= icon($arrow, 'path-btn-icon') ?>
                     </a>
                     <a class="btn btn-ghost" href="<?= e(url('paths')) ?>"><?= e(__('paths.all_paths')) ?></a>
@@ -111,6 +125,9 @@ $description = trim((string) $path['description']);
                                 <?php if ($course['level_label'] !== ''): ?>
                                     <span class="badge-nv"><?= e($course['level_label']) ?></span>
                                 <?php endif; ?>
+                                <?php if (!empty($course['owned'])): ?>
+                                    <span class="path-step-owned"><?= e(__('paths.owned_badge')) ?></span>
+                                <?php endif; ?>
                                 <?php if ($course['is_free']): ?>
                                     <span class="path-step-price is-free"><?= e($course['price_display']) ?></span>
                                 <?php elseif ($course['price_display'] !== ''): ?>
@@ -126,6 +143,21 @@ $description = trim((string) $path['description']);
                                 <p class="path-step-summary"><?= e($course['summary']) ?></p>
                             <?php endif; ?>
 
+                            <?php if (!empty($course['owned'])): ?>
+                                <div class="path-step-progress">
+                                    <div class="student-progress" role="progressbar" aria-valuenow="<?= (int) $course['percent'] ?>"
+                                         aria-valuemin="0" aria-valuemax="100"
+                                         aria-label="<?= e(__('student.course.progress_label', ['title' => (string) $course['title']])) ?>">
+                                        <span class="student-progress-bar" style="width: <?= (int) $course['percent'] ?>%"></span>
+                                    </div>
+                                    <span class="path-step-progress-label">
+                                        <?= e((string) $course['status_label']) ?>
+                                        <span aria-hidden="true">·</span>
+                                        <?= e(__('paths.owned_progress', ['percent' => (int) $course['percent']])) ?>
+                                    </span>
+                                </div>
+                            <?php endif; ?>
+
                             <div class="path-step-foot">
                                 <div class="path-step-meta">
                                     <?php if ($course['lessons_label'] !== ''): ?>
@@ -135,8 +167,8 @@ $description = trim((string) $path['description']);
                                         <span><?= icon('clock', 'path-meta-icon') ?><?= e($course['total_time']) ?></span>
                                     <?php endif; ?>
                                 </div>
-                                <a class="btn btn-ghost path-step-link" href="<?= e($course['url']) ?>">
-                                    <?= e(__('paths.open_course')) ?>
+                                <a class="btn btn-ghost path-step-link" href="<?= e($course['continue_url']) ?>">
+                                    <?= e($course['continue_label']) ?>
                                     <?= icon($arrow, 'path-btn-icon') ?>
                                 </a>
                             </div>

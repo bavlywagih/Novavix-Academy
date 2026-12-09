@@ -154,6 +154,9 @@ $bootstrap  = is_rtl()
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-student ') !== false): ?>
         <script src="<?= e(asset('assets/js/student.js')) ?>"></script>
     <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-student-courses ') !== false): ?>
+        <script src="<?= e(asset('assets/js/student-courses.js')) ?>"></script>
+    <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-course-player ') !== false): ?>
         <script src="<?= e(asset('assets/js/lesson-player.js')) ?>"></script>
     <?php endif; ?>

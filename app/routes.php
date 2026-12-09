@@ -56,6 +56,7 @@ $router->post('/account/google/unlink', 'GoogleAuthController@unlink', [$auth, $
 // no route accepts a user id. Enrollment and progress writes require CSRF.
 $router->get('/student', 'StudentController@dashboard', [$auth]);
 $router->get('/student/courses', 'StudentController@courses', [$auth]);
+$router->get('/student/courses/data', 'StudentController@coursesData', [$auth]);
 $router->get('/student/certificates', 'CertificateController@index', [$auth]);
 $router->get('/student/certificates/{id}', 'CertificateController@show', [$auth]);
 $router->get('/student/profile', 'StudentController@profile', [$auth]);

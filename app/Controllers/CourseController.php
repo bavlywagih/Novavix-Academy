@@ -163,6 +163,17 @@ final class CourseController extends Controller
             $sections[] = $sectionView;
         }
 
+        $related = [];
+
+        try {
+            $related = CourseCards::map(CourseCatalog::related((int) $view['id'], 3));
+        } catch (Throwable $exception) {
+            Logger::error('courses.related_failed', [
+                'course_id' => (int) $view['id'],
+                'message'   => $exception->getMessage(),
+            ]);
+        }
+
         $seo = $this->seo(
             $view['title'],
             $view['summary'] !== '' ? $view['summary'] : $view['description'],
@@ -180,6 +191,7 @@ final class CourseController extends Controller
             'lessonMissing' => (bool) ($result['lesson_missing'] ?? false),
             'schema'     => $this->courseSchema($view),
             'student'    => $this->studentState((int) $view['id'], (string) $view['slug']),
+            'related'    => $related,
             'bodyClass'  => 'page-course',
         ]));
     }

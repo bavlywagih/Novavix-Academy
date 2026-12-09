@@ -5,10 +5,11 @@ declare(strict_types=1);
 /** @var string $active */
 /** @var string $firstName */
 /** @var string $fullName */
-/** @var array{courses: array<int, array<string, mixed>>, continue: array<int, array<string, mixed>>, activity: array<int, array<string, mixed>>, stats: array{courses: int, completed_courses: int, completed_lessons: int, total_lessons: int, percent: int}} $dashboard */
+/** @var array{courses: array<int, array<string, mixed>>, continue: array<int, array<string, mixed>>, activity: array<int, array<string, mixed>>, last_activity: array<string, mixed>|null, stats: array{courses: int, in_progress_courses: int, completed_courses: int, completed_lessons: int, total_lessons: int, percent: int}} $dashboard */
 /** @var array{pending: int, review: int, paid: int, enrolled: int} $ordersSummary */
 
 $stats = $dashboard['stats'];
+$lastActivity = $dashboard['last_activity'] ?? null;
 $ordersSummary = $ordersSummary ?? ['pending' => 0, 'review' => 0, 'paid' => 0, 'enrolled' => 0];
 $hasOrders = ((int) $ordersSummary['pending'] + (int) $ordersSummary['review'] + (int) $ordersSummary['paid']) > 0;
 $hasCourses = $dashboard['courses'] !== [];
@@ -21,6 +22,13 @@ $myCourses = array_slice($dashboard['courses'], 0, 6);
                 <span class="eyebrow"><?= e(__('student.eyebrow')) ?></span>
                 <h1 class="section-title"><?= e(__('student.dashboard.greeting', ['name' => $firstName])) ?></h1>
                 <p class="section-lead"><?= e(__('student.dashboard.lead')) ?></p>
+                <?php if ($lastActivity !== null): ?>
+                    <p class="student-last-activity">
+                        <span><?= e(__('student.dashboard.last_activity')) ?>:</span>
+                        <a href="<?= e((string) $lastActivity['url']) ?>"><?= e((string) $lastActivity['title']) ?></a>
+                        <time dir="ltr" datetime="<?= e(str_replace(' ', 'T', (string) $lastActivity['at'])) ?>"><?= e((string) $lastActivity['at']) ?></time>
+                    </p>
+                <?php endif; ?>
             </div>
             <div class="student-hero-actions">
                 <a class="btn btn-ghost" href="<?= e(url('courses')) ?>">
@@ -89,6 +97,11 @@ $myCourses = array_slice($dashboard['courses'], 0, 6);
                     <span class="student-stat-icon"><?= icon('layers') ?></span>
                     <strong><?= (int) $stats['courses'] ?></strong>
                     <span><?= e(__('student.stats.courses')) ?></span>
+                </div>
+                <div class="student-stat">
+                    <span class="student-stat-icon"><?= icon('play') ?></span>
+                    <strong><?= (int) $stats['in_progress_courses'] ?></strong>
+                    <span><?= e(__('student.stats.in_progress_courses')) ?></span>
                 </div>
                 <div class="student-stat">
                     <span class="student-stat-icon"><?= icon('award') ?></span>
@@ -160,7 +173,7 @@ $myCourses = array_slice($dashboard['courses'], 0, 6);
                         <?php foreach ($dashboard['activity'] as $activity): ?>
                             <li class="student-activity-item">
                                 <span class="student-activity-icon is-<?= e((string) $activity['type']) ?>">
-                                    <?= icon($activity['type'] === 'completed' ? 'check' : 'play') ?>
+                                    <?= icon($activity['type'] === 'completed' ? 'check' : ($activity['type'] === 'started' ? 'route' : 'play')) ?>
                                 </span>
                                 <div class="student-activity-copy">
                                     <strong>

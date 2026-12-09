@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 /** @var string $active */
 /** @var array<int, array<string, mixed>> $items */
+/** @var array{page: int, per_page: int, total: int, pages: int} $pagination */
+/** @var array{q: string, filter: string, page: int} $query */
+/** @var array{all: int, in_progress: int, not_started: int, completed: int} $counts */
+/** @var int $enrolledTotal */
 
-$filters = [
-    ['key' => 'all',        'label' => 'student.courses.filter_all'],
-    ['key' => 'in_progress','label' => 'student.courses.filter_progress'],
-    ['key' => 'not_started','label' => 'student.courses.filter_not_started'],
-    ['key' => 'completed',  'label' => 'student.courses.filter_completed'],
-];
+$hasCourses = $enrolledTotal > 0;
 ?>
 <section class="section student-page student-courses-page">
     <div class="nv-container">
@@ -29,7 +28,7 @@ $filters = [
 
         <?php require __DIR__ . '/_nav.php'; ?>
 
-        <?php if ($items === []): ?>
+        <?php if (!$hasCourses): ?>
             <div class="student-empty">
                 <span class="student-empty-icon"><?= icon('layers') ?></span>
                 <h2><?= e(__('student.dashboard.empty_title')) ?></h2>
@@ -41,30 +40,43 @@ $filters = [
                 </div>
             </div>
         <?php else: ?>
-            <div class="student-filters" role="group" aria-label="<?= e(__('student.courses.filters_label')) ?>"
-                 data-course-filters data-summary-template="<?= e(__('student.courses.showing')) ?>">
-                <?php foreach ($filters as $filter): ?>
-                    <button class="student-filter<?= $filter['key'] === 'all' ? ' is-active' : '' ?>" type="button"
-                            data-course-filter="<?= e($filter['key']) ?>"
-                            aria-pressed="<?= $filter['key'] === 'all' ? 'true' : 'false' ?>">
-                        <?= e(__($filter['label'])) ?>
-                    </button>
-                <?php endforeach; ?>
-            </div>
+            <form class="student-course-search" method="get" action="<?= e(url('student/courses')) ?>" data-course-search>
+                <label class="visually-hidden" for="student-course-q"><?= e(__('student.courses.search_label')) ?></label>
+                <div class="student-course-search-field">
+                    <?= icon('search', 'student-course-search-icon') ?>
+                    <input id="student-course-q" type="search" name="q" value="<?= e((string) $query['q']) ?>"
+                           placeholder="<?= e(__('student.courses.search_placeholder')) ?>" autocomplete="off"
+                           maxlength="100" data-course-search-input>
+                </div>
+                <?php if ((string) $query['filter'] !== 'all'): ?>
+                    <input type="hidden" name="filter" value="<?= e((string) $query['filter']) ?>" data-course-filter-input>
+                <?php else: ?>
+                    <input type="hidden" name="filter" value="all" data-course-filter-input>
+                <?php endif; ?>
+                <button class="btn btn-nv" type="submit"><?= e(__('student.courses.search')) ?></button>
+                <a class="btn btn-ghost" href="<?= e(url('student/courses')) ?>" data-course-reset<?= (string) $query['q'] === '' ? ' hidden' : '' ?>>
+                    <?= e(__('student.courses.clear')) ?>
+                </a>
+            </form>
 
-            <p class="student-filter-summary" data-course-summary aria-live="polite">
-                <?= e(__('student.courses.showing', ['shown' => count($items), 'total' => count($items)])) ?>
+            <p class="student-course-loading" data-course-loading aria-live="polite" hidden>
+                <?= e(__('student.courses.loading')) ?>
             </p>
 
-            <div class="student-course-grid" data-course-list>
-                <?php foreach ($items as $item): ?>
-                    <?= \App\Core\View::render('student._course_card', ['item' => $item]) ?>
-                <?php endforeach; ?>
+            <div class="student-course-error" role="alert" data-course-error hidden>
+                <span><?= e(__('student.courses.error')) ?></span>
+                <button class="btn btn-ghost" type="button" data-course-retry><?= e(__('student.courses.retry')) ?></button>
             </div>
 
-            <p class="student-muted student-filter-empty" data-course-filter-empty hidden>
-                <?= e(__('student.courses.filter_empty')) ?>
-            </p>
+            <div data-course-results data-endpoint="<?= e(url('student/courses/data')) ?>">
+                <?= \App\Core\View::render('student._course_results', [
+                    'items'         => $items,
+                    'pagination'    => $pagination,
+                    'query'         => $query,
+                    'counts'        => $counts,
+                    'enrolledTotal' => $enrolledTotal,
+                ]) ?>
+            </div>
         <?php endif; ?>
     </div>
 </section>

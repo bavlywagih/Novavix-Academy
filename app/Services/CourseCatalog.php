@@ -100,6 +100,44 @@ final class CourseCatalog
     }
 
     /**
+     * Published courses to recommend next to one course. Courses that share a
+     * category come first, then the most viewed ones. The current course is
+     * always excluded and visibility stays `published`-only.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function related(int $courseId, int $limit = 3): array
+    {
+        if ($courseId <= 0) {
+            return [];
+        }
+
+        $limit = max(1, min(6, $limit));
+
+        $categoryIds = Database::fetchAll(
+            'SELECT category_id FROM nv_course_category WHERE course_id = ?',
+            [$courseId]
+        );
+
+        $ids = array_map(static fn (array $row): int => (int) $row['category_id'], $categoryIds);
+        $match = '0';
+
+        if ($ids !== []) {
+            $match = 'EXISTS (SELECT 1 FROM nv_course_category cc
+                      WHERE cc.course_id = c.id AND cc.category_id IN ('
+                . implode(',', array_fill(0, count($ids), '?')) . '))';
+        }
+
+        return Database::fetchAll(
+            self::cardSelect() . '
+             WHERE c.status = ? AND c.id <> ?
+             ORDER BY ' . $match . ' DESC, c.views_count DESC, c.id DESC
+             LIMIT ' . $limit,
+            array_merge([AdminCourses::STATUS_PUBLISHED, $courseId], $ids)
+        );
+    }
+
+    /**
      * Platform counters for the homepage strip.
      *
      * @return array{courses: int, lessons: int, students: int, instructors: int, views: int}

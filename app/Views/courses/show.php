@@ -8,6 +8,7 @@ declare(strict_types=1);
 /** @var bool $lessonMissing */
 /** @var array<string, mixed> $schema */
 /** @var array<string, mixed> $student */
+/** @var array<int, array<string, mixed>> $related */
 
 $isEnrolled    = (bool) ($student['enrolled'] ?? false);
 $completedIds  = array_map('intval', (array) ($student['completed_lesson_ids'] ?? []));
@@ -265,5 +266,44 @@ $progressPct   = $progress !== null ? (int) $progress['percent'] : 0;
                 <?php endif; ?>
             </div>
         </div>
+
+        <?php if ($related !== []): ?>
+            <section class="course-related" aria-labelledby="course-related-title">
+                <header class="course-related-head">
+                    <h2 id="course-related-title" class="section-title"><?= e(__('course_public.related_title')) ?></h2>
+                    <p class="section-lead"><?= e(__('course_public.related_lead')) ?></p>
+                </header>
+                <div class="course-related-grid">
+                    <?php foreach ($related as $item): ?>
+                        <article class="course-related-card">
+                            <a class="course-related-cover" href="<?= e($item['url']) ?>" tabindex="-1" aria-hidden="true">
+                                <?php if ($item['cover_url'] !== ''): ?>
+                                    <img src="<?= e($item['cover_url']) ?>" alt="" width="480" height="270" loading="lazy" decoding="async">
+                                <?php else: ?>
+                                    <span class="course-card-cover-empty"><?= icon('layers') ?></span>
+                                <?php endif; ?>
+                            </a>
+                            <div class="course-related-body">
+                                <div class="course-related-top">
+                                    <?php if ($item['level_label'] !== ''): ?>
+                                        <span class="badge-nv"><?= e($item['level_label']) ?></span>
+                                    <?php endif; ?>
+                                    <?php if ($item['is_free']): ?>
+                                        <span class="course-related-price is-free"><?= e($item['price_display']) ?></span>
+                                    <?php elseif ($item['price_display'] !== ''): ?>
+                                        <span class="course-related-price"><?= e($item['price_display']) ?></span>
+                                    <?php endif; ?>
+                                </div>
+                                <h3 class="course-related-title"><a href="<?= e($item['url']) ?>"><?= e($item['title']) ?></a></h3>
+                                <?php if ($item['instructor_name'] !== ''): ?>
+                                    <p class="course-related-instructor"><?= e($item['instructor_name']) ?></p>
+                                <?php endif; ?>
+                                <a class="btn btn-ghost course-related-link" href="<?= e($item['url']) ?>"><?= e($item['details_label']) ?></a>
+                            </div>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+        <?php endif; ?>
     </div>
 </section>

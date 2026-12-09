@@ -357,6 +357,7 @@ if (!function_exists('icon')) {
             'receipt'    => '<path d="M6 3.5h12V21l-2-1.5-2 1.5-2-1.5L10 21l-2-1.5L6 21V3.5Z"/><path d="M9.5 8h5M9.5 12h5M9.5 16h3"/>',
             'upload'     => '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-3"/>',
             'filter'     => '<path d="M3.5 5h17l-6.5 8v6l-4 2v-8L3.5 5Z"/>',
+            'search'     => '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
             'x'          => '<path d="M6 6l12 12M18 6 6 18"/>',
             'grip'       => '<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>',
             'plus'       => '<path d="M12 5v14M5 12h14"/>',
