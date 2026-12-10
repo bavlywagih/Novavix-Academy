@@ -828,6 +828,38 @@ final class AdminCourseContent
     }
 
     /**
+     * Canonical slug of the published course that owns a visible lesson.
+     *
+     * Used only to recover a stale course slug in a lesson URL. A lesson from
+     * a draft/archived course, a hidden lesson or a lesson without a section is
+     * deliberately unresolved so the caller keeps returning a real 404.
+     */
+    public static function publishedSlugForLesson(int $lessonId): ?string
+    {
+        if ($lessonId <= 0) {
+            return null;
+        }
+
+        try {
+            $slug = Database::scalar(
+                'SELECT c.slug
+                 FROM nv_course_lessons l
+                 INNER JOIN nv_course_sections s ON s.id = l.section_id AND s.course_id = l.course_id
+                 INNER JOIN nv_courses c ON c.id = l.course_id
+                 WHERE l.id = ? AND l.is_visible = 1 AND c.status = ?
+                 LIMIT 1',
+                [$lessonId, AdminCourses::STATUS_PUBLISHED]
+            );
+        } catch (Throwable $exception) {
+            return null;
+        }
+
+        return is_string($slug) && preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) === 1
+            ? $slug
+            : null;
+    }
+
+    /**
      * Public course content. Paid lesson bodies are never selected into the
      * response; a selected paid lesson only receives its locked flag.
      *

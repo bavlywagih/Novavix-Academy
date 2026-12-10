@@ -57,4 +57,20 @@ if (preg_match('/^[a-z][a-z0-9_]*_test$/', $testName) !== 1) {
 
 $local['db']['name'] = $testName;
 
+$labName = getenv('NV_TEST_LAB_DB_NAME');
+
+if (!is_string($labName) || $labName === '') {
+    $labName = 'novavix_academy_lab_test';
+}
+
+if (preg_match('/^[a-z][a-z0-9_]*_test$/', $labName) !== 1) {
+    throw new RuntimeException('Unsafe NV_TEST_LAB_DB_NAME; it must match ^[a-z][a-z0-9_]*_test$.');
+}
+
+if ($labName === $testName) {
+    throw new RuntimeException('The Code Lab database must differ from the test database.');
+}
+
+$local['db']['lab_name'] = $labName;
+
 return $local;

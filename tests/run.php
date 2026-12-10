@@ -19,6 +19,7 @@ use App\Core\Csrf;
 use App\Core\Database as DB;
 use App\Core\Lang;
 use App\Core\Locale;
+use App\Core\Logger;
 use App\Core\Response;
 use App\Core\Router;
 use App\Core\Settings;
@@ -219,6 +220,17 @@ check('Base URL resolved', static function () {
     return $url;
 });
 
+check('JSON responses survive invalid UTF-8', static function () {
+    $response = Response::json(['ok' => true, 'value' => "bad\xB1bytes"]);
+    $decoded  = json_decode($response->body(), true);
+
+    assert_true(is_array($decoded) && ($decoded['ok'] ?? false) === true, 'JSON did not decode');
+    assert_true(strpos($response->body(), "\xB1") === false, 'raw invalid byte survived');
+    assert_true(strpos($response->body(), "\u{FFFD}") !== false, 'replacement character missing');
+
+    return 'substituted';
+});
+
 check('Storage paths writable', static function () {
     foreach (['logs', 'cache', 'temp', 'private', 'backups'] as $folder) {
         $path = NV_BASE_PATH . '/storage/' . $folder;
@@ -226,6 +238,54 @@ check('Storage paths writable', static function () {
     }
 
     return '5 folders';
+});
+
+check('Request id is generated and logged', static function () {
+    assert_true(defined('NV_REQUEST_ID'), 'NV_REQUEST_ID missing');
+    assert_true(preg_match('/^[a-f0-9]{16}$/', NV_REQUEST_ID) === 1, 'request id format');
+
+    $marker = 'phase13.request.' . bin2hex(random_bytes(6));
+    Logger::info($marker);
+
+    $file  = NV_BASE_PATH . '/storage/logs/app-' . date('Y-m-d') . '.log';
+    $lines = @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+    $found = null;
+
+    foreach (array_reverse($lines) as $candidate) {
+        if (strpos($candidate, $marker) !== false) {
+            $found = $candidate;
+            break;
+        }
+    }
+
+    assert_true($found !== null, 'log line missing');
+    $record = json_decode($found, true);
+    assert_true(is_array($record) && ($record['request_id'] ?? null) === NV_REQUEST_ID, 'request id not logged');
+
+    return 'id ' . NV_REQUEST_ID;
+});
+
+check('500 page hides traces and shows the reference', static function () {
+    Locale::set('en');
+    Lang::load('en');
+
+    $html = View::render(
+        'errors.500',
+        ['exception' => new RuntimeException('SECRET-DETAIL-123'), 'seo' => [], 'bodyClass' => 'page-error'],
+        'layouts.app'
+    );
+
+    assert_true(strpos($html, 'SECRET-DETAIL-123') === false, 'exception message exposed');
+    assert_true(strpos($html, (string) NV_REQUEST_ID) !== false, 'request id missing from the 500 page');
+    assert_true(strpos($html, '500') !== false, 'status code text missing');
+
+    return 'reference ' . NV_REQUEST_ID;
+});
+
+check('Deprecations are logged, not turned into fatals', static function () {
+    trigger_error('phase13 deprecated probe', E_USER_DEPRECATED);
+
+    return 'no exception';
 });
 
 check('Upload paths writable', static function () {
@@ -241,6 +301,34 @@ check('ffmpeg detection (optional)', static function () {
     $path = MediaTool::ffmpeg();
 
     return $path !== null ? 'found: ' . basename($path) : 'not found (MP4/YouTube still supported)';
+});
+
+check('Media probing survives a restricted open_basedir', static function () {
+    $code = 'require ' . var_export(NV_BASE_PATH . '/app/bootstrap.php', true) . ';'
+        . 'var_export(App\Services\MediaTool::ffmpeg());';
+
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $process = proc_open(
+        [PHP_BINARY, '-d', 'open_basedir=' . NV_BASE_PATH, '-r', $code],
+        $descriptors,
+        $pipes
+    );
+
+    if (!is_resource($process)) {
+        throw new RuntimeException('unable to start probe process');
+    }
+
+    fclose($pipes[0]);
+    $stdout = (string) stream_get_contents($pipes[1]);
+    $stderr = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $exit = proc_close($process);
+
+    assert_true($exit === 0, 'probe exited ' . $exit . ': ' . trim($stderr));
+    assert_true(stripos($stdout . $stderr, 'open_basedir') === false, 'open_basedir warning leaked');
+
+    return 'no warning';
 });
 
 // ---------------------------------------------------------------- Report

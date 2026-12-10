@@ -17,6 +17,16 @@ putenv('NV_CONFIG_FILE=' . $root . '/config/config.test.php');
 
 $uri = rawurldecode((string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/'));
 
+// Null bytes and control characters make realpath() throw a ValueError and
+// are never valid request targets. Apache rejects them before PHP runs; the
+// built-in test server must do the same.
+if (strpos($uri, "\0") !== false || preg_match('/[\x01-\x1F]/', $uri) === 1) {
+    http_response_code(400);
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo 'Bad request';
+    return;
+}
+
 if (preg_match('#(^|/)\.(?!well-known/)#', $uri) === 1
     || preg_match('#^/(app|bin|config|database|lang|storage|tests|node_modules)(/|$)#', $uri) === 1
     || $uri === '/install.php'

@@ -38,6 +38,8 @@ final class AdminAudit
     public const COURSE_UPDATED         = 'course.update';
     public const COURSE_STATUS_UPDATE   = 'course.status.update';
     public const COURSE_CONTENT_UPDATE  = 'course.content.update';
+    public const MEDIA_LIBRARY_UPDATE   = 'media_library.update';
+    public const ASSIGNMENT_UPDATE      = 'assignment.update';
 
     public const COURSE_CATEGORY_CREATED = 'course_category.create';
     public const COURSE_CATEGORY_UPDATED = 'course_category.update';
@@ -76,6 +78,8 @@ final class AdminAudit
         self::COURSE_UPDATED          => ['target' => 'course', 'metadata' => 'course'],
         self::COURSE_STATUS_UPDATE    => ['target' => 'course', 'metadata' => 'course_status'],
         self::COURSE_CONTENT_UPDATE   => ['target' => 'course', 'metadata' => 'course_content'],
+        self::MEDIA_LIBRARY_UPDATE    => ['target' => 'media_library', 'metadata' => 'course_content'],
+        self::ASSIGNMENT_UPDATE       => ['target' => 'assignment', 'metadata' => 'course_content'],
         self::COURSE_CATEGORY_CREATED => ['target' => 'course_category', 'metadata' => 'course_category'],
         self::COURSE_CATEGORY_UPDATED => ['target' => 'course_category', 'metadata' => 'course_category'],
         self::COURSE_CATEGORY_DELETED => ['target' => 'course_category', 'metadata' => 'none'],
@@ -154,10 +158,10 @@ final class AdminAudit
     private const LEARNING_PATH_COURSE_FIELDS = ['courses', 'order'];
 
     /** @var array<int, string> */
-    private const CONTENT_ENTITIES = ['section', 'lesson', 'file', 'block'];
+    private const CONTENT_ENTITIES = ['section', 'lesson', 'file', 'block', 'media_library', 'assignment'];
 
     /** @var array<int, string> */
-    private const CONTENT_OPERATIONS = ['create', 'update', 'delete', 'reorder', 'upload'];
+    private const CONTENT_OPERATIONS = ['create', 'update', 'delete', 'reorder', 'upload', 'attach', 'grade'];
 
     /** @var array<int, string> */
     private const COURSE_STATUSES = ['draft', 'published', 'archived'];

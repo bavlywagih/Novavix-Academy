@@ -76,6 +76,96 @@ $router->post('/student/orders/{id}/cancel', 'StudentController@cancelOrder', [$
 $router->post('/student/lessons/{id}/complete', 'StudentController@completeLesson', [$auth, $csrf]);
 $router->post('/student/lessons/{id}/position', 'StudentController@savePosition', [$auth, $csrf]);
 
+// Phase 14 growth area. Every read resolves the student from the session.
+$router->get('/student/workspace', 'GrowthController@workspace', [$auth]);
+$router->get('/student/notifications', 'GrowthController@notifications', [$auth]);
+$router->post('/student/notifications/read-all', 'GrowthController@readAll', [$auth, $csrf]);
+$router->post('/student/notifications/{id}/read', 'GrowthController@readNotification', [$auth, $csrf]);
+$router->post('/student/notifications/{id}/delete', 'GrowthController@deleteNotification', [$auth, $csrf]);
+$router->get('/student/achievements', 'GrowthController@achievements', [$auth]);
+$router->get('/student/goals', 'GrowthController@goals', [$auth]);
+$router->post('/student/goals', 'GrowthController@saveGoal', [$auth, $csrf]);
+$router->post('/student/goals/stop', 'GrowthController@stopGoal', [$auth, $csrf]);
+$router->post('/student/workspace/notes', 'GrowthController@addNote', [$auth, $csrf]);
+$router->post('/student/workspace/notes/{id}/delete', 'GrowthController@deleteNote', [$auth, $csrf]);
+$router->post('/student/workspace/bookmarks', 'GrowthController@toggleBookmark', [$auth, $csrf]);
+
+// Phase 16C assignments. Students must have an active enrollment; the service
+// re-checks it for every read, submission and private file download.
+$router->get('/student/assignments', 'StudentAssignmentsController@index', [$auth]);
+$router->post('/student/assignments/{id}/submit', 'StudentAssignmentsController@submit', [$auth, $csrf]);
+$router->get('/student/submissions/{fileId}', 'StudentAssignmentsController@file', [$auth]);
+
+// Global search. Public; the JSON feed returns a server-rendered fragment.
+$router->get('/search', 'SearchController@index');
+$router->get('/search/data', 'SearchController@data');
+$router->post('/search/recent/clear', 'SearchController@clearRecent', [$csrf]);
+
+// Course feedback. Ownership, enrollment and answer rights are re-checked in
+// the service layer; every write requires a CSRF token.
+$router->post('/courses/{slug}/reviews', 'EngagementController@saveReview', [$auth, $csrf]);
+$router->post('/reviews/{id}/delete', 'EngagementController@deleteReview', [$auth, $csrf]);
+$router->post('/reviews/{id}/report', 'EngagementController@reportReview', [$auth, $csrf]);
+$router->post('/courses/{slug}/questions', 'EngagementController@askQuestion', [$auth, $csrf]);
+$router->post('/questions/{id}/answer', 'EngagementController@answerQuestion', [$auth, $csrf]);
+$router->post('/questions/{id}/delete', 'EngagementController@deleteQuestion', [$auth, $csrf]);
+
+// Instructor area. Announcement rights are checked per course in the service.
+$router->get('/instructors/{id}', 'InstructorController@show');
+$router->get('/instructor', 'InstructorController@dashboard', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->get('/instructor/profile', 'InstructorController@profile', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->post('/instructor/profile', 'InstructorController@updateProfile', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->get('/instructor/students/{id}', 'InstructorController@student', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->get('/instructor/courses/{id}/announcements', 'InstructorController@announcements', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->post('/instructor/courses/{id}/announcements', 'EngagementController@createAnnouncement', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/announcements/{id}', 'EngagementController@updateAnnouncement', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/announcements/{id}/delete', 'EngagementController@deleteAnnouncement', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+
+// Code Lab. The preview shell is a bare document assembled from the URL
+// fragment inside the browser; student code is stored as data only. Every
+// write is CSRF protected and every read resolves the user from the session.
+$router->get('/code-lab', 'CodeLabController@index', [$auth]);
+$router->get('/code-lab/preview', 'CodeLabController@preview', [$auth]);
+$router->get('/code-lab/data', 'CodeLabController@data', [$auth]);
+$router->get('/code-lab/projects/{id}', 'CodeLabController@project', [$auth]);
+$router->post('/code-lab/projects', 'CodeLabController@createProject', [$auth, $csrf]);
+$router->post('/code-lab/projects/{id}/rename', 'CodeLabController@renameProject', [$auth, $csrf]);
+$router->post('/code-lab/projects/{id}/delete', 'CodeLabController@deleteProject', [$auth, $csrf]);
+$router->post('/code-lab/projects/{id}/files', 'CodeLabController@createFile', [$auth, $csrf]);
+$router->post('/code-lab/files/{id}', 'CodeLabController@saveFile', [$auth, $csrf]);
+$router->post('/code-lab/files/{id}/delete', 'CodeLabController@deleteFile', [$auth, $csrf]);
+$router->get('/code-lab/sql/tables', 'CodeLabController@sqlTables', [$auth]);
+$router->get('/code-lab/sql/table/{name}', 'CodeLabController@sqlTable', [$auth]);
+$router->post('/code-lab/sql/execute', 'CodeLabController@sqlExecute', [$auth, $csrf]);
+
 // Admin area
 $router->get('/admin', 'AdminController@index', [
     $auth,
@@ -240,6 +330,80 @@ $router->post('/admin/courses/{id}/files/{fileId}/delete', 'AdminCourseContentCo
     new AdminApiWriteGate(['admin.access', 'courses.manage']),
 ]);
 
+// Reusable private media library (migration 016). Reads need courses.view;
+// uploads/attachments/deletes need courses.manage. Lesson attachment copies
+// the item into the lesson directory so the two copies are independent.
+$router->get('/admin/media-library/data', 'AdminMediaLibraryController@data', [
+    new AdminApiGate(['admin.access', 'courses.view']),
+]);
+
+$router->post('/admin/media-library', 'AdminMediaLibraryController@upload', [
+    new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+$router->post('/admin/media-library/{mediaId}/delete', 'AdminMediaLibraryController@delete', [
+    new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+$router->get('/admin/media-library/{mediaId}/file', 'AdminMediaLibraryController@file', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+
+$router->get('/admin/media-library/{mediaId}/thumb', 'AdminMediaLibraryController@thumb', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+
+$router->post('/admin/courses/{id}/lessons/{lessonId}/library/{mediaId}', 'AdminMediaLibraryController@attach', [
+    new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+// Assignments (migration 017). Reads need courses.view; writes need
+// courses.manage and a valid CSRF token. Students keep every attempt, and the
+// best grade is derived from MAX(score).
+$router->get('/admin/assignments', 'AdminAssignmentsController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+
+$router->post('/admin/assignments', 'AdminAssignmentsController@create', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+
+$router->get('/admin/assignments/{id}', 'AdminAssignmentsController@detail', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+
+$router->post('/admin/assignments/{id}/delete', 'AdminAssignmentsController@delete', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+
+$router->post('/admin/assignments/{id}/submissions/{submissionId}/grade', 'AdminAssignmentsController@grade', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+
 // Ordered content blocks inside a lesson (migration 013). The service answers
 // "unavailable" while the runtime database is still at migration 011.
 $router->post('/admin/courses/{id}/lessons/{lessonId}/blocks', 'AdminCourseContentController@createBlock', [
@@ -391,6 +555,33 @@ $router->post('/admin/learning-paths/{id}/courses/order', 'AdminLearningPathsCon
 
 $router->post('/admin/learning-paths/{id}/courses/{courseId}/remove', 'AdminLearningPathsController@removeCourseAction', [
     new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+// Phase 14 growth monitoring. Read pages use admin.access; moderation writes
+// repeat role, permission and CSRF checks and are audited in the log.
+$router->get('/admin/analytics', 'AdminGrowthController@analytics', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+]);
+
+$router->get('/admin/reviews', 'AdminGrowthController@reviews', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+]);
+
+$router->post('/admin/reviews/{id}/status', 'AdminGrowthController@setReviewStatus', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    $csrf,
+]);
+
+$router->get('/admin/questions', 'AdminGrowthController@questions', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
 ]);
 
 // Private media streaming. Authorization is decided per file in the service.

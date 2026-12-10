@@ -48,12 +48,13 @@ final class Logger
         }
 
         $record = [
-            'time'    => date('c'),
-            'level'   => strtoupper($level),
-            'message' => self::redact($message),
-            'context' => self::scrub($context),
-            'ip'      => PHP_SAPI === 'cli' ? 'cli' : Request::ip(),
-            'uri'     => self::requestPath(),
+            'time'       => date('c'),
+            'request_id' => defined('NV_REQUEST_ID') ? NV_REQUEST_ID : null,
+            'level'      => strtoupper($level),
+            'message'    => self::redact($message),
+            'context'    => self::scrub($context),
+            'ip'         => PHP_SAPI === 'cli' ? 'cli' : Request::ip(),
+            'uri'        => self::requestPath(),
         ];
 
         $line = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

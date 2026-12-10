@@ -603,6 +603,10 @@ try {
         expect(($page['headers']['x-content-type-options'] ?? '') === 'nosniff', 'nosniff missing');
         expect(($page['headers']['x-frame-options'] ?? '') === 'SAMEORIGIN', 'frame options missing');
         expect(isset($page['headers']['content-security-policy']), 'CSP missing');
+        expect(
+            preg_match('/^[a-f0-9]{16}$/', (string) ($page['headers']['x-request-id'] ?? '')) === 1,
+            'X-Request-Id missing or malformed'
+        );
 
         $cookie = strtolower((string) ($page['headers']['set-cookie'] ?? ''));
         expect(preg_match('/nv_session=[^|]*/', $cookie, $match) === 1, 'session cookie missing');

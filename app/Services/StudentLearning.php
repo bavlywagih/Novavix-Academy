@@ -676,6 +676,17 @@ final class StudentLearning
                     'message'   => $exception->getMessage(),
                 ]);
             }
+
+            self::completionGrowthHooks($userId, $courseId);
+        }
+
+        // Badge checks are idempotent and never grant on a page view.
+        if ($completed) {
+            try {
+                Achievements::evaluate($userId);
+            } catch (Throwable $exception) {
+                Logger::warning('achievements.after_lesson_failed', ['user_id' => $userId]);
+            }
         }
 
         return [
@@ -1021,5 +1032,42 @@ final class StudentLearning
     private static function failure(string $error): array
     {
         return ['ok' => false, 'error' => $error];
+    }
+
+    /**
+     * One deduplicated completion notification. Failures stay silent so the
+     * lesson completion response is never affected.
+     */
+    private static function completionGrowthHooks(int $userId, int $courseId): void
+    {
+        if ($userId <= 0 || $courseId <= 0 || !Notifications::available()) {
+            return;
+        }
+
+        try {
+            $course = Database::fetch('SELECT slug, title_ar, title_en FROM nv_courses WHERE id = ?', [$courseId]);
+        } catch (Throwable $exception) {
+            return;
+        }
+
+        if ($course === null) {
+            return;
+        }
+
+        $ar    = (string) ($course['title_ar'] ?? '');
+        $en    = (string) ($course['title_en'] ?? '');
+        $title = locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
+        $slug  = (string) ($course['slug'] ?? '');
+
+        Notifications::notify(
+            $userId,
+            'course_completed',
+            'phase14.notifications.completion_title',
+            ['course' => $title],
+            'phase14.notifications.completion_body',
+            [],
+            $slug !== '' ? url('courses/' . $slug) : '',
+            'completion.' . $courseId
+        );
     }
 }

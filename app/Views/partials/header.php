@@ -10,6 +10,7 @@ $isDev     = is_dev();
 $isIn      = App\Services\Auth::check();
 $isStudent = $isIn && App\Services\Auth::hasRole('student');
 $canAdmin  = $isIn && App\Services\Auth::can('admin.access');
+$unread    = $isIn ? App\Services\Notifications::unread((int) App\Services\Auth::id()) : 0;
 ?>
 <header class="site-header" id="top">
     <div class="nv-container header-inner">
@@ -40,6 +41,31 @@ $canAdmin  = $isIn && App\Services\Auth::can('admin.access');
         </nav>
 
         <div class="header-controls">
+            <a class="icon-btn header-search-toggle" href="<?= e(url('search')) ?>" data-search-toggle
+               aria-label="<?= e(__('phase14.search.submit')) ?>" aria-expanded="false">
+                <?= icon('search') ?>
+            </a>
+            <form class="header-search" method="get" action="<?= e(url('search')) ?>" role="search" data-header-search
+                  data-search-endpoint="<?= e(url('search/data')) ?>">
+                <?= icon('search', 'header-search-icon') ?>
+                <input type="search" name="q" maxlength="80" autocomplete="off"
+                       placeholder="<?= e(__('phase14.search.placeholder')) ?>"
+                       aria-label="<?= e(__('phase14.search.placeholder')) ?>"
+                       data-header-search-input>
+                <button type="submit" aria-label="<?= e(__('phase14.search.submit')) ?>"><?= icon('search') ?></button>
+                <div class="header-search-results" data-header-search-results hidden></div>
+            </form>
+
+            <?php if ($isIn): ?>
+                <a class="icon-btn header-bell" href="<?= e(url('student/notifications')) ?>"
+                   aria-label="<?= e(__('phase14.notifications.title')) ?>">
+                    <?= icon('bell') ?>
+                    <?php if ($unread > 0): ?>
+                        <span class="header-bell-count"><?= e($unread > 99 ? '99+' : (string) $unread) ?></span>
+                    <?php endif; ?>
+                </a>
+            <?php endif; ?>
+
             <div class="lang-switch" role="group" aria-label="<?= e(__('common.language')) ?>">
                 <?php foreach ($supported as $code => $info): ?>
                     <a class="lang-option<?= $code === $active ? ' is-active' : '' ?>"
@@ -59,7 +85,7 @@ $canAdmin  = $isIn && App\Services\Auth::can('admin.access');
                 <?= icon('moon', 'theme-icon theme-icon-to-dark') ?>
             </button>
 
-            <button class="icon-btn nav-toggle d-lg-none" type="button" data-bs-toggle="collapse"
+            <button class="icon-btn nav-toggle" type="button" data-bs-toggle="collapse"
                     data-bs-target="#nvNav" aria-controls="nvNav" aria-expanded="false"
                     aria-label="<?= e(__('common.menu')) ?>">
                 <span class="nav-bars" aria-hidden="true"><span></span><span></span><span></span></span>
@@ -67,8 +93,21 @@ $canAdmin  = $isIn && App\Services\Auth::can('admin.access');
         </div>
     </div>
 
-    <div class="collapse nv-mobile d-lg-none" id="nvNav">
+    <div class="collapse nv-mobile" id="nvNav">
         <nav class="nv-container mobile-nav" aria-label="<?= e(__('common.nav_label')) ?>">
+            <form class="mobile-search" method="get" action="<?= e(url('search')) ?>" role="search">
+                <?= icon('search', 'mobile-search-icon') ?>
+                <input type="search" name="q" maxlength="80" autocomplete="off"
+                       placeholder="<?= e(__('phase14.search.placeholder')) ?>"
+                       aria-label="<?= e(__('phase14.search.placeholder')) ?>">
+                <button type="submit"><?= e(__('phase14.search.submit')) ?></button>
+            </form>
+            <?php if ($isIn): ?>
+                <a class="mobile-link mobile-link-bell" href="<?= e(url('student/notifications')) ?>">
+                    <?= icon('bell') ?><?= e(__('phase14.notifications.title')) ?>
+                    <?php if ($unread > 0): ?><span class="header-bell-count"><?= e($unread > 99 ? '99+' : (string) $unread) ?></span><?php endif; ?>
+                </a>
+            <?php endif; ?>
             <a class="mobile-link" href="<?= e(url()) ?>"><?= e(__('nav.home')) ?></a>
             <a class="mobile-link" href="<?= e(url('courses')) ?>"><?= e(__('nav.courses')) ?></a>
             <a class="mobile-link" href="<?= e(url('paths')) ?>"><?= e(__('nav.paths')) ?></a>

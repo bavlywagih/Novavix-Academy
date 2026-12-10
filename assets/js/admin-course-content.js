@@ -51,6 +51,17 @@
     var filesList = document.getElementById('admin-files-list');
     var filesEmpty = root.querySelector('[data-files-empty]');
     var fileProgress = root.querySelector('[data-file-progress]');
+    var uploadQueueBox = root.querySelector('[data-upload-queue]');
+    var uploadQueueList = root.querySelector('[data-upload-queue-list]');
+    var uploadBadge = root.querySelector('[data-upload-badge]');
+    var libraryDataUrl = root.getAttribute('data-library-url') || '';
+    var libraryUploadUrl = root.getAttribute('data-library-upload-url') || '';
+    var libraryDialog = document.getElementById('admin-library-dialog');
+    var libraryInput = document.getElementById('admin-library-files');
+    var libraryList = document.getElementById('admin-library-list');
+    var libraryEmpty = root.querySelector('[data-library-empty]');
+    var libraryStatus = root.querySelector('[data-library-status]');
+    var libraryTemplate = document.getElementById('admin-library-template');
 
     var state = {
         sections: [],
@@ -63,6 +74,15 @@
         editingSection: null,
         creatingLessonSection: 0,
         filesLesson: 0,
+        filesStale: {},
+        uploads: [],
+        uploadSeq: 0,
+        uploadActive: null,
+        uploadRefreshTimer: 0,
+        libraryItems: [],
+        librarySupported: true,
+        libraryLoaded: false,
+        libraryBusy: false,
         editingBlock: null,
         blockType: 'text',
         editorsReady: false
@@ -1043,6 +1063,36 @@
         }
     }
 
+    function findLessonById(lessonId) {
+        for (var s = 0; s < state.sections.length; s++) {
+            var lessons = state.sections[s].lessons || [];
+
+            for (var l = 0; l < lessons.length; l++) {
+                if (Number(lessons[l].id) === Number(lessonId)) {
+                    return lessons[l];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    function lessonFilesFromSections(sections, lessonId) {
+        var rows = Array.isArray(sections) ? sections : [];
+
+        for (var s = 0; s < rows.length; s++) {
+            var lessons = rows[s].lessons || [];
+
+            for (var l = 0; l < lessons.length; l++) {
+                if (Number(lessons[l].id) === Number(lessonId)) {
+                    return lessons[l].files || [];
+                }
+            }
+        }
+
+        return [];
+    }
+
     function openFiles() {
         var lesson = currentLesson();
 
@@ -1052,9 +1102,14 @@
 
         state.filesLesson = Number(lesson.id);
         filesInput.value = '';
-        fileProgress.hidden = true;
         renderFiles();
+        renderUploadQueue();
+        updateUploadBadge();
         filesDialog.showModal();
+
+        if (state.filesStale[state.filesLesson]) {
+            refreshFilesFromServer();
+        }
     }
 
     function renderFiles() {
@@ -1095,6 +1150,216 @@
 
             filesList.appendChild(node);
         });
+
+        renderUploadQueue();
+    }
+
+    function openLibrary() {
+        if (!libraryDialog) {
+            return;
+        }
+
+        if (!libraryDialog.open) {
+            libraryDialog.showModal();
+        }
+
+        loadLibrary();
+    }
+
+    function loadLibrary() {
+        if (!libraryDataUrl) {
+            return;
+        }
+
+        if (libraryStatus) {
+            libraryStatus.hidden = false;
+            libraryStatus.textContent = labels.libraryLoading || labels.uploading || '';
+        }
+
+        request(libraryDataUrl).then(function (payload) {
+            if (!payload || payload.ok !== true) {
+                state.librarySupported = false;
+                renderLibrary();
+                showLibraryStatus(apiMessage(payload, labels.error), true);
+                return;
+            }
+
+            var data = payload.data || {};
+            state.librarySupported = data.supported !== false;
+            state.libraryItems = Array.isArray(data.items) ? data.items : [];
+            state.libraryLoaded = true;
+            renderLibrary();
+            showLibraryStatus('', false);
+        }).catch(function () {
+            state.librarySupported = false;
+            renderLibrary();
+            showLibraryStatus(labels.error, true);
+        });
+    }
+
+    function showLibraryStatus(message, isError) {
+        if (!libraryStatus) {
+            return;
+        }
+
+        libraryStatus.textContent = message || '';
+        libraryStatus.hidden = !message;
+        libraryStatus.className = 'admin-file-empty' + (isError ? ' admin-library-error' : '');
+    }
+
+    function renderLibrary() {
+        if (!libraryList) {
+            return;
+        }
+
+        libraryList.replaceChildren();
+        var items = state.libraryItems || [];
+        var unavailable = !state.librarySupported;
+
+        if (libraryEmpty) {
+            libraryEmpty.hidden = unavailable || items.length !== 0;
+            libraryEmpty.textContent = unavailable ? labels.libraryUnavailable : labels.libraryEmpty;
+        }
+
+        if (libraryInput) {
+            libraryInput.disabled = unavailable;
+        }
+
+        items.forEach(function (item) {
+            if (!libraryTemplate) {
+                return;
+            }
+
+            var node = libraryTemplate.content.firstElementChild.cloneNode(true);
+            node.setAttribute('data-library-id', String(item.id));
+            node.querySelector('[data-field="name"]').textContent = item.name;
+            node.querySelector('[data-field="meta"]').textContent = formatSize(item.size_bytes)
+                + ' · ' + (item.kind === 'image' ? labels.image : labels.video);
+
+            var stateBadge = node.querySelector('[data-field="state"]');
+            stateBadge.textContent = item.state === 'failed' ? labels.failed : labels.ready;
+            stateBadge.className = 'badge-nv ' + (item.state === 'failed' ? 'warn' : 'ok');
+
+            var visual = node.querySelector('[data-field="visual"]');
+
+            if (item.kind === 'image') {
+                var img = document.createElement('img');
+                img.src = item.thumb_url || item.url;
+                img.alt = item.name;
+                img.loading = 'lazy';
+                visual.appendChild(img);
+            } else {
+                var video = document.createElement('video');
+                video.controls = true;
+                video.preload = 'metadata';
+                var source = document.createElement('source');
+                source.src = item.url;
+                source.type = item.mime;
+                video.appendChild(source);
+                visual.appendChild(video);
+            }
+
+            var attach = node.querySelector('[data-action="library-attach"]');
+            var remove = node.querySelector('[data-action="library-delete"]');
+
+            if (attach) {
+                attach.disabled = !canManage || !state.filesLesson;
+            }
+
+            if (remove) {
+                remove.disabled = !canManage;
+            }
+
+            libraryList.appendChild(node);
+        });
+    }
+
+    function uploadLibraryFiles() {
+        if (!libraryInput || !libraryUploadUrl) {
+            return;
+        }
+
+        var files = Array.prototype.slice.call(libraryInput.files || []);
+
+        if (files.length === 0) {
+            return;
+        }
+
+        if (state.libraryBusy) {
+            return;
+        }
+
+        state.libraryBusy = true;
+        var data = formData();
+
+        files.forEach(function (file) {
+            data.append('files[]', file, file.name);
+        });
+
+        showLibraryStatus(labels.uploading, false);
+
+        post(libraryUploadUrl, data).then(function (payload) {
+            state.libraryBusy = false;
+            libraryInput.value = '';
+
+            if (!payload || payload.ok !== true) {
+                showLibraryStatus(apiMessage(payload, labels.error), true);
+                showFlash(apiMessage(payload, labels.error), 'error');
+                return;
+            }
+
+            showFlash(payload.message || labels.deleted, 'ok');
+            loadLibrary();
+        }).catch(function () {
+            state.libraryBusy = false;
+            libraryInput.value = '';
+            showLibraryStatus(labels.error, true);
+            showFlash(labels.error, 'error');
+        });
+    }
+
+    function attachLibraryItem(mediaId) {
+        if (!state.filesLesson || !writeBase) {
+            return;
+        }
+
+        var url = writeBase + '/lessons/' + encodeURIComponent(state.filesLesson)
+            + '/library/' + encodeURIComponent(mediaId);
+
+        post(url, formData()).then(function (payload) {
+            if (!payload || payload.ok !== true) {
+                showFlash(apiMessage(payload, labels.error), 'error');
+                return;
+            }
+
+            showFlash(payload.message || labels.libraryAttached, 'ok');
+
+            if (libraryDialog && libraryDialog.open) {
+                libraryDialog.close();
+            }
+
+            refreshFilesFromServer();
+        }).catch(function () {
+            showFlash(labels.error, 'error');
+        });
+    }
+
+    function deleteLibraryItem(mediaId) {
+        if (!libraryUploadUrl || !window.confirm(labels.libraryDeleteConfirm || '')) {
+            return;
+        }
+
+        post(libraryUploadUrl + '/' + encodeURIComponent(mediaId) + '/delete', formData()).then(function (payload) {
+            if (!payload || payload.ok !== true) {
+                showFlash(apiMessage(payload, labels.error), 'error');
+                return;
+            }
+
+            showFlash(payload.message || labels.deleted, 'ok');
+            loadLibrary();
+        }).catch(function () {
+            showFlash(labels.error, 'error');
+        });
     }
 
     function formatSize(bytes) {
@@ -1107,35 +1372,312 @@
         return Math.max(1, Math.round(size / 1024)) + ' KB';
     }
 
-    function uploadFiles() {
-        var files = filesInput.files;
+    function formatCount(template, count) {
+        return String(template || '').split(':count').join(String(count));
+    }
 
-        if (!files || files.length === 0 || !state.filesLesson) {
+    function uploadItemsForLesson() {
+        return state.uploads.filter(function (item) {
+            return Number(item.lessonId) === Number(state.filesLesson);
+        });
+    }
+
+    function uploadStatusInfo(item) {
+        if (item.status === 'ready') {
+            return { text: labels.ready, tone: 'ok' };
+        }
+
+        if (item.status === 'failed') {
+            return { text: labels.uploadFailed, tone: 'fail' };
+        }
+
+        if (item.status === 'uploading') {
+            return { text: labels.uploading, tone: '' };
+        }
+
+        if (item.status === 'processing') {
+            return { text: labels.processing, tone: '' };
+        }
+
+        if (item.status === 'checking') {
+            return { text: labels.checking, tone: '' };
+        }
+
+        return { text: labels.queued, tone: '' };
+    }
+
+    function renderUploadQueue() {
+        if (!uploadQueueBox || !uploadQueueList) {
             return;
         }
 
-        var data = formData();
-        var button = root.querySelector('[data-action="upload-files"]');
+        var items = uploadItemsForLesson();
+        uploadQueueBox.hidden = items.length === 0;
+        uploadQueueList.replaceChildren();
 
-        for (var index = 0; index < files.length; index++) {
-            data.append('files[]', files[index]);
+        items.forEach(function (item) {
+            uploadQueueList.appendChild(renderUploadRow(item));
+        });
+
+        if (fileProgress) {
+            var active = countUploads('active');
+            var failed = countUploads('failed');
+
+            fileProgress.hidden = active === 0 && failed === 0;
+            fileProgress.textContent = active > 0
+                ? formatCount(labels.activeUploads, active)
+                : (failed > 0 ? formatCount(labels.failedUploads, failed) : '');
+        }
+    }
+
+    function renderUploadRow(item) {
+        var info = uploadStatusInfo(item);
+        var row = document.createElement('div');
+        row.className = 'admin-upload-row is-' + item.status;
+        row.setAttribute('role', 'listitem');
+        row.setAttribute('data-upload-id', String(item.id));
+
+        var head = document.createElement('div');
+        head.className = 'admin-upload-row-head';
+
+        var text = document.createElement('div');
+        text.className = 'admin-upload-row-text';
+
+        var name = document.createElement('strong');
+        name.textContent = item.name;
+        text.appendChild(name);
+
+        var meta = document.createElement('span');
+        meta.className = 'admin-upload-meta';
+        meta.textContent = (item.kind === 'image' ? labels.image : labels.video)
+            + ' · ' + formatSize(item.size);
+        text.appendChild(meta);
+
+        if (item.status === 'failed' && item.error) {
+            var error = document.createElement('span');
+            error.className = 'admin-upload-error';
+            error.textContent = item.error;
+            text.appendChild(error);
         }
 
-        fileProgress.hidden = false;
-        fileProgress.textContent = labels.uploading;
-        button.disabled = true;
+        head.appendChild(text);
 
+        var badge = document.createElement('span');
+        badge.className = 'badge-nv' + (info.tone ? ' ' + info.tone : '');
+        badge.textContent = info.text;
+        badge.setAttribute('data-field', 'status');
+        head.appendChild(badge);
+        row.appendChild(head);
+
+        var bar = document.createElement('progress');
+        bar.className = 'admin-upload-progress';
+        bar.max = 100;
+        bar.value = Math.max(0, Math.min(100, parseInt(item.progress, 10) || 0));
+        bar.setAttribute('aria-label', info.text);
+        row.appendChild(bar);
+
+        if (item.status === 'failed' || item.status === 'ready') {
+            var actions = document.createElement('div');
+            actions.className = 'admin-upload-actions';
+
+            if (item.status === 'failed') {
+                var retry = document.createElement('button');
+                retry.className = 'btn btn-ghost btn-sm admin-upload-action';
+                retry.type = 'button';
+                retry.setAttribute('data-action', 'upload-retry');
+                retry.setAttribute('data-upload-id', String(item.id));
+                retry.textContent = labels.retry;
+                actions.appendChild(retry);
+            }
+
+            var dismiss = document.createElement('button');
+            dismiss.className = 'btn btn-ghost btn-sm admin-upload-action';
+            dismiss.type = 'button';
+            dismiss.setAttribute('data-action', 'upload-dismiss');
+            dismiss.setAttribute('data-upload-id', String(item.id));
+            dismiss.textContent = labels.dismiss;
+            actions.appendChild(dismiss);
+
+            row.appendChild(actions);
+        }
+
+        return row;
+    }
+
+    function patchUploadProgress(item) {
+        if (!uploadQueueList) {
+            return;
+        }
+
+        var row = uploadQueueList.querySelector('[data-upload-id="' + item.id + '"]');
+
+        if (!row) {
+            return;
+        }
+
+        var bar = row.querySelector('progress');
+
+        if (bar) {
+            bar.value = Math.max(0, Math.min(100, parseInt(item.progress, 10) || 0));
+        }
+    }
+
+    function countUploads(kind) {
+        var count = 0;
+
+        state.uploads.forEach(function (item) {
+            if (kind === 'active') {
+                if (item.status === 'queued' || item.status === 'uploading'
+                    || item.status === 'processing' || item.status === 'checking') {
+                    count++;
+                }
+            } else if (item.status === 'failed') {
+                count++;
+            }
+        });
+
+        return count;
+    }
+
+    function updateUploadBadge() {
+        if (!uploadBadge) {
+            return;
+        }
+
+        var active = countUploads('active');
+        var failed = countUploads('failed');
+        var parts = [];
+
+        if (active > 0) {
+            parts.push(formatCount(labels.activeUploads, active));
+        }
+
+        if (failed > 0) {
+            parts.push(formatCount(labels.failedUploads, failed));
+        }
+
+        uploadBadge.hidden = parts.length === 0;
+        uploadBadge.textContent = parts.join(' · ');
+        uploadBadge.className = 'admin-upload-badge' + (failed > 0 ? ' is-warning' : '');
+    }
+
+    function enqueueFiles() {
+        var files = filesInput.files;
+        var lessonId = Number(state.filesLesson);
+
+        if (!files || files.length === 0 || !lessonId) {
+            return;
+        }
+
+        var lesson = findLessonById(lessonId);
+        var pendingNames = {};
+
+        Array.prototype.forEach.call(files, function (file) {
+            var name = String(file.name || 'file');
+            var baseline = 0;
+
+            ((lesson && lesson.files) || []).forEach(function (existing) {
+                if (String(existing.name) === name) {
+                    baseline++;
+                }
+            });
+
+            state.uploads.forEach(function (existing) {
+                if (state.filesStale[lessonId]
+                    && Number(existing.lessonId) === lessonId
+                    && existing.name === name
+                    && existing.status === 'ready') {
+                    baseline++;
+                }
+            });
+
+            baseline += pendingNames[name] || 0;
+            pendingNames[name] = (pendingNames[name] || 0) + 1;
+
+            state.uploadSeq++;
+            state.uploads.push({
+                id: state.uploadSeq,
+                lessonId: lessonId,
+                file: file,
+                name: name,
+                size: Number(file.size) || 0,
+                kind: String(file.type || '').indexOf('image/') === 0 ? 'image' : 'video',
+                status: 'queued',
+                progress: 0,
+                error: '',
+                uncertain: false,
+                baselineMatches: baseline,
+                xhr: null
+            });
+        });
+
+        filesInput.value = '';
+        renderUploadQueue();
+        updateUploadBadge();
+        pumpUploads();
+    }
+
+    function pumpUploads() {
+        if (state.uploadActive) {
+            return;
+        }
+
+        var next = null;
+
+        for (var index = 0; index < state.uploads.length; index++) {
+            if (state.uploads[index].status === 'queued') {
+                next = state.uploads[index];
+                break;
+            }
+        }
+
+        if (!next) {
+            updateUploadBadge();
+            return;
+        }
+
+        state.uploadActive = next;
+        uploadFile(next);
+    }
+
+    function uploadFile(item) {
+        item.status = 'uploading';
+        item.progress = 0;
+        item.error = '';
+        item.uncertain = false;
+        renderUploadQueue();
+        updateUploadBadge();
+
+        var data = formData();
         var xhr = new XMLHttpRequest();
-        xhr.open('POST', writeBase + '/lessons/' + encodeURIComponent(state.filesLesson) + '/files');
+
+        data.append('files[]', item.file, item.name);
+        item.xhr = xhr;
+        xhr.open('POST', writeBase + '/lessons/' + encodeURIComponent(item.lessonId) + '/files');
         xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
 
         xhr.upload.onprogress = function (event) {
-            if (event.lengthComputable) {
-                fileProgress.textContent = labels.uploading + ' ' + Math.round((event.loaded / event.total) * 100) + '%';
+            if (!event.lengthComputable) {
+                return;
             }
+
+            item.progress = Math.round((event.loaded / event.total) * 100);
+            patchUploadProgress(item);
+        };
+
+        xhr.upload.onload = function () {
+            if (item.status !== 'uploading') {
+                return;
+            }
+
+            item.status = 'processing';
+            item.progress = 100;
+            renderUploadQueue();
         };
 
         xhr.onload = function () {
+            item.xhr = null;
+
             var payload = null;
 
             try {
@@ -1144,27 +1686,218 @@
                 payload = null;
             }
 
-            if (!payload || !payload.ok) {
-                showFlash(apiMessage(payload, labels.error), 'error');
+            if (xhr.status >= 200 && xhr.status < 300 && payload && payload.ok) {
+                markUploadReady(item);
+                settleUpload(item);
                 return;
             }
 
-            filesInput.value = '';
-            showFlash(payload.message || labels.upload, 'ok');
-            load(true).then(renderFiles);
+            if (xhr.status >= 400 && xhr.status < 500) {
+                item.error = apiMessage(payload, labels.uploadFailed);
+                failUpload(item, item.error, false);
+                settleUpload(item);
+                return;
+            }
+
+            verifyUpload(item);
         };
 
         xhr.onerror = function () {
-            showFlash(labels.error, 'error');
+            item.xhr = null;
+            verifyUpload(item);
         };
 
-        xhr.onloadend = function () {
-            button.disabled = false;
-            fileProgress.hidden = true;
-            fileProgress.textContent = '';
+        xhr.onabort = function () {
+            item.xhr = null;
+            item.error = labels.uploadFailed;
+            failUpload(item, item.error, true);
+            settleUpload(item);
         };
 
         xhr.send(data);
+    }
+
+    function markUploadReady(item) {
+        item.status = 'ready';
+        item.progress = 100;
+        item.error = '';
+        item.uncertain = false;
+        state.filesStale[Number(item.lessonId)] = true;
+        renderUploadQueue();
+        updateUploadBadge();
+    }
+
+    function failUpload(item, message, uncertain) {
+        item.status = 'failed';
+        item.error = message || labels.uploadFailed;
+        item.uncertain = uncertain === true;
+        renderUploadQueue();
+        updateUploadBadge();
+    }
+
+    function settleUpload(item) {
+        if (state.uploadActive === item) {
+            state.uploadActive = null;
+        }
+
+        renderUploadQueue();
+        updateUploadBadge();
+        scheduleUploadRefresh();
+        pumpUploads();
+    }
+
+    function verifyUpload(item) {
+        item.status = 'checking';
+        item.progress = 100;
+        item.error = '';
+        renderUploadQueue();
+        updateUploadBadge();
+
+        window.setTimeout(function () {
+            reconcileUpload(item).then(function (found) {
+                if (found) {
+                    markUploadReady(item);
+                } else {
+                    failUpload(item, labels.uploadFailed, true);
+                }
+
+                settleUpload(item);
+            }).catch(function () {
+                failUpload(item, labels.uploadFailed, true);
+                settleUpload(item);
+            });
+        }, 1200);
+    }
+
+    function reconcileUpload(item) {
+        return request(dataUrl).then(function (payload) {
+            if (!payload || !payload.ok) {
+                throw new Error('reconcile_failed');
+            }
+
+            var files = lessonFilesFromSections(
+                payload.data && payload.data.sections ? payload.data.sections : [],
+                item.lessonId
+            );
+            var matches = 0;
+
+            files.forEach(function (file) {
+                if (String(file.name) === item.name) {
+                    matches++;
+                }
+            });
+
+            return matches > item.baselineMatches;
+        });
+    }
+
+    function retryUpload(item) {
+        if (!item) {
+            return;
+        }
+
+        if (item.uncertain) {
+            item.status = 'checking';
+            item.progress = 100;
+            item.error = '';
+            renderUploadQueue();
+            updateUploadBadge();
+
+            reconcileUpload(item).then(function (found) {
+                if (found) {
+                    markUploadReady(item);
+                } else {
+                    item.status = 'queued';
+                    item.progress = 0;
+                    item.error = '';
+                    item.uncertain = false;
+                }
+
+                renderUploadQueue();
+                updateUploadBadge();
+                scheduleUploadRefresh();
+                pumpUploads();
+            }).catch(function () {
+                failUpload(item, labels.uploadFailed, true);
+                pumpUploads();
+            });
+
+            return;
+        }
+
+        item.status = 'queued';
+        item.progress = 0;
+        item.error = '';
+        renderUploadQueue();
+        updateUploadBadge();
+        pumpUploads();
+    }
+
+    function dismissUpload(item) {
+        if (!item) {
+            return;
+        }
+
+        state.uploads = state.uploads.filter(function (entry) {
+            return entry !== item;
+        });
+        renderUploadQueue();
+        updateUploadBadge();
+    }
+
+    function findUploadById(uploadId) {
+        for (var index = 0; index < state.uploads.length; index++) {
+            if (Number(state.uploads[index].id) === Number(uploadId)) {
+                return state.uploads[index];
+            }
+        }
+
+        return null;
+    }
+
+    function refreshFilesFromServer() {
+        var lessonId = Number(state.filesLesson);
+
+        return request(dataUrl).then(function (payload) {
+            if (!payload || !payload.ok) {
+                return false;
+            }
+
+            var files = lessonFilesFromSections(
+                payload.data && payload.data.sections ? payload.data.sections : [],
+                lessonId
+            );
+            var lesson = findLessonById(lessonId);
+
+            if (lesson) {
+                lesson.files = files;
+            }
+
+            if (lessonId === Number(state.filesLesson)) {
+                delete state.filesStale[lessonId];
+
+                if (filesDialog.open) {
+                    renderFiles();
+                }
+            }
+
+            return true;
+        }).catch(function () {
+            return false;
+        });
+    }
+
+    function scheduleUploadRefresh() {
+        if (!state.filesStale[state.filesLesson] || !filesDialog.open) {
+            return;
+        }
+
+        window.clearTimeout(state.uploadRefreshTimer);
+        state.uploadRefreshTimer = window.setTimeout(function () {
+            if (filesDialog.open) {
+                refreshFilesFromServer();
+            }
+        }, 250);
     }
 
     function deleteFile(fileId) {
@@ -1290,6 +2023,8 @@
             var lessonId = lessonNode ? parseInt(lessonNode.getAttribute('data-lesson-id'), 10) || 0 : 0;
             var blockNode = target.closest('[data-block-id]');
             var blockId = blockNode ? parseInt(blockNode.getAttribute('data-block-id'), 10) || 0 : 0;
+            var libraryNode = target.closest('[data-library-id]');
+            var libraryId = libraryNode ? parseInt(libraryNode.getAttribute('data-library-id'), 10) || 0 : 0;
 
             if (action === 'add-section') {
                 event.preventDefault();
@@ -1361,9 +2096,26 @@
             } else if (action === 'close-files') {
                 event.preventDefault();
                 filesDialog.close();
-            } else if (action === 'upload-files') {
+            } else if (action === 'open-library') {
                 event.preventDefault();
-                uploadFiles();
+                openLibrary();
+            } else if (action === 'close-library') {
+                event.preventDefault();
+                if (libraryDialog) {
+                    libraryDialog.close();
+                }
+            } else if (action === 'library-attach') {
+                event.preventDefault();
+                attachLibraryItem(libraryId);
+            } else if (action === 'library-delete') {
+                event.preventDefault();
+                deleteLibraryItem(libraryId);
+            } else if (action === 'upload-retry') {
+                event.preventDefault();
+                retryUpload(findUploadById(parseInt(button.getAttribute('data-upload-id'), 10) || 0));
+            } else if (action === 'upload-dismiss') {
+                event.preventDefault();
+                dismissUpload(findUploadById(parseInt(button.getAttribute('data-upload-id'), 10) || 0));
             } else if (action === 'file-delete') {
                 event.preventDefault();
                 deleteFile(parseInt(target.closest('[data-file-id]').getAttribute('data-file-id'), 10) || 0);
@@ -1380,6 +2132,24 @@
 
         if (blockForm) {
             blockForm.addEventListener('submit', submitBlock);
+        }
+
+        if (filesInput) {
+            filesInput.addEventListener('change', enqueueFiles);
+        }
+
+        if (libraryInput) {
+            libraryInput.addEventListener('change', uploadLibraryFiles);
+        }
+
+        if (filesDialog) {
+            filesDialog.addEventListener('close', function () {
+                state.uploads = state.uploads.filter(function (item) {
+                    return item.status !== 'ready';
+                });
+                renderUploadQueue();
+                updateUploadBadge();
+            });
         }
 
         if (lessonForm) {

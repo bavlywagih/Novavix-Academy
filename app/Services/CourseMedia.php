@@ -26,6 +26,7 @@ final class CourseMedia
     public const COVER_PATH_PATTERN = '/^courses\/covers\/[a-f0-9]{32}\.webp$/';
     public const PATH_COVER_PATH_PATTERN = '/^paths\/covers\/[a-f0-9]{32}\.webp$/';
     public const LESSON_PATH_PATTERN = '/^courses\/[1-9][0-9]*\/lessons\/[1-9][0-9]*\/(?:images|videos|thumbs)\/[a-f0-9]{32}\.(?:webp|mp4|mov|webm)$/';
+    public const LIBRARY_PATH_PATTERN = '/^library\/(?:images|videos|thumbs)\/[a-f0-9]{32}\.(?:webp|mp4|mov|webm)$/';
 
     private const STORAGE_ROOT = 'storage/private/uploads';
     private const THUMB_WIDTH = 400;
@@ -103,6 +104,11 @@ final class CourseMedia
     public static function isLessonPath(string $path): bool
     {
         return preg_match(self::LESSON_PATH_PATTERN, $path) === 1;
+    }
+
+    public static function isLibraryPath(string $path): bool
+    {
+        return preg_match(self::LIBRARY_PATH_PATTERN, $path) === 1;
     }
 
     /**
@@ -192,10 +198,136 @@ final class CourseMedia
         }
 
         if (in_array($mime, $videoTypes, true)) {
-            return self::storeVideo($file, $courseId, $lessonId, $mime);
+            return self::storeVideo(
+                $file,
+                'courses/' . $courseId . '/lessons/' . $lessonId . '/videos',
+                $mime
+            );
         }
 
         return self::failure('invalid_type');
+    }
+
+    /**
+     * Store one reusable library file. The image/video pipeline is identical
+     * to lesson media; only the private directory differs.
+     *
+     * @param array<string, mixed> $file
+     * @return array<string, mixed>
+     */
+    public static function storeLibraryFile(array $file): array
+    {
+        $mime = self::detectMime(self::uploadedPath($file));
+
+        if ($mime === null) {
+            return self::failure('invalid_type');
+        }
+
+        $imageTypes = self::mimeList('uploads.image_types', ['image/jpeg', 'image/png', 'image/webp']);
+        $videoTypes = self::mimeList('uploads.video_types', ['video/mp4', 'video/webm', 'video/quicktime']);
+
+        if (in_array($mime, $imageTypes, true)) {
+            return self::storeImage($file, 'library/images', 'library/thumbs', 'image');
+        }
+
+        if (in_array($mime, $videoTypes, true)) {
+            return self::storeVideo($file, 'library/videos', $mime);
+        }
+
+        return self::failure('invalid_type');
+    }
+
+    /**
+     * Copy an existing library item into a lesson's private directory. The
+     * copy has independent paths so deleting either side never affects the
+     * other. Returns a file row ready for nv_course_lesson_files.
+     *
+     * @param array<string, mixed> $media
+     * @return array<string, mixed>
+     */
+    public static function copyLibraryToLesson(array $media, int $courseId, int $lessonId): array
+    {
+        if ($courseId <= 0 || $lessonId <= 0) {
+            return self::failure('invalid_target');
+        }
+
+        $kind = (string) ($media['kind'] ?? '');
+        $sourceRel = (string) ($media['path'] ?? '');
+        $thumbRel = isset($media['thumb_path']) && $media['thumb_path'] !== null
+            ? (string) $media['thumb_path']
+            : '';
+
+        if (!in_array($kind, ['image', 'video'], true)
+            || !self::isLibraryPath($sourceRel)
+            || ($thumbRel !== '' && !self::isLibraryPath($thumbRel))
+        ) {
+            return self::failure('file_missing');
+        }
+
+        $source = self::absolutePath($sourceRel);
+        $thumbSource = $thumbRel === '' ? null : self::absolutePath($thumbRel);
+
+        if ($source === null || ($kind === 'image' && $thumbSource === null)) {
+            return self::failure('file_missing');
+        }
+
+        $extension = strtolower(pathinfo($source, PATHINFO_EXTENSION));
+        $allowed = $kind === 'image' ? ['webp'] : ['mp4', 'mov', 'webm'];
+
+        if (!in_array($extension, $allowed, true)) {
+            return self::failure('invalid_type');
+        }
+
+        $name = bin2hex(random_bytes(16));
+        $directory = 'courses/' . $courseId . '/lessons/' . $lessonId
+            . ($kind === 'image' ? '/images' : '/videos');
+        $rel = $directory . '/' . $name . '.' . $extension;
+        $abs = self::storageRoot() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel);
+
+        self::ensureDirectory(dirname($abs));
+
+        if (!@copy($source, $abs) || !is_file($abs) || (int) filesize($abs) <= 0) {
+            @unlink($abs);
+
+            return self::failure('store_failed');
+        }
+
+        $thumb = null;
+
+        if ($kind === 'image') {
+            $thumb = 'courses/' . $courseId . '/lessons/' . $lessonId . '/thumbs/' . $name . '.webp';
+            $absThumb = self::storageRoot() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $thumb);
+            self::ensureDirectory(dirname($absThumb));
+
+            if (!@copy((string) $thumbSource, $absThumb)
+                || !is_file($absThumb)
+                || (int) filesize($absThumb) <= 0
+            ) {
+                @unlink($abs);
+                @unlink($absThumb);
+
+                return self::failure('store_failed');
+            }
+        }
+
+        return [
+            'ok'   => true,
+            'file' => [
+                'kind'             => $kind,
+                'original_name'    => (string) ($media['original_name'] ?? ''),
+                'path'             => $rel,
+                'thumb_path'       => $thumb,
+                'mime'             => (string) ($media['mime'] ?? ''),
+                'size_bytes'       => (int) filesize($abs),
+                'width'            => $media['width'] === null ? null : (int) $media['width'],
+                'height'           => $media['height'] === null ? null : (int) $media['height'],
+                'duration_seconds' => $media['duration_seconds'] === null
+                    ? null
+                    : (int) $media['duration_seconds'],
+                'state'            => 'ready',
+                'error_message'    => null,
+            ],
+        ];
     }
 
     /**
@@ -300,7 +432,7 @@ final class CourseMedia
      * @param array<string, mixed> $file
      * @return array<string, mixed>
      */
-    private static function storeVideo(array $file, int $courseId, int $lessonId, string $mime): array
+    private static function storeVideo(array $file, string $directory, string $mime): array
     {
         $upload = self::validateUpload($file, 'uploads.max_video_mb', 40);
 
@@ -311,7 +443,6 @@ final class CourseMedia
         $source = (string) $upload['path'];
         $extension = self::videoExtension($mime, (string) $upload['name']);
         $name = bin2hex(random_bytes(16));
-        $directory = 'courses/' . $courseId . '/lessons/' . $lessonId . '/videos';
         $relOriginal = $directory . '/' . $name . '.' . $extension;
         $absOriginal = self::storageRoot() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relOriginal);
 

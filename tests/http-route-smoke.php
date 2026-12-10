@@ -187,6 +187,10 @@ try {
             '/ar/account' => [302, 401],
             '/ar/student' => [302, 401],
             '/ar/admin' => [302, 401, 403],
+            '/ar/code-lab' => [302, 401],
+            '/ar/code-lab/data' => [302, 401],
+            '/ar/code-lab/preview' => [302, 401],
+            '/ar/code-lab/sql/tables' => [302, 401],
             '/ar/this-route-does-not-exist' => [404],
             '/ar/media/lesson/999999' => [403, 404],
             '/ar/media/thumb/999999' => [403, 404],
@@ -202,6 +206,7 @@ try {
 
         if ($course !== null && $lesson !== null) {
             $routes['/ar/courses/' . $course['slug'] . '/lesson/' . (int) $lesson['id']] = [200, 302];
+            $routes['/ar/courses/' . $course['slug'] . '/lesson/999999'] = [302, 403, 404];
         }
 
         if ($path !== null) {
@@ -219,7 +224,7 @@ try {
         return count($routes) . ' guest routes';
     });
 
-    rsCheck('student routes answer without 500s', function () use ($base, $studentJar, $student, $freeLesson) {
+    rsCheck('student routes answer without 500s', function () use ($base, $studentJar, $student, $freeLesson, $course) {
         // Without migration 012 the order pages deliberately answer 404.
         $orders = OrderService::available() ? [200] : [404];
 
@@ -232,7 +237,17 @@ try {
             '/ar/student/checkout/does-not-exist' => [404],
             '/ar/student/orders/999999' => [403, 404],
             '/ar/admin' => [302, 401, 403],
+            '/ar/code-lab' => [200],
+            '/en/code-lab/data' => [200],
+            '/ar/code-lab/preview' => [200],
+            '/ar/code-lab/projects/999999' => [404],
+            '/ar/code-lab/sql/tables' => [200, 503],
+            '/ar/code-lab/sql/table/definitely_missing' => [404, 422],
         ];
+
+        if ($course !== null) {
+            $routes['/ar/courses/' . $course['slug'] . '/lesson/999999'] = [302, 403, 404];
+        }
 
         foreach ($routes as $route => $allowed) {
             rsGet($base, $studentJar, $route, $allowed, 'student');

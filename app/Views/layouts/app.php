@@ -77,12 +77,20 @@ $bootstrap  = is_rtl()
     <link rel="stylesheet" href="<?= e(asset('assets/css/fonts.css')) ?>">
     <link rel="stylesheet" href="<?= e(asset($bootstrap)) ?>">
     <link rel="stylesheet" href="<?= e(asset('assets/css/app.css')) ?>">
+    <link rel="stylesheet" href="<?= e(asset('assets/css/phase14.css')) ?>">
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-course-player ') !== false): ?>
         <link rel="stylesheet" href="<?= e(asset('assets/css/course-player.css')) ?>">
+        <link rel="stylesheet" href="<?= e(asset('assets/css/player-experience.css')) ?>">
     <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-course-content ') !== false): ?>
         <link rel="stylesheet" href="<?= e(asset('assets/vendor/trumbowyg/ui/trumbowyg.min.css')) ?>">
         <link rel="stylesheet" href="<?= e(asset('assets/css/course-builder.css')) ?>">
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-code-lab ') !== false): ?>
+        <link rel="stylesheet" href="<?= e(asset('assets/vendor/codemirror/codemirror.min.css')) ?>">
+        <link rel="stylesheet" href="<?= e(asset('assets/vendor/codemirror/addon/dialog/dialog.min.css')) ?>">
+        <link rel="stylesheet" href="<?= e(asset('assets/vendor/codemirror/addon/fold/foldgutter.min.css')) ?>">
+        <link rel="stylesheet" href="<?= e(asset('assets/css/code-lab.css')) ?>">
     <?php endif; ?>
 </head>
 <body class="<?= e($bodyClass) ?>">
@@ -109,6 +117,7 @@ $bootstrap  = is_rtl()
     <script src="<?= e(asset('assets/vendor/jquery.min.js')) ?>"></script>
     <script src="<?= e(asset('assets/vendor/bootstrap/bootstrap.bundle.min.js')) ?>"></script>
     <script src="<?= e(asset('assets/js/app.js')) ?>"></script>
+    <script src="<?= e(asset('assets/js/phase14.js')) ?>"></script>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-users ') !== false): ?>
         <script src="<?= e(asset('assets/js/admin-users.js')) ?>"></script>
     <?php endif; ?>
@@ -160,5 +169,30 @@ $bootstrap  = is_rtl()
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-course-player ') !== false): ?>
         <script src="<?= e(asset('assets/js/lesson-player.js')) ?>"></script>
     <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-code-lab ') !== false): ?>
+        <script src="<?= e(asset('assets/vendor/codemirror/codemirror.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/mode/xml/xml.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/mode/javascript/javascript.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/mode/css/css.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/mode/htmlmixed/htmlmixed.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/mode/php/php.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/mode/sql/sql.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/mode/python/python.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/mode/clike/clike.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/mode/markdown/markdown.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/search/searchcursor.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/search/search.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/dialog/dialog.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/fold/foldcode.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/fold/foldgutter.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/fold/brace-fold.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/fold/xml-fold.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/fold/comment-fold.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/fold/indent-fold.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/edit/matchbrackets.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/edit/closebrackets.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/addon/selection/active-line.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/js/code-lab.js')) ?>"></script>
+    <?php endif; // page-code-lab ?>
 </body>
 </html>

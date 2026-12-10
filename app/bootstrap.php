@@ -19,6 +19,19 @@ if (!defined('NV_BASE_PATH')) {
     define('NV_BASE_PATH', dirname(__DIR__));
 }
 
+// One tracing id per request/process. Logged with every record and echoed on
+// the 500 page so a user can quote it without exposing technical details.
+if (!defined('NV_REQUEST_ID')) {
+    try {
+        $requestId = bin2hex(random_bytes(8));
+    } catch (\Throwable $exception) {
+        // Entropy source unavailable: fall back to a non-secret unique id.
+        $requestId = substr(hash('sha256', uniqid('', true)), 0, 16);
+    }
+
+    define('NV_REQUEST_ID', $requestId);
+}
+
 spl_autoload_register(static function (string $class): void {
     $prefix = 'App\\';
 
@@ -92,6 +105,14 @@ set_error_handler(static function (int $severity, string $message, string $file 
         return false;
     }
 
+    // Deprecations must never break a page on a newer PHP release (shared
+    // hosts move 8.0 -> 8.2/8.3 on their own schedule). Log them instead.
+    if ($severity === E_DEPRECATED || $severity === E_USER_DEPRECATED) {
+        Logger::warning('php.deprecated', ['message' => $message, 'file' => $file, 'line' => $line]);
+
+        return true;
+    }
+
     throw new ErrorException($message, 0, $severity, $file, $line);
 });
 
@@ -133,6 +154,7 @@ if (PHP_SAPI !== 'cli' && !headers_sent()) {
 
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: SAMEORIGIN');
+    header('X-Request-Id: ' . NV_REQUEST_ID);
     header('Referrer-Policy: strict-origin-when-cross-origin');
     header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
     header('Cross-Origin-Opener-Policy: same-origin');

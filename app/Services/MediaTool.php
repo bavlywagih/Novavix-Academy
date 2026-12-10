@@ -24,7 +24,10 @@ final class MediaTool
         $configured = config('media.ffmpeg');
 
         if (is_string($configured) && $configured !== '') {
-            if (is_file($configured)) {
+            // Media paths may live outside open_basedir; probing them must
+            // never raise a warning that the global error handler turns into
+            // an exception.
+            if (@is_file($configured)) {
                 return self::$ffmpeg = $configured;
             }
 
@@ -72,7 +75,7 @@ final class MediaTool
         $name      = DIRECTORY_SEPARATOR === '\\' ? 'ffprobe.exe' : 'ffprobe';
         $candidate = $directory . DIRECTORY_SEPARATOR . $name;
 
-        if (is_file($candidate)) {
+        if (@is_file($candidate)) {
             return $candidate;
         }
 
@@ -134,7 +137,7 @@ final class MediaTool
 
         foreach ($output as $line) {
             $line = trim($line);
-            if ($line !== '' && is_file($line)) {
+            if ($line !== '' && @is_file($line)) {
                 return $line;
             }
         }
@@ -163,14 +166,14 @@ final class MediaTool
                 ? $root . '/*/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg*/ffmpeg-*/bin/ffmpeg.exe'
                 : $root . '/Microsoft/WinGet/Packages/Gyan.FFmpeg*/ffmpeg-*/bin/ffmpeg.exe';
 
-            $matches = glob($pattern);
+            $matches = @glob($pattern);
             if (is_array($matches)) {
                 $candidates = array_merge($candidates, $matches);
             }
         }
 
         foreach ($candidates as $candidate) {
-            if (is_file($candidate)) {
+            if (@is_file($candidate)) {
                 return $candidate;
             }
         }

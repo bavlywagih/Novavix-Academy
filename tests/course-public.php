@@ -298,6 +298,13 @@ $archivedSlug      = $slugBase . '-archived';
 
 $courseIds = [];
 
+/* The isolated test database may already contain the published visual
+   fixtures. Count only that known prefix as the baseline so this suite's 13
+   courses must account for every other published row: a leaked fixture or an
+   unrelated course now changes the total and fails instead of being absorbed. */
+$baselinePublished = (int) DB::scalar("SELECT COUNT(*) FROM nv_courses WHERE status = 'published' AND slug LIKE 'visual-%'");
+$baselineIntermediate = (int) DB::scalar("SELECT COUNT(*) FROM nv_courses WHERE status = 'published' AND level = 'intermediate' AND slug LIKE 'visual-%'");
+
 $paidCourseId = cpCourse(
     $publishedPaidSlug,
     'كورس مدفوع منشور ' . $suffix,
@@ -523,10 +530,10 @@ cpCheck('the English catalogue and navbar expose the course link', function () u
     return 'AR/EN labels';
 });
 
-cpCheck('catalogue JSON searches titles, filters levels and paginates', function () use ($base, $guestJar, $suffix, $publishedPaidSlug, $publishedFreeSlug) {
+cpCheck('catalogue JSON searches titles, filters levels and paginates', function () use ($base, $guestJar, $suffix, $publishedPaidSlug, $publishedFreeSlug, $baselinePublished, $baselineIntermediate) {
     $all = cpJson(cpHttp($base, $guestJar, 'GET', '/ar/courses/data', null, ['Accept: application/json']), 'catalogue JSON');
     cpExpect(($all['ok'] ?? null) === true, 'catalogue JSON not ok');
-    cpExpect(($all['data']['pagination']['total'] ?? 0) === 13, 'published total ' . json_encode($all['data']['pagination'] ?? []));
+    cpExpect(($all['data']['pagination']['total'] ?? 0) === $baselinePublished + 13, 'published total ' . json_encode($all['data']['pagination'] ?? []));
     cpExpect(($all['data']['pagination']['pages'] ?? 0) === 2, 'pagination pages ' . json_encode($all['data']['pagination'] ?? []));
     cpExpect(($all['data']['pagination']['page'] ?? 0) === 1, 'first page mismatch');
     cpExpect(str_contains((string) ($all['data']['html'] ?? ''), 'كورس مدفوع منشور ' . $suffix), 'HTML fragment missing course');
@@ -544,7 +551,7 @@ cpCheck('catalogue JSON searches titles, filters levels and paginates', function
         cpHttp($base, $guestJar, 'GET', '/ar/courses/data?level=intermediate', null, ['Accept: application/json']),
         'level JSON'
     );
-    cpExpect(($level['data']['pagination']['total'] ?? 0) === 1, 'level filter total ' . json_encode($level['data']['pagination'] ?? []));
+    cpExpect(($level['data']['pagination']['total'] ?? 0) === $baselineIntermediate + 1, 'level filter total ' . json_encode($level['data']['pagination'] ?? []));
     cpExpect(str_contains((string) ($level['data']['html'] ?? ''), $publishedPaidSlug), 'level filter missed paid course');
     cpExpect(str_contains((string) ($level['data']['html'] ?? ''), $publishedFreeSlug) === false, 'level filter included beginner');
 
@@ -553,7 +560,7 @@ cpCheck('catalogue JSON searches titles, filters levels and paginates', function
         'page 2 JSON'
     );
     cpExpect(($second['data']['pagination']['page'] ?? 0) === 2, 'page 2 not clamped');
-    cpExpect(count((array) ($second['data']['items'] ?? [])) === 1, 'page 2 item count');
+    cpExpect(count((array) ($second['data']['items'] ?? [])) === $baselinePublished + 1, 'page 2 item count');
 
     return '13 published, 2 pages';
 });

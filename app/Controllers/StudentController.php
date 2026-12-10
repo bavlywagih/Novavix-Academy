@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\Database;
 use App\Core\Logger;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
+use App\Services\Achievements;
 use App\Services\AdminCourses;
+use App\Services\Assignments;
 use App\Services\Auth;
+use App\Services\CodeLab;
 use App\Services\CoursePricing;
+use App\Services\Notifications;
 use App\Services\OrderService;
 use App\Services\PaymentMethodsService;
 use App\Services\StudentLearning;
@@ -61,7 +66,8 @@ final class StudentController extends Controller
             return $this->redirect(url('login'));
         }
 
-        $data = StudentLearning::dashboard((int) $user['id']);
+        $userId = (int) $user['id'];
+        $data = StudentLearning::dashboard($userId);
 
         return $this->privateView('student.dashboard', [
             'seo'        => $this->seo(__('student.dashboard.title'), __('student.dashboard.lead')),
@@ -69,7 +75,13 @@ final class StudentController extends Controller
             'firstName'  => (string) $user['first_name'],
             'fullName'   => trim((string) $user['first_name'] . ' ' . (string) $user['last_name']),
             'dashboard'  => $data,
-            'ordersSummary' => OrderService::studentSummary((int) $user['id']),
+            'ordersSummary' => OrderService::studentSummary($userId),
+            'codeLab'    => CodeLab::summary((int) $user['id']),
+            'assignmentsDashboard' => Assignments::dashboardForStudent($userId),
+            'notifications' => [
+                'unread' => Notifications::unread($userId),
+                'items'  => Notifications::recent($userId, 3),
+            ],
             'bodyClass'  => 'page-student',
         ]);
     }
@@ -232,6 +244,14 @@ final class StudentController extends Controller
 
         $slug   = (string) Request::post('slug', '');
         $result = StudentLearning::enroll((int) $user['id'], $slug);
+
+        if (($result['ok'] ?? false) === true && !($result['already'] ?? false)) {
+            $this->growthAfterEnrollment(
+                (int) $user['id'],
+                (int) ($result['course_id'] ?? 0),
+                strtolower(trim($slug))
+            );
+        }
 
         if (Request::isAjax()) {
             if (($result['ok'] ?? false) !== true) {
@@ -853,5 +873,43 @@ final class StudentController extends Controller
             'ok'    => false,
             'error' => ['code' => $code, 'message' => $message],
         ], $status);
+    }
+
+    /**
+     * Enrollment side effects: one deduplicated in-site notification plus an
+     * idempotent achievement evaluation. Never blocks the enrollment itself.
+     */
+    private function growthAfterEnrollment(int $userId, int $courseId, string $slug): void
+    {
+        if ($userId <= 0 || $courseId <= 0) {
+            return;
+        }
+
+        try {
+            $course = Database::fetch('SELECT title_ar, title_en FROM nv_courses WHERE id = ?', [$courseId]);
+        } catch (Throwable $exception) {
+            $course = null;
+        }
+
+        $title = '';
+
+        if ($course !== null) {
+            $ar = (string) ($course['title_ar'] ?? '');
+            $en = (string) ($course['title_en'] ?? '');
+            $title = locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
+        }
+
+        Notifications::notify(
+            $userId,
+            'enrollment',
+            'phase14.notifications.enrollment_title',
+            ['course' => $title !== '' ? $title : (string) __('phase14.instructor.public_courses')],
+            'phase14.notifications.enrollment_body',
+            [],
+            url('courses/' . $slug),
+            'enrollment.' . $courseId
+        );
+
+        Achievements::evaluate($userId);
     }
 }

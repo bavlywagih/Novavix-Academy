@@ -7,13 +7,48 @@ declare(strict_types=1);
 /** @var string $fullName */
 /** @var array{courses: array<int, array<string, mixed>>, continue: array<int, array<string, mixed>>, activity: array<int, array<string, mixed>>, last_activity: array<string, mixed>|null, stats: array{courses: int, in_progress_courses: int, completed_courses: int, completed_lessons: int, total_lessons: int, percent: int}} $dashboard */
 /** @var array{pending: int, review: int, paid: int, enrolled: int} $ordersSummary */
+/** @var array{projects: int, files: int, last_project: array<string, mixed>|null, last_file: array<string, mixed>|null} $codeLab */
+/** @var array{supported: bool, upcoming: array<int, array<string, mixed>>, grades: array<int, array<string, mixed>>} $assignmentsDashboard */
+/** @var array{unread: int, items: array<int, array<string, mixed>>} $notifications */
 
 $stats = $dashboard['stats'];
 $lastActivity = $dashboard['last_activity'] ?? null;
 $ordersSummary = $ordersSummary ?? ['pending' => 0, 'review' => 0, 'paid' => 0, 'enrolled' => 0];
 $hasOrders = ((int) $ordersSummary['pending'] + (int) $ordersSummary['review'] + (int) $ordersSummary['paid']) > 0;
+$codeLab = $codeLab ?? ['available' => true, 'projects' => 0, 'files' => 0, 'last_project' => null, 'last_file' => null];
+$labAvailable = $codeLab['available'] ?? true;
+$labLastFile = $codeLab['last_file'] ?? null;
+$labLastProject = $codeLab['last_project'] ?? null;
 $hasCourses = $dashboard['courses'] !== [];
 $myCourses = array_slice($dashboard['courses'], 0, 6);
+$assignmentsDashboard = $assignmentsDashboard ?? ['supported' => false, 'upcoming' => [], 'grades' => []];
+$notifications = $notifications ?? ['unread' => 0, 'items' => []];
+$localizedRow = static function (array $row, string $field): string {
+    $ar = (string) ($row[$field . '_ar'] ?? '');
+    $en = (string) ($row[$field . '_en'] ?? '');
+
+    return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
+};
+$fmtDateTime = static function ($value): string {
+    if ($value === null || $value === '') {
+        return '';
+    }
+
+    $time = strtotime((string) $value);
+
+    return $time === false ? '' : date('d/m/Y H:i', $time);
+};
+$fmtScore = static fn ($value): string => rtrim(rtrim(number_format((float) $value, 2, '.', ''), '0'), '.');
+$noticeIcon = static function (string $type): string {
+    return match ($type) {
+        'assignment' => 'receipt',
+        'grade'      => 'award',
+        'announcement' => 'bell',
+        'answer'     => 'bot',
+        'achievement', 'course_completed' => 'award',
+        default      => 'bell',
+    };
+};
 ?>
 <section class="section student-page">
     <div class="nv-container">
@@ -41,6 +76,43 @@ $myCourses = array_slice($dashboard['courses'], 0, 6);
         </header>
 
         <?php require __DIR__ . '/_nav.php'; ?>
+
+        <?php if ((int) $notifications['unread'] > 0 || $notifications['items'] !== []): ?>
+            <section class="student-block student-notice-block" aria-labelledby="student-notice-title">
+                <header class="student-block-head">
+                    <div>
+                        <h2 id="student-notice-title" class="section-title"><?= e(__('student.dashboard.notifications_title')) ?></h2>
+                        <p class="section-lead"><?= e(__('student.dashboard.notifications_lead')) ?></p>
+                    </div>
+                    <a class="student-block-link" href="<?= e(url('student/notifications')) ?>">
+                        <span><?= e(__('student.dashboard.notifications_all')) ?></span>
+                        <?= icon(is_rtl() ? 'arrow-left' : 'arrow-up-right', 'btn-icon') ?>
+                    </a>
+                </header>
+                <div class="student-notice-row">
+                    <span class="student-notice-badge<?= (int) $notifications['unread'] > 0 ? ' is-unread' : '' ?>">
+                        <?= icon('bell') ?>
+                        <strong><?= (int) $notifications['unread'] ?></strong>
+                        <span><?= e(__('student.dashboard.notifications_unread')) ?></span>
+                    </span>
+                    <ul class="student-mini-list student-notice-list">
+                        <?php foreach ($notifications['items'] as $notice): ?>
+                            <li class="student-mini-item">
+                                <span class="student-mini-icon"><?= icon($noticeIcon((string) $notice['type'])) ?></span>
+                                <div class="student-mini-copy">
+                                    <span class="student-mini-title<?= $notice['read_at'] === null ? ' is-unread' : '' ?>">
+                                        <?= e($localizedRow($notice, 'title')) ?>
+                                    </span>
+                                    <time class="student-mini-meta" dir="ltr" datetime="<?= e(str_replace(' ', 'T', (string) $notice['created_at'])) ?>">
+                                        <?= e($fmtDateTime($notice['created_at'])) ?>
+                                    </time>
+                                </div>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            </section>
+        <?php endif; ?>
 
         <?php if ($hasOrders): ?>
             <section class="student-block student-orders-summary" aria-labelledby="student-orders-summary-title">
@@ -78,6 +150,45 @@ $myCourses = array_slice($dashboard['courses'], 0, 6);
                 </div>
             </section>
         <?php endif; ?>
+
+        <section class="student-block" aria-labelledby="student-lab-title">
+            <header class="student-block-head">
+                <div>
+                    <h2 id="student-lab-title" class="section-title"><?= e(__('code_lab.dashboard.title')) ?></h2>
+                    <p class="section-lead"><?= e(__('code_lab.dashboard.lead')) ?></p>
+                </div>
+                <a class="student-block-link" href="<?= e(url('code-lab')) ?>">
+                    <span><?= e(__('code_lab.dashboard.open')) ?></span>
+                    <?= icon(is_rtl() ? 'arrow-left' : 'arrow-up-right', 'btn-icon') ?>
+                </a>
+            </header>
+            <div class="student-stats">
+                <div class="student-stat">
+                    <span class="student-stat-icon"><?= icon('terminal') ?></span>
+                    <strong><?= (int) $codeLab['projects'] ?></strong>
+                    <span><?= e(__('code_lab.dashboard.projects')) ?></span>
+                </div>
+                <div class="student-stat">
+                    <span class="student-stat-icon"><?= icon('code') ?></span>
+                    <strong><?= (int) $codeLab['files'] ?></strong>
+                    <span><?= e(__('code_lab.dashboard.files')) ?></span>
+                </div>
+                <div class="student-stat">
+                    <span class="student-stat-icon"><?= icon('clock') ?></span>
+                    <strong class="student-lab-last" dir="ltr"><?= $labLastFile !== null ? e((string) $labLastFile['path']) : '—' ?></strong>
+                    <span><?= e(__('code_lab.dashboard.last_file')) ?></span>
+                </div>
+            </div>
+            <?php if (!$labAvailable): ?>
+                <p class="student-muted"><?= e(__('code_lab.dashboard.unavailable')) ?></p>
+            <?php elseif ($labLastFile === null): ?>
+                <p class="student-muted"><?= e(__('code_lab.dashboard.empty')) ?></p>
+            <?php elseif ($labLastProject !== null): ?>
+                <p class="student-last-activity">
+                    <span><?= e((string) $labLastProject['name']) ?></span>
+                </p>
+            <?php endif; ?>
+        </section>
 
         <?php if (!$hasCourses): ?>
             <div class="student-empty">
@@ -123,6 +234,81 @@ $myCourses = array_slice($dashboard['courses'], 0, 6);
                     </div>
                 </div>
             </div>
+
+            <?php if ($assignmentsDashboard['supported']): ?>
+                <div class="student-dashboard-split">
+                    <section class="student-block student-split-panel" aria-labelledby="student-upcoming-title">
+                        <header class="student-block-head">
+                            <div>
+                                <h2 id="student-upcoming-title" class="section-title"><?= e(__('student.dashboard.upcoming_title')) ?></h2>
+                                <p class="section-lead"><?= e(__('student.dashboard.upcoming_lead')) ?></p>
+                            </div>
+                            <a class="student-block-link" href="<?= e(url('student/assignments')) ?>">
+                                <span><?= e(__('student.dashboard.upcoming_all')) ?></span>
+                                <?= icon(is_rtl() ? 'arrow-left' : 'arrow-up-right', 'btn-icon') ?>
+                            </a>
+                        </header>
+                        <?php if ($assignmentsDashboard['upcoming'] === []): ?>
+                            <p class="student-muted"><?= e(__('student.dashboard.upcoming_empty')) ?></p>
+                        <?php else: ?>
+                            <ul class="student-mini-list">
+                                <?php foreach ($assignmentsDashboard['upcoming'] as $assignment): ?>
+                                    <li class="student-mini-item">
+                                        <span class="student-mini-icon"><?= icon('receipt') ?></span>
+                                        <div class="student-mini-copy">
+                                            <a class="student-mini-title" href="<?= e(url('student/assignments') . '#assignment-' . (int) $assignment['id']) ?>">
+                                                <?= e($localizedRow($assignment, 'title')) ?>
+                                            </a>
+                                            <span class="student-mini-meta">
+                                                <a href="<?= e(url('courses/' . (string) $assignment['slug'])) ?>"><?= e($localizedRow($assignment, 'course_title')) ?></a>
+                                                <span aria-hidden="true">·</span>
+                                                <?= e(__('student.assignments.due')) ?>:
+                                                <?= e($assignment['due_at'] === null ? __('student.assignments.no_due') : $fmtDateTime($assignment['due_at'])) ?>
+                                            </span>
+                                        </div>
+                                        <span class="badge-nv warn"><?= e(__('student.dashboard.upcoming_badge')) ?></span>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        <?php endif; ?>
+                    </section>
+
+                    <section class="student-block student-split-panel" aria-labelledby="student-grades-title">
+                        <header class="student-block-head">
+                            <div>
+                                <h2 id="student-grades-title" class="section-title"><?= e(__('student.dashboard.grades_title')) ?></h2>
+                                <p class="section-lead"><?= e(__('student.dashboard.grades_lead')) ?></p>
+                            </div>
+                        </header>
+                        <?php if ($assignmentsDashboard['grades'] === []): ?>
+                            <p class="student-muted"><?= e(__('student.dashboard.grades_empty')) ?></p>
+                        <?php else: ?>
+                            <ul class="student-mini-list">
+                                <?php foreach ($assignmentsDashboard['grades'] as $grade): ?>
+                                    <li class="student-mini-item">
+                                        <span class="student-mini-icon"><?= icon('award') ?></span>
+                                        <div class="student-mini-copy">
+                                            <a class="student-mini-title" href="<?= e(url('student/assignments') . '#assignment-' . (int) $grade['assignment_id']) ?>">
+                                                <?= e($localizedRow($grade, 'title')) ?>
+                                            </a>
+                                            <span class="student-mini-meta">
+                                                <a href="<?= e(url('courses/' . (string) $grade['slug'])) ?>"><?= e($localizedRow($grade, 'course_title')) ?></a>
+                                                <?php if ($grade['graded_at'] !== null): ?>
+                                                    <span aria-hidden="true">·</span>
+                                                    <time dir="ltr" datetime="<?= e(str_replace(' ', 'T', (string) $grade['graded_at'])) ?>"><?= e($fmtDateTime($grade['graded_at'])) ?></time>
+                                                <?php endif; ?>
+                                            </span>
+                                        </div>
+                                        <span class="student-mini-score" dir="ltr">
+                                            <?= e($fmtScore($grade['best_score'])) ?> / <?= e($fmtScore($grade['max_score'])) ?>
+                                        </span>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        <?php endif; ?>
+                    </section>
+                </div>
+            <?php endif; ?>
 
             <?php if ($dashboard['continue'] !== []): ?>
                 <section class="student-block" aria-labelledby="student-continue-title">

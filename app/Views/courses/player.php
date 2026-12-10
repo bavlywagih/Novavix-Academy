@@ -11,10 +11,18 @@ declare(strict_types=1);
 /** @var array<string, mixed>|null $previous */
 /** @var array<string, mixed>|null $next */
 /** @var array<string, mixed> $student */
+/** @var array<string, mixed> $curriculum */
+/** @var bool $isBookmarked */
 
 $prevIcon = is_rtl() ? 'chevron-right' : 'chevron-left';
 $nextIcon = is_rtl() ? 'chevron-left' : 'chevron-right';
 $courseUrl = url('courses/' . $course['slug']);
+$curriculumTotal = (int) ($curriculum['total'] ?? 0);
+$curriculumDone  = (int) ($curriculum['completed'] ?? 0);
+$curriculumPct   = $curriculumTotal > 0
+    ? (int) round(($curriculumDone / $curriculumTotal) * 100)
+    : 0;
+$nextUrl = $next !== null ? (string) $next['watch_url'] : '';
 $hasFiles = $media['files'] !== [];
 $hasInline = $media['embed_url'] !== null
     || $media['link_url'] !== null
@@ -81,7 +89,18 @@ $tracking = $enrolled
          data-position-url="<?= e($tracking['position_url']) ?>"
          data-csrf="<?= e($tracking['csrf']) ?>"
          data-csrf-field="<?= e((string) config('security.csrf_field', '_token')) ?>"
-         <?php endif; ?>>
+         <?php endif; ?>
+         data-course-id="<?= (int) $course['id'] ?>"
+         data-lesson-id="<?= (int) $lesson['id'] ?>"
+         data-next-url="<?= e($nextUrl) ?>"
+         data-label-auto-on="<?= e(__('student.player.auto_next_on')) ?>"
+         data-label-auto-off="<?= e(__('student.player.auto_next_off')) ?>"
+         data-label-next-in="<?= e(__('student.player.next_in', ['seconds' => ':seconds'])) ?>"
+         data-label-no-next="<?= e(__('student.player.no_next')) ?>"
+         data-label-rate-unsupported="<?= e(__('student.player.playback_rate_unsupported')) ?>"
+         data-label-buffering="<?= e(__('student.player.buffering')) ?>"
+         data-label-curriculum-open="<?= e(__('student.player.curriculum_open')) ?>"
+         data-label-curriculum-close="<?= e(__('student.player.curriculum_close')) ?>">
     <div class="nv-container">
         <nav class="course-breadcrumb" aria-label="<?= e(__('course_public.eyebrow')) ?>">
             <a href="<?= e(url('courses')) ?>"><?= e(__('course_catalog.title')) ?></a>
@@ -91,6 +110,132 @@ $tracking = $enrolled
             <span><?= e($lesson['title']) ?></span>
         </nav>
 
+        <div class="player-mobile-bar">
+            <button type="button"
+                    class="player-tool-btn player-mobile-curriculum-toggle"
+                    data-curriculum-toggle
+                    aria-controls="player-curriculum"
+                    aria-expanded="false"
+                    aria-label="<?= e(__('student.player.curriculum_open')) ?>">
+                <?= icon('list') ?>
+                <span><?= e(__('student.player.curriculum')) ?></span>
+            </button>
+            <div class="player-mobile-current">
+                <small><?= e(__('course_public.lesson_of', ['current' => $position, 'total' => $total])) ?></small>
+                <strong><?= e($lesson['title']) ?></strong>
+            </div>
+        </div>
+
+        <div class="player-layout" data-player-layout>
+            <div class="player-curriculum-backdrop" data-curriculum-backdrop hidden></div>
+
+            <aside class="player-curriculum"
+                   id="player-curriculum"
+                   data-player-curriculum
+                   tabindex="-1"
+                   aria-label="<?= e(__('student.player.curriculum_label')) ?>">
+                <div class="player-curriculum-head">
+                    <div class="player-curriculum-title">
+                        <span class="eyebrow"><?= e(__('student.player.curriculum')) ?></span>
+                        <strong><?= e($course['title']) ?></strong>
+                    </div>
+                    <button type="button"
+                            class="player-icon-btn player-curriculum-close"
+                            data-curriculum-close
+                            aria-label="<?= e(__('student.player.curriculum_close')) ?>">
+                        <?= icon('x') ?>
+                    </button>
+                </div>
+
+                <?php if ($curriculumTotal > 0): ?>
+                    <div class="player-curriculum-progress">
+                        <div class="player-curriculum-progress-head">
+                            <span><?= e(__('student.player.curriculum_progress', ['completed' => $curriculumDone, 'total' => $curriculumTotal])) ?></span>
+                            <strong><?= e((string) $curriculumPct) ?>%</strong>
+                        </div>
+                        <div class="player-curriculum-progress-bar"
+                             role="progressbar"
+                             aria-valuemin="0"
+                             aria-valuemax="100"
+                             aria-valuenow="<?= e((string) $curriculumPct) ?>">
+                            <span style="width: <?= e((string) $curriculumPct) ?>%"></span>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
+                <nav class="player-curriculum-sections" aria-label="<?= e(__('student.player.course_lessons')) ?>">
+                    <?php foreach ((array) $curriculum['sections'] as $section): ?>
+                        <?php $sectionId = (int) $section['id']; ?>
+                        <section class="player-curriculum-section" data-section-id="<?= $sectionId ?>">
+                            <button type="button"
+                                    class="player-curriculum-section-toggle"
+                                    data-curriculum-section
+                                    aria-expanded="true"
+                                    aria-controls="player-curriculum-section-<?= $sectionId ?>">
+                                <span>
+                                    <strong><?= e($section['title']) ?></strong>
+                                    <small><?= e(__('student.player.lessons_count', ['count' => (int) $section['lesson_count']])) ?></small>
+                                </span>
+                                <?= icon('chevron-down') ?>
+                            </button>
+
+                            <ul class="player-curriculum-list"
+                                id="player-curriculum-section-<?= $sectionId ?>"
+                                data-curriculum-list>
+                                <?php foreach ((array) $section['lessons'] as $item): ?>
+                                    <?php
+                                    $isCurrent   = (bool) $item['current'];
+                                    $isLocked    = (bool) $item['locked'];
+                                    $isCompleted = (bool) $item['completed'];
+                                    $stateLabel  = $isLocked
+                                        ? __('student.player.locked_lesson')
+                                        : ($isCurrent
+                                            ? __('student.player.current_lesson')
+                                            : ($isCompleted ? __('student.player.completed_lesson') : ''));
+                                    ?>
+                                    <li>
+                                        <a class="player-curriculum-lesson<?= $isCurrent ? ' is-current' : '' ?><?= $isCompleted ? ' is-completed' : '' ?><?= $isLocked ? ' is-locked' : '' ?>"
+                                           href="<?= e($item['url']) ?>"
+                                           data-curriculum-lesson
+                                           <?php if ($isCurrent): ?>aria-current="page"<?php endif; ?>>
+                                            <span class="player-curriculum-state" aria-hidden="true">
+                                                <?php if ($isLocked): ?>
+                                                    <?= icon('lock') ?>
+                                                <?php elseif ($isCompleted): ?>
+                                                    <?= icon('check') ?>
+                                                <?php elseif ($isCurrent): ?>
+                                                    <?= icon('play') ?>
+                                                <?php else: ?>
+                                                    <span class="player-curriculum-number"><?= (int) $item['number'] ?></span>
+                                                <?php endif; ?>
+                                            </span>
+                                            <span class="player-curriculum-copy">
+                                                <strong><?= e($item['title']) ?></strong>
+                                                <small>
+                                                    <?= e($item['type_label']) ?>
+                                                    <?php if ($item['duration_label'] !== ''): ?>
+                                                        <span aria-hidden="true">·</span>
+                                                        <?= e($item['duration_label']) ?>
+                                                    <?php endif; ?>
+                                                </small>
+                                            </span>
+                                            <?php if ($stateLabel !== ''): ?>
+                                                <span class="visually-hidden"><?= e($stateLabel) ?></span>
+                                            <?php endif; ?>
+                                        </a>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </section>
+                    <?php endforeach; ?>
+                </nav>
+
+                <a class="player-curriculum-back" href="<?= e($courseUrl) ?>">
+                    <?= e(__('course_public.back_to_course')) ?>
+                </a>
+            </aside>
+
+            <div class="player-main">
         <header class="course-player-head">
             <span class="eyebrow"><?= e(__('course_public.player')) ?></span>
             <h1 class="section-title"><?= e($lesson['title']) ?></h1>
@@ -114,10 +259,109 @@ $tracking = $enrolled
                 <?php endif; ?>
             </div>
 
+            <?php if ($enrolled): ?>
+                <div class="course-player-actions">
+                    <form class="lesson-bookmark-form"
+                          method="post"
+                          action="<?= e(url('student/workspace/bookmarks')) ?>"
+                          data-bookmark-form>
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="lesson_id" value="<?= (int) $lesson['id'] ?>">
+                        <button type="submit"
+                                class="btn-ghost lesson-bookmark-btn<?= $isBookmarked ? ' is-active' : '' ?>"
+                                data-bookmark-button
+                                data-label-add="<?= e(__('phase14.workspace.add_bookmark')) ?>"
+                                data-label-remove="<?= e(__('phase14.workspace.remove_bookmark')) ?>"
+                                aria-pressed="<?= $isBookmarked ? 'true' : 'false' ?>">
+                            <?= icon('bookmark', 'btn-icon') ?>
+                            <span data-bookmark-label><?= e($isBookmarked ? __('phase14.workspace.remove_bookmark') : __('phase14.workspace.add_bookmark')) ?></span>
+                        </button>
+                        <span class="visually-hidden" role="status" data-bookmark-status></span>
+                    </form>
+                </div>
+            <?php endif; ?>
+
             <?php if ($lesson['description'] !== ''): ?>
                 <p class="course-player-lead"><?= e($lesson['description']) ?></p>
             <?php endif; ?>
         </header>
+
+        <div class="player-toolbar" data-player-toolbar>
+            <div class="player-toolbar-group">
+                <button type="button"
+                        class="player-tool-btn player-toolbar-curriculum"
+                        data-curriculum-toggle
+                        aria-controls="player-curriculum"
+                        aria-expanded="false"
+                        aria-label="<?= e(__('student.player.curriculum_open')) ?>">
+                    <?= icon('list') ?>
+                    <span><?= e(__('student.player.curriculum')) ?></span>
+                </button>
+            </div>
+
+            <div class="player-toolbar-group">
+                <label class="player-tool-field">
+                    <?= icon('gauge') ?>
+                    <span class="visually-hidden"><?= e(__('student.player.playback_speed')) ?></span>
+                    <select data-player-speed aria-label="<?= e(__('student.player.playback_speed')) ?>">
+                        <option value="0.5">0.5×</option>
+                        <option value="0.75">0.75×</option>
+                        <option value="1">1×</option>
+                        <option value="1.25">1.25×</option>
+                        <option value="1.5">1.5×</option>
+                        <option value="1.75">1.75×</option>
+                        <option value="2">2×</option>
+                    </select>
+                </label>
+
+                <label class="player-tool-check">
+                    <input type="checkbox" data-player-auto-next>
+                    <span><?= e(__('student.player.auto_next')) ?></span>
+                </label>
+            </div>
+
+            <div class="player-toolbar-group player-toolbar-end">
+                <button type="button"
+                        class="player-tool-btn"
+                        data-player-theater
+                        data-label-on="<?= e(__('student.player.theater_on')) ?>"
+                        data-label-off="<?= e(__('student.player.theater')) ?>"
+                        aria-pressed="false"
+                        aria-label="<?= e(__('student.player.theater')) ?>">
+                    <?= icon('theater') ?>
+                    <span class="player-tool-label"><?= e(__('student.player.theater')) ?></span>
+                </button>
+                <button type="button"
+                        class="player-tool-btn"
+                        data-player-focus
+                        data-label-on="<?= e(__('student.player.focus_on')) ?>"
+                        data-label-off="<?= e(__('student.player.focus')) ?>"
+                        aria-pressed="false"
+                        aria-label="<?= e(__('student.player.focus')) ?>">
+                    <?= icon('focus') ?>
+                    <span class="player-tool-label"><?= e(__('student.player.focus')) ?></span>
+                </button>
+                <button type="button"
+                        class="player-tool-btn"
+                        data-player-shortcuts
+                        aria-haspopup="dialog"
+                        aria-label="<?= e(__('student.player.shortcuts')) ?>">
+                    <?= icon('keyboard') ?>
+                    <span class="player-tool-label"><?= e(__('student.player.shortcuts')) ?></span>
+                </button>
+            </div>
+        </div>
+
+        <p class="player-media-loading" data-media-loading hidden aria-live="polite">
+            <?= e(__('student.player.buffering')) ?>
+        </p>
+
+        <div class="player-media-status" data-media-status hidden role="alert">
+            <span data-media-status-text><?= e(__('student.player.video_error')) ?></span>
+            <button type="button" class="btn-ghost player-retry-btn" data-media-retry>
+                <?= icon('rotate', 'btn-icon') ?><?= e(__('student.player.retry')) ?>
+            </button>
+        </div>
 
         <?php if ($enrolled && $progress !== null): ?>
             <div class="lesson-progress" data-lesson-progress>
@@ -156,6 +400,9 @@ $tracking = $enrolled
                     $blockImages = is_array($block['images'] ?? null) ? $block['images'] : [];
                     $blockFile   = is_array($block['file'] ?? null) ? $block['file'] : null;
                     $mediaStart  = $blockIndex === $firstMediaIndex ? $resumeFrom : 0;
+                    $blockKey    = 'block-' . ((int) ($block['id'] ?? 0) > 0
+                        ? (int) $block['id']
+                        : $blockIndex);
                     ?>
                     <article class="lesson-block lesson-block-<?= e($blockType) ?>"
                              data-block-type="<?= e($blockType) ?>">
@@ -168,6 +415,8 @@ $tracking = $enrolled
                         <?php elseif ($blockType === 'youtube' && !empty($block['embed_url'])): ?>
                             <div class="nv-player"
                                  data-nv-youtube
+                                 data-primary-media
+                                 data-media-key="<?= e($blockKey) ?>"
                                  data-embed="<?= e((string) $block['embed_url']) ?>"
                                  data-start="<?= e((string) $mediaStart) ?>"
                                  data-label-play="<?= e(__('student.player.play')) ?>"
@@ -220,15 +469,22 @@ $tracking = $enrolled
                                         <span data-nv-fullscreen-icon><?= icon('maximize') ?></span>
                                     </button>
                                 </div>
-                                <p class="nv-player-error" data-nv-error role="alert" hidden>
-                                    <?= e(__('student.player.video_error')) ?>
-                                </p>
+                                <div class="nv-player-error" data-nv-error role="alert" hidden>
+                                    <span><?= e(__('student.player.video_error')) ?></span>
+                                    <button type="button" class="nv-player-retry" data-nv-retry>
+                                        <?= icon('rotate', 'btn-icon') ?><?= e(__('student.player.retry')) ?>
+                                    </button>
+                                </div>
                             </div>
                         <?php elseif ($blockType === 'video' && $blockFile !== null && (string) ($blockFile['url'] ?? '') !== ''): ?>
                             <div class="lesson-block-video">
                                 <video controls preload="metadata" playsinline
                                        poster="<?= e((string) (!empty($blockFile['thumb_url']) ? $blockFile['thumb_url'] : $videoFallbackPoster)) ?>"
-                                       <?php if ($enrolled): ?>data-lesson-video data-start="<?= e((string) $mediaStart) ?>"<?php endif; ?>>
+                                       <?php if ($enrolled): ?>data-lesson-video<?php endif; ?>
+                                       data-player-video
+                                       data-primary-media
+                                       data-media-key="<?= e($blockKey) ?>"
+                                       data-start="<?= e((string) $mediaStart) ?>">
                                     <source src="<?= e((string) $blockFile['url']) ?>" type="<?= e((string) ($blockFile['mime'] ?? '')) ?>">
                                 </video>
                             </div>
@@ -266,7 +522,7 @@ $tracking = $enrolled
                             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                             referrerpolicy="strict-origin-when-cross-origin"
                             allowfullscreen loading="lazy"
-                            <?php if ($enrolled): ?>data-youtube-player<?php endif; ?>></iframe>
+                            <?php if ($enrolled): ?>data-youtube-player data-primary-media data-media-key="lesson-<?= (int) $lesson['id'] ?>"<?php endif; ?>></iframe>
                 <?php elseif ($media['invalid']): ?>
                     <p class="course-player-empty" role="alert"><?= e(__('course_public.invalid_video')) ?></p>
                 <?php else: ?>
@@ -291,6 +547,27 @@ $tracking = $enrolled
             <?php endif; ?>
         </div>
         <?php endif; ?>
+
+        <div class="player-end" data-player-end hidden role="status" aria-live="polite">
+            <div class="player-end-copy">
+                <strong><?= e(__('student.player.end_title')) ?></strong>
+                <p data-end-lead><?= e($nextUrl === '' ? __('student.player.no_next') : __('student.player.end_lead')) ?></p>
+            </div>
+            <div class="player-end-actions">
+                <a class="btn btn-nv"
+                   href="<?= e($nextUrl) ?>"
+                   data-end-next
+                   <?= $nextUrl === '' ? 'hidden' : '' ?>>
+                    <?= icon('skip-forward', 'btn-icon') ?><?= e(__('student.player.next_now')) ?>
+                </a>
+                <button type="button"
+                        class="btn-ghost"
+                        data-end-cancel
+                        <?= $nextUrl === '' ? 'hidden' : '' ?>>
+                    <?= e(__('student.player.cancel_auto_next')) ?>
+                </button>
+            </div>
+        </div>
 
         <?php if (!$hasBlocks && $media['embed_url'] !== null): ?>
             <p class="course-player-notice"><?= e(__('course_public.video_notice')) ?></p>
@@ -354,7 +631,9 @@ $tracking = $enrolled
                         <?php else: ?>
                             <video controls preload="metadata" playsinline
                                    poster="<?= e((string) (!empty($file['thumb_url']) ? $file['thumb_url'] : $videoFallbackPoster)) ?>"
-                                   <?php if ($enrolled): ?>data-lesson-video<?php endif; ?>>
+                                   <?php if ($enrolled): ?>data-lesson-video<?php endif; ?>
+                                   data-player-video
+                                   data-media-key="file-<?= (int) ($file['id'] ?? 0) ?>">
                                 <source src="<?= e((string) $file['url']) ?>" type="<?= e((string) $file['mime']) ?>">
                             </video>
                         <?php endif; ?>
@@ -392,7 +671,29 @@ $tracking = $enrolled
                 <?php endif; ?>
             </div>
         </nav>
+            </div>
+        </div>
     </div>
+
+    <dialog class="player-shortcuts" data-player-shortcuts aria-labelledby="player-shortcuts-title">
+        <div class="player-shortcuts-head">
+            <h2 id="player-shortcuts-title"><?= e(__('student.player.shortcuts_title')) ?></h2>
+            <button type="button" class="player-icon-btn" data-shortcuts-close
+                    aria-label="<?= e(__('student.player.close')) ?>"><?= icon('x') ?></button>
+        </div>
+        <dl class="player-shortcuts-list">
+            <div><dt><kbd>Space</kbd> / <kbd>K</kbd></dt><dd><?= e(__('student.player.shortcut_play')) ?></dd></div>
+            <div><dt><kbd>←</kbd> / <kbd>→</kbd></dt><dd><?= e(__('student.player.shortcut_seek')) ?></dd></div>
+            <div><dt><kbd>Shift</kbd> + <kbd>←</kbd> / <kbd>→</kbd></dt><dd><?= e(__('student.player.shortcut_seek_long')) ?></dd></div>
+            <div><dt><kbd>↑</kbd> / <kbd>↓</kbd></dt><dd><?= e(__('student.player.shortcut_volume')) ?></dd></div>
+            <div><dt><kbd>M</kbd></dt><dd><?= e(__('student.player.shortcut_mute')) ?></dd></div>
+            <div><dt><kbd>F</kbd></dt><dd><?= e(__('student.player.shortcut_fullscreen')) ?></dd></div>
+            <div><dt><kbd>T</kbd></dt><dd><?= e(__('student.player.shortcut_theater')) ?></dd></div>
+            <div><dt><kbd>Shift</kbd> + <kbd>F</kbd></dt><dd><?= e(__('student.player.shortcut_focus')) ?></dd></div>
+            <div><dt><kbd>0</kbd> / <kbd>9</kbd></dt><dd><?= e(__('student.player.shortcut_start')) ?> / <?= e(__('student.player.shortcut_ninety')) ?></dd></div>
+            <div><dt><kbd>Esc</kbd></dt><dd><?= e(__('student.player.shortcut_escape')) ?></dd></div>
+        </dl>
+    </dialog>
 
     <?php if ($hasBlocks): ?>
     <dialog class="nv-lightbox" data-lesson-lightbox aria-label="<?= e(__('student.player.open_image')) ?>">

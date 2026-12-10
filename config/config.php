@@ -29,6 +29,10 @@ return [
         'user'    => 'root',
         'pass'    => '',
         'charset' => 'utf8mb4',
+        // Separate MySQL database used only by the Code Lab SQL playground.
+        // null disables SQL execution with a clear "temporarily unavailable"
+        // state; it must never point at the academy database.
+        'lab_name' => null,
     ],
 
     'locales' => [

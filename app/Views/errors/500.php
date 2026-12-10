@@ -14,6 +14,10 @@ $exception = $exception ?? null;
             <a class="btn btn-nv" href="<?= e(url()) ?>"><?= icon('home', 'btn-icon') ?><?= e(__('common.back_home')) ?></a>
         </div>
 
+        <?php if (defined('NV_REQUEST_ID')): ?>
+            <p class="error-ref mono" dir="ltr"><?= e(__('errors.reference', ['id' => NV_REQUEST_ID])) ?></p>
+        <?php endif; ?>
+
         <?php // Local development only: production must never expose a trace, even if debug is misconfigured. ?>
         <?php if ($exception instanceof Throwable && config('app.env') === 'local'): ?>
             <div class="debug-panel">

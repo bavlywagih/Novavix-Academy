@@ -363,6 +363,23 @@ if (!function_exists('icon')) {
             'plus'       => '<path d="M12 5v14M5 12h14"/>',
             'chevron-up' => '<path d="m6 15 6-6 6 6"/>',
             'chevron-down' => '<path d="m6 9 6 6 6-6"/>',
+            'pin'        => '<path d="M9 4h6l-1 6 4 4H6l4-4-1-6Z"/><path d="M12 14v7"/>',
+            'trash'      => '<path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/>',
+            'bell'       => '<path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6Z"/><path d="M10 19a2 2 0 0 0 4 0"/>',
+            'bookmark'   => '<path d="M6.5 3.5h11V21l-5.5-4-5.5 4V3.5Z"/>',
+            'star'       => '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9L3.5 9.7l5.9-.8L12 3.5Z"/>',
+            'message'    => '<path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8M8 12h5"/>',
+            'flag'       => '<path d="M5.5 21V4"/><path d="M5.5 4.5h11l-2 4 2 4h-11"/>',
+            'flame'      => '<path d="M12 3s5 4.5 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2.5-5 .5 1.5 1.5 2.5 2.5 3 0-2-.5-4 0-7Z"/>',
+            'book'       => '<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17.5H6.5A2.5 2.5 0 0 0 4 22V4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>',
+            'x-circle'   => '<circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/>',
+            'list'       => '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+            'gauge'      => '<path d="M4 15a8 8 0 1 1 16 0"/><path d="m12 14 4-4"/><path d="M5 19h14"/>',
+            'keyboard'   => '<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h.01M11 14h6"/>',
+            'theater'    => '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M8 5v14M16 5v14"/>',
+            'focus'      => '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/><circle cx="12" cy="12" r="2.5"/>',
+            'skip-forward' => '<path d="M5 5.5v13L15 12 5 5.5Z"/><path d="M18.5 5v14"/>',
+            'rotate'     => '<path d="M4 10a8 8 0 1 1 2.3 6.3"/><path d="M4 4v6h6"/>',
         ];
 
         $body = $paths[$name] ?? $paths['spark'];

@@ -84,7 +84,11 @@ $progressPct   = $progress !== null ? (int) $progress['percent'] : 0;
                         <span class="course-avatar" aria-hidden="true"><?= e($course['instructor_initials']) ?></span>
                         <span>
                             <small><?= e(__('course_public.instructor')) ?></small>
-                            <strong><?= e($course['instructor_name']) ?></strong>
+                            <?php if ($course['instructor_url'] !== ''): ?>
+                                <a href="<?= e($course['instructor_url']) ?>"><strong><?= e($course['instructor_name']) ?></strong></a>
+                            <?php else: ?>
+                                <strong><?= e($course['instructor_name']) ?></strong>
+                            <?php endif; ?>
                         </span>
                     </div>
                 <?php endif; ?>
@@ -266,6 +270,10 @@ $progressPct   = $progress !== null ? (int) $progress['percent'] : 0;
                 <?php endif; ?>
             </div>
         </div>
+
+        <?php require __DIR__ . '/_announcements.php'; ?>
+        <?php require __DIR__ . '/_reviews.php'; ?>
+        <?php require __DIR__ . '/_questions.php'; ?>
 
         <?php if ($related !== []): ?>
             <section class="course-related" aria-labelledby="course-related-title">

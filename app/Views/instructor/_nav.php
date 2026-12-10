@@ -1,0 +1,22 @@
+<?php
+
+declare(strict_types=1);
+
+/** @var string $active */
+$active = $active ?? 'dashboard';
+
+$tabs = [
+    'dashboard' => ['url' => url('instructor'), 'label' => 'phase14.instructor.nav_dashboard'],
+    'profile'   => ['url' => url('instructor/profile'), 'label' => 'phase14.instructor.nav_profile'],
+    'workspace' => ['url' => url('student/workspace'), 'label' => 'phase14.instructor.nav_workspace'],
+];
+?>
+<nav class="student-tabs" aria-label="<?= e(__('phase14.instructor.nav_label')) ?>">
+    <?php foreach ($tabs as $key => $tab): ?>
+        <a class="student-tab<?= $active === $key ? ' is-active' : '' ?>"
+           href="<?= e($tab['url']) ?>"
+           <?= $active === $key ? 'aria-current="page"' : '' ?>>
+            <span><?= e(__($tab['label'])) ?></span>
+        </a>
+    <?php endforeach; ?>
+</nav>

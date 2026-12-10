@@ -10,12 +10,16 @@ use App\Core\Response;
 use App\Core\View;
 use App\Services\AdminCourseContent;
 use App\Services\AdminCourses;
+use App\Services\Announcements;
 use App\Services\Auth;
 use App\Services\CourseCards;
 use App\Services\CourseCatalog;
 use App\Services\CoursePricing;
 use App\Services\OrderService;
+use App\Services\Questions;
+use App\Services\Reviews;
 use App\Services\StudentLearning;
+use App\Services\Study;
 use App\Services\YouTube;
 use Throwable;
 
@@ -125,6 +129,17 @@ final class CourseController extends Controller
         }
 
         if (($result['ok'] ?? false) !== true) {
+            $canonical = $lessonId !== null
+                ? AdminCourseContent::publishedSlugForLesson($lessonId)
+                : null;
+
+            if ($canonical !== null && $canonical !== $slug) {
+                return $this->redirect(
+                    url('courses/' . $canonical) . '?lesson=' . $lessonId,
+                    301
+                );
+            }
+
             return $this->abort(404, 'errors.404');
         }
 
@@ -174,6 +189,31 @@ final class CourseController extends Controller
             ]);
         }
 
+        $student = $this->studentState((int) $view['id'], (string) $view['slug']);
+        $userId  = (int) ($student['user_id'] ?? 0);
+        $user    = Auth::user();
+
+        $reviewPage    = max(1, (int) Request::query('reviews_page', '1'));
+        $questionPage  = max(1, (int) Request::query('qa_page', '1'));
+        $questionQuery = Request::query('qa_q', '');
+        $questionQuery = is_string($questionQuery) ? $questionQuery : '';
+
+        $reviewData    = Reviews::pageForCourse((int) $view['id'], $reviewPage);
+        $reviewSummary = Reviews::summary((int) $view['id']);
+        $ownReview     = $userId > 0 ? Reviews::own($userId, (int) $view['id']) : null;
+
+        $questionData = Questions::pageForCourse(
+            (int) $view['id'],
+            $questionPage,
+            $questionQuery,
+            $userId
+        );
+
+        $canManage     = $user !== null && Announcements::canManage((int) $view['id'], $user);
+        $announcements = ($student['enrolled'] || $canManage)
+            ? Announcements::forCourse((int) $view['id'], false, 20)
+            : [];
+
         $seo = $this->seo(
             $view['title'],
             $view['summary'] !== '' ? $view['summary'] : $view['description'],
@@ -190,8 +230,20 @@ final class CourseController extends Controller
             'selected'   => $selected,
             'lessonMissing' => (bool) ($result['lesson_missing'] ?? false),
             'schema'     => $this->courseSchema($view),
-            'student'    => $this->studentState((int) $view['id'], (string) $view['slug']),
+            'student'    => $student,
             'related'    => $related,
+            'reviews'    => (array) ($reviewData['items'] ?? []),
+            'reviewPagination' => (array) ($reviewData['pagination'] ?? []),
+            'reviewSummary'    => $reviewSummary,
+            'ownReview'        => $ownReview,
+            'canReview'        => $userId > 0 && Reviews::canReview($userId, (int) $view['id']),
+            'questions'        => (array) ($questionData['items'] ?? []),
+            'questionPagination' => (array) ($questionData['pagination'] ?? []),
+            'questionQuery'      => $questionQuery,
+            'canAsk'             => $userId > 0 && Questions::canAsk($userId, (int) $view['id']),
+            'canAnswer'          => $user !== null && Questions::canAnswer((int) $view['id'], $user),
+            'announcements'      => $announcements,
+            'canManageCourse'    => $canManage,
             'bodyClass'  => 'page-course',
         ]));
     }
@@ -223,6 +275,15 @@ final class CourseController extends Controller
         }
 
         if (($result['ok'] ?? false) !== true || $result['selected'] === null) {
+            $canonical = AdminCourseContent::publishedSlugForLesson($lessonId);
+
+            if ($canonical !== null && $canonical !== $slug) {
+                return $this->redirect(
+                    url('courses/' . $canonical . '/lesson/' . $lessonId),
+                    301
+                );
+            }
+
             return $this->abort(404, 'errors.404');
         }
 
@@ -316,6 +377,11 @@ final class CourseController extends Controller
             'noindex,follow'
         );
 
+        $completedIds = array_map(
+            static fn ($id): int => (int) $id,
+            (array) ($student['completed_lesson_ids'] ?? [])
+        );
+
         return $this->privateResponse($this->view('courses.player', [
             'seo'          => $seo,
             'course'       => $view,
@@ -326,7 +392,11 @@ final class CourseController extends Controller
             'total'        => count($available),
             'previous'     => $previous,
             'next'         => $next,
+            'curriculum'   => $this->curriculumView($sections, $view['slug'], $completedIds, $lessonId),
             'student'      => $student,
+            'isBookmarked' => isset($student['user_id'])
+                ? Study::isBookmarked((int) $student['user_id'], $lessonId)
+                : false,
             'bodyClass'    => 'page-course page-course-player',
         ]));
     }
@@ -480,6 +550,12 @@ final class CourseController extends Controller
                 ? url('student/checkout/' . (string) ($course['slug'] ?? ''))
                 : '',
             'cover_url'       => (string) ($course['cover_url'] ?? ''),
+            'instructor_id'   => isset($course['instructor_id']) && $course['instructor_id'] !== null
+                ? (int) $course['instructor_id']
+                : 0,
+            'instructor_url'  => isset($course['instructor_id']) && (int) $course['instructor_id'] > 0
+                ? url('instructors/' . (int) $course['instructor_id'])
+                : '',
             'instructor_name' => (string) ($course['instructor_name'] ?? ''),
             'instructor_initials' => $this->initials((string) ($course['instructor_name'] ?? '')),
             'currency'        => (string) config('currency.code', ''),
@@ -536,6 +612,91 @@ final class CourseController extends Controller
                 ? url('courses/' . $slug) . '?lesson=' . $id
                 : url('courses/' . $slug . '/lesson/' . $id),
             'watch_url'      => url('courses/' . $slug . '/lesson/' . $id),
+        ];
+    }
+
+    /**
+     * Sidebar-safe course outlines. Only titles, durations and access state
+     * are copied; locked lesson bodies and file URLs never enter this payload.
+     *
+     * @param array<int, array<string, mixed>> $sections
+     * @param array<int, int> $completedIds
+     * @return array<string, mixed>
+     */
+    private function curriculumView(
+        array $sections,
+        string $slug,
+        array $completedIds,
+        int $currentLessonId
+    ): array {
+        $output = [];
+        $total = 0;
+        $completedCount = 0;
+        $number = 0;
+
+        foreach ($sections as $section) {
+            $lessons = [];
+
+            foreach ((array) ($section['lessons'] ?? []) as $lesson) {
+                $id = (int) ($lesson['id'] ?? 0);
+
+                if ($id <= 0) {
+                    continue;
+                }
+
+                $number++;
+                $total++;
+                $locked = (bool) ($lesson['locked'] ?? false);
+                $completed = in_array($id, $completedIds, true);
+
+                if ($completed) {
+                    $completedCount++;
+                }
+
+                $type = (string) ($lesson['content_type'] ?? 'text');
+                $typeLabel = (string) __('student.player.content_types.' . $type);
+                if ($typeLabel === 'student.player.content_types.' . $type) {
+                    $typeLabel = (string) __('student.player.content_types.text');
+                }
+
+                $seconds = isset($lesson['duration_seconds']) && $lesson['duration_seconds'] !== null
+                    ? (int) $lesson['duration_seconds']
+                    : null;
+
+                $lessons[] = [
+                    'id'             => $id,
+                    'number'         => $number,
+                    'title'          => $this->localized($lesson, 'title_ar', 'title_en'),
+                    'duration_label' => $seconds !== null ? $this->durationLabel($seconds) : '',
+                    'content_type'   => $type,
+                    'type_label'     => $typeLabel,
+                    'is_free'        => (bool) ($lesson['is_free'] ?? false),
+                    'locked'         => $locked,
+                    'completed'      => $completed,
+                    'current'        => $id === $currentLessonId,
+                    'url'            => $locked
+                        ? url('courses/' . $slug) . '?lesson=' . $id
+                        : url('courses/' . $slug . '/lesson/' . $id),
+                ];
+            }
+
+            if ($lessons === []) {
+                continue;
+            }
+
+            $output[] = [
+                'id'          => (int) ($section['id'] ?? 0),
+                'title'       => $this->localized($section, 'title_ar', 'title_en'),
+                'summary'     => $this->localized($section, 'summary_ar', 'summary_en'),
+                'lesson_count' => count($lessons),
+                'lessons'     => $lessons,
+            ];
+        }
+
+        return [
+            'total'     => $total,
+            'completed' => $completedCount,
+            'sections'  => $output,
         ];
     }
 

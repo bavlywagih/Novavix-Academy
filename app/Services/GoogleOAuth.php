@@ -376,6 +376,12 @@ final class GoogleOAuth
      */
     private function curlRequest(string $method, string $url, array $headers, ?string $body): array
     {
+        // Some shared hosts disable cURL. Missing cURL must read as a failed
+        // transport (the caller shows a friendly error), never a fatal.
+        if (!function_exists('curl_init')) {
+            return ['status' => 0, 'body' => ''];
+        }
+
         $handle = curl_init($url);
         if ($handle === false) {
             return ['status' => 0, 'body' => ''];

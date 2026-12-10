@@ -59,6 +59,29 @@ $labels = [
     'ready' => __('admin.course_content.files.ready'),
     'failed' => __('admin.course_content.files.failed'),
     'close' => __('admin.course_content.files.close'),
+    'chooseFiles' => __('admin.course_content.files.choose'),
+    'autoUploadHint' => __('admin.course_content.files.auto_upload'),
+    'queued' => __('admin.course_content.files.queued'),
+    'processing' => __('admin.course_content.files.processing'),
+    'checking' => __('admin.course_content.files.checking'),
+    'uploadFailed' => __('admin.course_content.files.upload_failed'),
+    'retry' => __('admin.course_content.files.retry'),
+    'dismiss' => __('admin.course_content.files.dismiss'),
+    'activeUploads' => __('admin.course_content.files.active'),
+    'failedUploads' => __('admin.course_content.files.failed_count'),
+    'uploadedFiles' => __('admin.course_content.files.uploaded'),
+    'libraryOpen' => __('admin.media_library.open'),
+    'libraryTitle' => __('admin.media_library.title'),
+    'libraryLead' => __('admin.media_library.lead'),
+    'libraryUpload' => __('admin.media_library.upload'),
+    'libraryUploadHint' => __('admin.media_library.upload_hint'),
+    'libraryEmpty' => __('admin.media_library.empty'),
+    'libraryAttach' => __('admin.media_library.attach'),
+    'libraryAttached' => __('admin.media_library.attached'),
+    'libraryDeleteConfirm' => __('admin.media_library.delete_confirm'),
+    'libraryUnavailable' => __('admin.media_library.unavailable'),
+    'libraryLoading' => __('admin.media_library.loading'),
+    'libraryClose' => __('admin.media_library.close'),
     'blocksTitle' => __('admin.course_content.blocks.title'),
     'blocksLead' => __('admin.course_content.blocks.lead'),
     'blocksEmpty' => __('admin.course_content.blocks.empty'),
@@ -162,6 +185,8 @@ $labels = [
              data-csrf="<?= e(csrf_token()) ?>"
              data-can-manage="<?= $canManage ? '1' : '0' ?>"
              data-blocks-supported="<?= $blocksSupported ? '1' : '0' ?>"
+             data-library-url="<?= e(url('admin/media-library/data')) ?>"
+             data-library-upload-url="<?= e(url('admin/media-library')) ?>"
              data-labels="<?= e((string) json_encode($labels, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>">
 
             <div class="alert-nv admin-courses-flash" id="admin-course-content-flash" role="status" hidden></div>
@@ -220,6 +245,7 @@ $labels = [
                                     <button class="btn btn-ghost" type="button" data-action="lesson-files">
                                         <?= e(__('admin.course_content.lesson.files')) ?>
                                     </button>
+                                    <span class="admin-upload-badge" data-upload-badge aria-live="polite" hidden></span>
                                     <button class="btn btn-ghost admin-danger" type="button" data-action="lesson-delete">
                                         <?= e(__('admin.course_content.actions.delete')) ?>
                                     </button>
@@ -511,10 +537,18 @@ $labels = [
                     </div>
 
                     <div class="admin-file-upload">
-                        <input type="file" id="admin-lesson-files" name="files[]" multiple
-                               accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime">
-                        <button class="btn btn-nv" type="button" data-action="upload-files"><?= e(__('admin.course_content.files.upload')) ?></button>
-                        <span class="admin-file-progress" data-file-progress hidden></span>
+                        <label class="admin-file-pick" for="admin-lesson-files">
+                            <span class="btn btn-nv"><?= e(__('admin.course_content.files.choose')) ?></span>
+                            <input type="file" id="admin-lesson-files" name="files[]" multiple
+                                   accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime">
+                        </label>
+                        <span class="admin-file-upload-hint"><?= e(__('admin.course_content.files.auto_upload')) ?></span>
+                        <button class="btn btn-ghost" type="button" data-action="open-library"><?= e(__('admin.media_library.open')) ?></button>
+                        <span class="admin-file-progress" data-file-progress aria-live="polite" hidden></span>
+                    </div>
+
+                    <div class="admin-upload-queue" data-upload-queue hidden>
+                        <div class="admin-upload-queue-list" data-upload-queue-list role="list"></div>
                     </div>
 
                     <div class="admin-file-grid" id="admin-files-list"></div>
@@ -525,6 +559,50 @@ $labels = [
                     </div>
                 </div>
             </dialog>
+
+            <dialog class="admin-modal admin-content-dialog admin-content-dialog-wide" id="admin-library-dialog" aria-labelledby="admin-library-dialog-title">
+                <div class="admin-create-form">
+                    <div class="admin-modal-head">
+                        <div>
+                            <h2 class="auth-card-title" id="admin-library-dialog-title"><?= e(__('admin.media_library.title')) ?></h2>
+                            <p class="admin-modal-lead"><?= e(__('admin.media_library.lead')) ?></p>
+                        </div>
+                        <button class="admin-modal-close" type="button" data-action="close-library" aria-label="<?= e(__('admin.media_library.close')) ?>">&times;</button>
+                    </div>
+
+                    <div class="admin-file-upload">
+                        <label class="admin-file-pick" for="admin-library-files">
+                            <span class="btn btn-nv"><?= e(__('admin.media_library.upload')) ?></span>
+                            <input type="file" id="admin-library-files" name="files[]" multiple
+                                   accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime">
+                        </label>
+                        <span class="admin-file-upload-hint"><?= e(__('admin.media_library.upload_hint')) ?></span>
+                    </div>
+
+                    <p class="admin-file-empty" data-library-status aria-live="polite" hidden></p>
+                    <div class="admin-file-grid" id="admin-library-list"></div>
+                    <p class="admin-file-empty" data-library-empty><?= e(__('admin.media_library.empty')) ?></p>
+
+                    <div class="admin-modal-actions">
+                        <button class="btn btn-ghost" type="button" data-action="close-library"><?= e(__('admin.media_library.close')) ?></button>
+                    </div>
+                </div>
+            </dialog>
+
+            <template id="admin-library-template">
+                <figure class="admin-file-card admin-library-card">
+                    <div class="admin-file-visual" data-field="visual"></div>
+                    <figcaption>
+                        <strong data-field="name"></strong>
+                        <span data-field="meta"></span>
+                        <span class="badge-nv" data-field="state"></span>
+                    </figcaption>
+                    <div class="admin-library-actions">
+                        <button class="btn btn-nv" type="button" data-action="library-attach"><?= e(__('admin.media_library.attach')) ?></button>
+                        <button class="btn btn-ghost admin-danger" type="button" data-action="library-delete"><?= e(__('admin.course_content.actions.delete')) ?></button>
+                    </div>
+                </figure>
+            </template>
 
             <template id="admin-section-template">
                 <div class="builder-section">

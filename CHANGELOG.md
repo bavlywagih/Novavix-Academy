@@ -2,6 +2,28 @@
 
 All notable changes to Novavix Academy. The project version is `0.5.0`.
 
+## [Unreleased] — Phase 13 Code Lab (2026-12-09)
+
+### Added
+
+- Student Code Lab at `/code-lab`: projects, files, CodeMirror editor, templates, search/replace, autosave and a split editor/result workspace with mobile tabs.
+- Real HTML/CSS/JS preview inside a sandboxed iframe served from `/code-lab/preview` with its own CSP (no network, no forms, no frames, no academy session access).
+- SQL playground against a separate training database (`db.lab_name`), with a strict statement parser, per-student table namespacing, row/size limits and sanitized errors.
+- Migration `014_code_lab.sql` (`nv_lab_projects`, `nv_lab_files`).
+- Student dashboard card and navigation entry for the Code Lab.
+- `tests/code-lab.php`, `tests/http-code-lab.php` and `tests/code-lab-ui.js`.
+
+### Fixed
+
+- Student dashboard and `/code-lab` no longer fail with HTTP 500 when migration 014 is not applied: every Code Lab read degrades to an empty/unavailable state, writes answer `503 unavailable`, and the page shows a clear notice instead of a fatal error.
+- SQL playground errors strip driver jargon (`SQLSTATE`, `PDOException`) before they reach the browser; only the human-readable cause and the student's own table name remain.
+- Every request now carries a tracing id (`X-Request-Id`, log record and 500 page reference) without exposing technical details.
+
+### Notes
+
+- PHP and other server languages are editing/saving only on shared hosting; no execution and no simulated output.
+- Migration 014 is not applied automatically at runtime. Create the lab database through the hosting panel, set `db.lab_name` in the server-only `config.local.php`, then apply 014 after a backup.
+
 ## [Unreleased] - 2026-12-09
 
 ### Added

@@ -58,6 +58,32 @@ $ordersAvailable = \App\Services\OrderService::available();
             <?= icon('target', 'admin-subnav-icon') ?>
             <span><?= e(__('admin.nav.categories')) ?></span>
         </a>
+        <a class="admin-subnav-link<?= $active === 'assignments' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/assignments')) ?>"
+           <?= $active === 'assignments' ? 'aria-current="page"' : '' ?>>
+            <?= icon('receipt', 'admin-subnav-icon') ?>
+            <span><?= e(__('admin.nav.assignments')) ?></span>
+        </a>
+    <?php endif; ?>
+    <?php if ($canViewCourses): ?>
+        <a class="admin-subnav-link<?= $active === 'analytics' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/analytics')) ?>"
+           <?= $active === 'analytics' ? 'aria-current="page"' : '' ?>>
+            <?= icon('chart', 'admin-subnav-icon') ?>
+            <span><?= e(__('phase14.admin.nav_analytics')) ?></span>
+        </a>
+        <a class="admin-subnav-link<?= $active === 'reviews' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/reviews')) ?>"
+           <?= $active === 'reviews' ? 'aria-current="page"' : '' ?>>
+            <?= icon('award', 'admin-subnav-icon') ?>
+            <span><?= e(__('phase14.admin.nav_reviews')) ?></span>
+        </a>
+        <a class="admin-subnav-link<?= $active === 'questions' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/questions')) ?>"
+           <?= $active === 'questions' ? 'aria-current="page"' : '' ?>>
+            <?= icon('bot', 'admin-subnav-icon') ?>
+            <span><?= e(__('phase14.admin.nav_questions')) ?></span>
+        </a>
     <?php endif; ?>
     <?php if ($canReviewOrders && $ordersAvailable): ?>
         <a class="admin-subnav-link<?= $active === 'orders' ? ' is-active' : '' ?>"

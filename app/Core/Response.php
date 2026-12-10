@@ -42,8 +42,15 @@ final class Response
      */
     public static function json($data, int $status = 200): self
     {
+        // Invalid UTF-8 from user input must not turn a JSON reply into an
+        // empty body; substitute the bad bytes instead of failing to encode.
+        $body = json_encode(
+            $data,
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
+        );
+
         return new self(
-            (string) json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            $body === false ? '{"ok":false,"error":{"code":"server"}}' : $body,
             $status,
             ['Content-Type' => 'application/json; charset=UTF-8']
         );

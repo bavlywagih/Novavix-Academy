@@ -286,7 +286,7 @@ async function main() {
     await s.navigate('/ar');
     await s.theme('dark');
 
-    for (const width of [320, 390, 768, 1024, 1440]) {
+    for (const width of [320, 360, 390, 430, 768, 992, 1024, 1280, 1440]) {
       await s.navigate('/ar');
       await capture(s, 'home-ar-' + width + '-dark', width, 'dark');
     }
@@ -372,6 +372,15 @@ async function main() {
 
     await s.navigate('/ar/student/courses');
     await capture(s, 'my-courses-ar-390-dark', 390, 'dark');
+
+    await s.navigate('/ar/code-lab');
+    await capture(s, 'code-lab-ar-1440-dark', 1440, 'dark');
+    await s.navigate('/ar/code-lab');
+    await capture(s, 'code-lab-ar-390-dark', 390, 'dark');
+    await s.navigate('/en/code-lab');
+    await capture(s, 'code-lab-en-1440-dark', 1440, 'dark');
+    await s.navigate('/ar/code-lab');
+    await capture(s, 'code-lab-ar-390-light', 390, 'light');
   }
   await browserSend('Target.disposeBrowserContext', { browserContextId: student.browserContextId });
 
@@ -452,13 +461,20 @@ async function main() {
     total: results.length,
     overflow: results.filter((r) => r.overflow > 2).map((r) => ({ name: r.name, overflow: r.overflow, offenders: r.offenders })),
     brokenImages: results.filter((r) => r.broken > 0).map((r) => ({ name: r.name, broken: r.broken })),
+    consoleErrors: [].concat(guest.session.consoleErrors, student.session.consoleErrors, admin.session.consoleErrors),
     errors,
     screens: results,
   };
   fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2));
 
   console.log('----');
-  console.log('captured=' + results.length + ' overflow=' + report.overflow.length + ' brokenImages=' + report.brokenImages.length + ' errors=' + errors.length);
+  console.log(
+    'captured=' + results.length
+    + ' overflow=' + report.overflow.length
+    + ' brokenImages=' + report.brokenImages.length
+    + ' consoleErrors=' + report.consoleErrors.length
+    + ' errors=' + errors.length
+  );
   socket.close();
 }
 

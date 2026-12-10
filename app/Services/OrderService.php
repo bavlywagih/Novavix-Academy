@@ -8,7 +8,6 @@ use App\Core\Database;
 use App\Core\Logger;
 use PDOException;
 use RuntimeException;
-
 /**
  * Course orders, manual payment proofs and paid enrollment activation.
  *
@@ -939,7 +938,7 @@ final class OrderService
         }
 
         try {
-            return Database::transaction(static function () use ($actorUserId, $orderId): array {
+            $result = Database::transaction(static function () use ($actorUserId, $orderId): array {
                 $auth = self::authorizeAdminWrite($actorUserId);
 
                 if (($auth['ok'] ?? false) !== true) {
@@ -1056,6 +1055,12 @@ final class OrderService
 
                 return ['ok' => true, 'status' => self::STATUS_PAID, 'changed' => true];
             });
+
+            if (($result['ok'] ?? false) === true) {
+                self::growthAfterPurchase($orderId);
+            }
+
+            return $result;
         } catch (\Throwable $exception) {
             Logger::error('orders.approve_failed', [
                 'order_id' => $orderId,
@@ -1719,5 +1724,61 @@ final class OrderService
     private static function failure(string $reason): array
     {
         return ['ok' => false, 'reason' => $reason];
+    }
+
+    /**
+     * Post-approval growth hooks. Runs outside the payment transaction so a
+     * notification or badge failure can never roll the approval back.
+     */
+    private static function growthAfterPurchase(int $orderId): void
+    {
+        try {
+            $order = Database::fetch(
+                'SELECT user_id, course_id FROM nv_course_orders WHERE id = ?',
+                [$orderId]
+            );
+        } catch (\Throwable $exception) {
+            return;
+        }
+
+        if ($order === null) {
+            return;
+        }
+
+        $userId   = (int) $order['user_id'];
+        $courseId = (int) $order['course_id'];
+
+        if ($userId <= 0 || $courseId <= 0) {
+            return;
+        }
+
+        try {
+            $course = Database::fetch('SELECT slug, title_ar, title_en FROM nv_courses WHERE id = ?', [$courseId]);
+        } catch (\Throwable $exception) {
+            $course = null;
+        }
+
+        $title = '';
+        $slug  = '';
+
+        if ($course !== null) {
+            $ar = (string) ($course['title_ar'] ?? '');
+            $en = (string) ($course['title_en'] ?? '');
+            $title = locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
+            $slug  = (string) ($course['slug'] ?? '');
+        }
+
+        Notifications::notify(
+            $userId,
+            'enrollment',
+            'phase14.notifications.enrollment_title',
+            ['course' => $title],
+            'phase14.notifications.enrollment_body',
+            [],
+            $slug !== '' ? url('courses/' . $slug) : '',
+            'enrollment.' . $courseId
+        );
+
+        Achievements::evaluate($userId);
     }
 }

@@ -294,6 +294,16 @@ try {
         return 'no tracking';
     });
 
+    p7hCheck('an unknown lesson id answers 404 without a server error', function () use ($base, $freeSlug) {
+        $jar      = p7hJar('guest-missing-lesson');
+        $response = p7hHttp($base, $jar, 'GET', '/en/courses/' . $freeSlug . '/lesson/999999');
+
+        p7hExpect(in_array($response['status'], [403, 404], true), 'status ' . $response['status']);
+        p7hNoLeak($response['body'], 'missing lesson');
+
+        return '404';
+    });
+
     p7hCheck('guest progress endpoints answer JSON 401 (never a redirect)', function () use ($base, $freeLesson1) {
         $jar = p7hJar('guest-api');
         $response = p7hHttp($base, $jar, 'POST', '/en/student/lessons/' . $freeLesson1 . '/complete', [

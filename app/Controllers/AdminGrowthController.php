@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Core\Logger;
+use App\Core\Request;
+use App\Core\Response;
+use App\Services\Analytics;
+use App\Services\Auth;
+use App\Services\LearningInsights;
+use App\Services\Questions;
+use App\Services\Reviews;
+
+/**
+ * Admin-only growth monitoring: analytics, review moderation and the Q&A
+ * monitor. The route table repeats role, permission and CSRF checks.
+ */
+final class AdminGrowthController extends Controller
+{
+    public function analytics(): Response
+    {
+        return $this->privateView('admin.analytics', [
+            'seo'       => $this->seo(__('phase14.admin.analytics_title'), __('phase14.admin.analytics_lead')),
+            'active'    => 'analytics',
+            'report'    => Analytics::admin(),
+            'insights'  => LearningInsights::forAdmin(),
+            'bodyClass' => 'page-admin page-admin-analytics',
+        ]);
+    }
+
+    public function reviews(): Response
+    {
+        $status = strtolower(trim((string) Request::query('status', 'all')));
+        $page   = max(1, (int) Request::query('page', '1'));
+        $result = Reviews::moderation($page, $status);
+
+        return $this->privateView('admin.reviews', [
+            'seo'        => $this->seo(__('phase14.admin.reviews_title'), __('phase14.admin.reviews_lead')),
+            'active'     => 'reviews',
+            'items'      => (array) ($result['items'] ?? []),
+            'pagination' => (array) ($result['pagination'] ?? []),
+            'status'     => in_array($status, ['published', 'hidden'], true) ? $status : 'all',
+            'available'  => Reviews::available(),
+            'bodyClass'  => 'page-admin page-admin-reviews',
+        ]);
+    }
+
+    public function setReviewStatus(array $params): Response
+    {
+        $id     = (int) ($params['id'] ?? 0);
+        $status = strtolower((string) Request::post('status', ''));
+
+        if (!in_array($status, ['published', 'hidden'], true)) {
+            flash_set('error', 'phase14.admin.errors.invalid');
+
+            return $this->redirect(url('admin/reviews'));
+        }
+
+        $result = Reviews::setStatus($id, $status);
+
+        if (($result['ok'] ?? false) === true) {
+            $user = Auth::user();
+            Logger::info('growth.review_moderated', [
+                'review_id' => $id,
+                'status'    => $status,
+                'actor_id'  => (int) ($user['id'] ?? 0),
+            ]);
+            flash_set('success', 'phase14.admin.review_saved');
+        } else {
+            flash_set('error', 'phase14.admin.errors.' . (string) ($result['error'] ?? 'server'));
+        }
+
+        return $this->redirect(url('admin/reviews'));
+    }
+
+    public function questions(): Response
+    {
+        $status = strtolower(trim((string) Request::query('status', 'open')));
+        $page   = max(1, (int) Request::query('page', '1'));
+        $result = Questions::adminPage($page, $status);
+
+        return $this->privateView('admin.questions', [
+            'seo'        => $this->seo(__('phase14.admin.questions_title'), __('phase14.admin.questions_lead')),
+            'active'     => 'questions',
+            'items'      => (array) ($result['items'] ?? []),
+            'pagination' => (array) ($result['pagination'] ?? []),
+            'status'     => in_array($status, ['open', 'answered'], true) ? $status : 'open',
+            'available'  => Questions::available(),
+            'bodyClass'  => 'page-admin page-admin-questions',
+        ]);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function privateView(string $view, array $data = [], int $status = 200): Response
+    {
+        return $this->view($view, $data, $status)
+            ->withHeader('Cache-Control', 'no-store, private')
+            ->withHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+}
