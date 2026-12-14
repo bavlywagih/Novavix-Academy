@@ -1,6 +1,38 @@
 # Changelog
 
-All notable changes to Novavix Academy. The project version is `0.6.0`.
+All notable changes to Novavix Academy. The project version is `0.7.0`.
+
+## [0.7.0] - 2026-12-14
+
+### Added
+
+- **Learning experience (Phase 24)**: enriched student dashboard (in-progress/completed courses, next lesson, remaining lessons, pending work, upcoming quizzes, recent results, certificates, important notifications and latest activities, all computed from the database); real learning activity timeline at `/student/activity` built from progress, watch heartbeats, submissions, quiz attempts, enrollments, certificates, notes and bookmarks with grouped filter chips and pagination; goals update/history routes with weekly target editing.
+- **Assignments policy (migration `026_assignment_policy.sql`, test DB only)**: per-assignment allowed file types, per-file size limit and single/multi-attempt resubmission switch; server-side enforcement in `Assignments` and `SubmissionMedia`, policy UI in admin/instructor forms and summaries, hints in the student assignment view.
+- **Instructor workspace**: dedicated `/instructor/assignments` list/create/detail/grade/delete controller scoped to owned courses, instructor navigation entry and expanded analytics (metrics, most-viewed lessons, drop-off, pending grading).
+- **Educational interaction and certificates**: notification center filters by type/status, mark-all read, per-notification actions and due-soon sync; certificate and quiz service hardening; search grouping (courses, instructors, paths, categories, lessons, questions) with viewer-aware filters and pagination.
+- **Admin operations**: `/admin/activity-log` audit viewer with action/actor/date filters and localized action labels backed by `AdminAudit`; new audit events cover assignment policy changes and related admin operations.
+- **Production readiness**: `Mailer` drivers `log` (metadata only), `mock` (testing only) and `smtp` (STARTTLS/SSL, AUTH LOGIN, UTF-8 headers, bounded timeout, secret-safe errors); extended non-secret mail configuration keys in `config/config.php`.
+- **Verification tooling**: `tests/phase24-services.php`, `tests/http-phase24.php`, `tests/phase24-ui.js` with `tests/phase24-ui-fixture.php`, a real test-environment backup/restore drill `tests/phase24-backup-restore.php`, and a realistic-scale benchmark `tests/phase24-performance.php` (1000 students, 100 courses, 10000 progress rows).
+
+### Changed
+
+- Application version bumped `0.6.0` → `0.7.0`; docs and version assertions updated (`README.md`, `ARCHITECTURE.md`, `PROJECT_STATUS.md`, `docs/HOSTING_DEPLOYMENT.md`, `docs/PROJECT_COMPLETION_ROADMAP.md`, `tests/phase9-ui.js`).
+- `docs/HOSTING_DEPLOYMENT.md` mail, activity-log and submission-limit notes updated to match the implemented behavior.
+
+### Database
+
+- Migration `026_assignment_policy.sql` adds three additive columns with safe defaults to `nv_assignments` (`allowed_types`, `max_file_mb`, `allow_resubmission`).
+- Applied to `novavix_academy_test` only (26/26 migrations). **Runtime `novavix_academy` remains at 25/25 (`025_quizzes`)** — migration 026 was intentionally not applied to runtime, pending separate explicit approval. Code checks schema columns before using policy fields.
+
+### Tests
+
+- New: `tests/phase24-services.php` (14), `tests/http-phase24.php` (7), `tests/phase24-ui.js` (43 browser checks across 360/390/430/768/1440, light/dark, three roles), `tests/phase24-backup-restore.php` (17), `tests/phase24-performance.php` (19 with median timings and cleanup verification).
+- Full CLI, HTTP and browser regression batches re-run on isolated `*_test` databases; all suites passed (see `PHASE24_REPORT.md` for counts).
+
+### Notes
+
+- No Laravel, Composer, Node.js/npm or build step was added; Node.js is used only by the existing optional browser-test harness.
+- No public deploy, DNS change, payment setting change or runtime database migration was performed.
 
 ## [0.6.0] - 2026-12-14
 

@@ -162,7 +162,7 @@ and writes nothing (`bin/migrate.php:132-136`, `RuntimeGuard::authorizeInteracti
 
 | File | Tracked in Git? | Contents | Evidence |
 |---|---|---|---|
-| `config/config.php` | **yes** | Non-secret defaults only: `app.version = 0.6.0`, `app.env = local`, `app.debug = true`, `app.url = null`, `app.key = ''`, `db.user/pass` placeholders, empty `google.client_*`, empty `payments.fawry.*` | `config/config.php:12-36,105-147` |
+| `config/config.php` | **yes** | Non-secret defaults only: `app.version = 0.7.0`, `app.env = local`, `app.debug = true`, `app.url = null`, `app.key = ''`, `db.user/pass` placeholders, empty `google.client_*`, empty `payments.fawry.*`, mail driver default `log` (no credentials) | `config/config.php:12-36,105-160` |
 | `config/config.local.php` | **no** — `.gitignore:6` | Server secrets written by the installer: `app.env`, `app.debug`, `app.url`, `app.key` (32 random bytes) and `db.*`; optionally `media.ffmpeg` | `install.php:327-356`, `.gitignore:5-6` |
 | `config/config.test.php` | yes | Requires `config.local.php`, then forces `app.env = testing`, a `*_test` database name and a loopback URL | `config/config.test.php:16-76` |
 | `config/config.dev.php` | not tracked, **not read by any code** | listed in `.gitignore:41` only | grep for `config.dev` returns nothing in `app/` |
@@ -312,23 +312,36 @@ announcing the site.
 
 ## 8. Mail
 
-- **Current state: no delivery at all.** `Mailer` has exactly one working driver, `log`
-  (`app/Services/Mailer.php:20-31`), which appends *metadata only* to
-  `storage/logs/mail-YYYY-MM-DD.log` and deliberately never writes the body
-  (`Mailer.php:41-62`).
+- **Default driver: `log`. No delivery until an SMTP driver is configured.** `Mailer`
+  supports three drivers selected by `mail.driver` (`config/config.php`, overridable only
+  in the git-ignored `config.local.php`):
+  - `log` (default) appends *metadata only* to `storage/logs/mail-YYYY-MM-DD.log` and
+    deliberately never writes the body (`body_redacted: true`, `body_length` only).
+  - `mock` is refused outside `app.env = testing`; it stores messages in memory for the
+    automated tests and is not usable in production.
+  - `smtp` connects with `stream_socket_client` (STARTTLS on port 587 or implicit SSL on
+    465, `AUTH LOGIN`, certificate verification on, bounded timeout, base64 UTF-8
+    headers/body, dot-stuffing). Failures are logged with host/reason only — never the
+    password, token or body. Mailer never uses PHP's `mail()`.
+- **Required for real delivery:** set `mail.host`, `mail.port`, `mail.encryption`
+  (`tls`/`ssl`/`none`), `mail.username`, `mail.password`, `mail.from_email` and
+  `mail.from_name` in `config.local.php` (server-only, never committed). Leave
+  `mail.driver = log` until those values are verified on the target host.
 - The only caller is the password-reset flow (`PasswordReset.php:67-77`), which puts the
   one-time link **inside the body**. With `driver = log` the user never receives the link,
-  and the token is not logged either. `ARCHITECTURE.md:358` states the same: SMTP must be
-  connected before production.
-- There is **no** `mail()` call and **no** SMTP socket code anywhere in `app/`
-  (searches for `mail(`, `fsockopen`, `stream_socket_client` return nothing).
-- `mail.from_name` / `mail.from_email` exist both in `config.php:105-109` and as DB
-  settings (`database/seeds/settings.php:45-46`); they only label the log record today.
+  and the token is not logged either.
+- **InfinityFree / free-shared-hosting limits:** free plans normally disable outbound
+  SMTP ports and/or PHP `mail()`; verify with the host before expecting delivery. Without
+  SMTP, password-reset mail is a silent no-op for the user. Notification emails are not
+  sent by the app (the Notifications Center is in-app only) and due-soon reminders are
+  derived on page load, not by a cron job.
+- `mail.from_name` / `mail.from_email` exist both in `config.php` and as DB settings
+  (`database/seeds/settings.php`); the SMTP driver uses the config values.
 
-**Implication for the move:** the migration itself does not depend on mail, but
-"forgot password", and any future invitation mail, will not work on the new host either.
-Implementing an SMTP transport inside `Mailer::send()` is a code change (out of scope for
-this audit) — see §12.
+**Implication for the move:** the migration itself does not depend on mail. Until SMTP
+credentials are configured and tested on the host, "forgot password" will not deliver.
+See §12 for local testability (the service suite uses the `mock` driver and asserts the
+`log` driver never leaks the body).
 
 ---
 
@@ -381,7 +394,7 @@ scheduler, retained off-server.
 
 1. Freeze changes: put the site in maintenance (ask users not to buy/upload), note the
    time, and take both backups **from the old host** in the same window.
-2. Record the old `app.version` (`0.6.0`, `config/config.php:17`), the applied migration
+2. Record the old `app.version` (`0.7.0`, `config/config.php:17`), the applied migration
    count and the last migration name from `nv_schema_migrations` (compare with
    `bin/migrate.php --status`).
 3. Note the old `config.local.php` **keys** and transfer the file securely (it holds
@@ -488,7 +501,7 @@ Locale prefix is `/ar` (the site is Arabic-only: `config.php:38-43`, `index.php:
 **Boot & routing**
 
 - [ ] `GET /` → 302 to `/ar` (no trailing slash, one hop)
-- [ ] `GET /ar` → homepage; CSS/JS return 200 and are versioned (`assets/css/app.css?v=0.6.0-<mtime>`, `helpers.php:174-187`)
+- [ ] `GET /ar` → homepage; CSS/JS return 200 and are versioned (`assets/css/app.css?v=0.7.0-<mtime>`, `helpers.php:174-187`)
 - [ ] `GET /index.php` → 302 to `/`
 - [ ] `GET /ar/` → 301 to `/ar`
 - [ ] `GET /en/courses` → 301 to `/ar/courses`
@@ -519,7 +532,7 @@ Locale prefix is `/ar` (the site is Arabic-only: `config.php:38-43`, `index.php:
 
 - [ ] `GET /ar/login`, `POST` login with a real account → session cookie `nv_session` HttpOnly/Secure/Lax
 - [ ] `GET /ar/register`, registration form posts and validates
-- [ ] `GET /ar/forgot-password` (see §8: no mail is sent — expect the UI to succeed but no e-mail)
+- [ ] `GET /ar/forgot-password` (with default `mail.driver=log` no mail is sent; with SMTP configured and verified on the host, the e-mail arrives)
 - [ ] `GET /ar/student` dashboard, `/ar/student/courses`, `/ar/student/orders`,
       `/ar/student/certificates`, `/ar/student/workspace`, `/ar/student/goals`,
       `/ar/student/notifications`, `/ar/student/assignments`
@@ -616,7 +629,7 @@ match `term%`. Either one is a schema/code change needing its own approval.
 (`app/Services/AdminAudit.php:257`), and **no `DELETE`/`TRUNCATE` on that table exists
 anywhere in `app/`**. The table carries four secondary indexes besides the PK
 (`database/migrations/005_admin_management.sql:18-21`), so each insert maintains five index
-entries, and nothing currently reads the table (no `SELECT … nv_activity_log` in code).
+entries, and the admin audit viewer (`/admin/activity-log`, `AdminAudit::page()`) now reads it with action/actor/date filters. It is still append-only with no prune path.
 **Recommendation:** decide whether the audit trail is a requirement. If it is, add a
 scheduled archive step; if it is not, add an occasional `DELETE … WHERE created_at < …`
 (or drop the unused indexes). Growth is otherwise unbounded.
@@ -684,11 +697,12 @@ the first such statement (`bin/migrate.php:164-177`) and the install/upgrade is 
 — there is no fallback. Either choose a MariaDB plan, or plan a code change to those
 migrations before moving (out of scope for this audit).
 
-### 14.2 Blocking for user-facing flows: no mail transport
+### 14.2 Blocking user-facing flow until configured: mail delivery
 
-Password reset cannot deliver its link (§8). Every "forgot password" on the new host will
-be a silent no-op for the user. Anything that depends on outbound mail must be considered
-unavailable until `Mailer` gains an SMTP driver.
+Password reset cannot deliver its link with the default `log` driver (§8). The `smtp`
+driver now exists in `Mailer`, but it needs real credentials in `config.local.php` and
+outbound port access on the host; until both are verified, every "forgot password" on the
+host is a silent no-op for the user. Never commit SMTP credentials or print them in logs.
 
 ### 14.3 Google sign-in depends on cURL + outbound HTTPS + exact redirect URI
 
@@ -720,10 +734,11 @@ session files alive on the host's `session.save_path` quota.
 ### 14.7 `uploads.*` config vs code
 
 - `uploads.max_file_mb` (`config.php:72`) has **no reader** in `app/`.
-- `SubmissionMedia` reads `uploads.max_submission_mb` with a default of 20 MB
-  (`SubmissionMedia.php:54`), but that key is **absent** from `config.php`, so assignment
-  uploads silently use the default 20 MB. Functionally fine; document it so nobody
-  thinks editing `max_file_mb` changes assignment limits.
+  Assignment uploads are limited per assignment by `nv_assignments.max_file_mb` when set
+  (Phase 24 policy, migration 026); otherwise `SubmissionMedia` falls back to
+  `uploads.max_submission_mb` with a default of 20 MB (`SubmissionMedia.php`). That key is
+  **absent** from `config.php`, so it can only be overridden in `config.local.php`; editing
+  `max_file_mb` does not change assignment limits.
 - Media library capacity is capped at 500 items server-side
   (`MediaLibrary.php:24,48,95`), after which uploads are refused.
 
@@ -740,8 +755,9 @@ Arabic only (`config.php:38-43`; `Lang::load()` hardcodes `lang/ar.php`,
 - `app/bin/config/database/lang/storage/tests` protection depends entirely on `.htaccess`
   (§6). A host that ignores `.htaccess` exposes source code.
 - `nv_activity_log` is append-only with **no prune path anywhere** (insert at
-  `AdminAudit.php:257`; no `DELETE`/`TRUNCATE` in the codebase) and it is not currently
-  read by any UI. Expect monotonic growth; plan an archive/retention job at the DB level.
+  `AdminAudit::record()`; no `DELETE`/`TRUNCATE` in the codebase). It is read by the
+  admin audit screen (`/admin/activity-log`). Expect monotonic growth; plan an
+  archive/retention job at the DB level.
 - Logs are one file per day, never rotated or deleted (`Logger.php:66-70`,
   `Mailer.php:57-61`). A shared-host inode/quota limit will eventually bite; delete old
   `storage/logs/app-*.log` periodically.
@@ -789,8 +805,8 @@ Arabic only (`config.php:38-43`; `Lang::load()` hardcodes `lang/ar.php`,
    not sent (§7, item 3). The correct proxy ranges are host-specific and unverified.
 10. **Session storage behaviour on the plan** (`session.save_path` writability, quotas,
     whether sessions are shared across PHP workers).
-11. **Mail delivery on the host** — no transport is implemented, so there is nothing to
-    verify other than the absence (§8).
+11. **Mail delivery on the host** — the `smtp` driver exists (§8) but needs real
+    credentials and outbound SMTP access; with the default `log` driver nothing is sent.
 12. **Google OAuth end-to-end** on the new domain (redirect URI registration, outbound
     TLS, cURL). Not tested; credentials are absent from the repository by design.
 13. **Subdomain vs subfolder choice and its effect on `robots.txt`/`sitemap.xml`/canonical
@@ -805,6 +821,54 @@ Arabic only (`config.php:38-43`; `Lang::load()` hardcodes `lang/ar.php`,
 
 ---
 
+## 16. Phase 24 production readiness and staging drill
+
+### 16.1 Configuration and secrets
+- Non-secret defaults live in `config/config.php` (version `0.7.0`, `app.env=local`,
+  `mail.driver=log`, empty mail credentials, placeholders only).
+- Real values belong only in the git-ignored `config/config.local.php` on the server:
+  `app.env=production`, `app.debug=false`, `app.url`, `app.key`, `db.*`, optional `mail.*`
+  SMTP credentials, `google.client_*`, payment provider credentials, `db.lab_name`.
+- `tests/phase24-services.php` asserts the mail `log` driver never writes message bodies,
+  `mock` is refused outside testing and SMTP rejects invalid configuration without
+  leaking secrets.
+
+### 16.2 Backup and restore drill (executed on the test environment)
+- `tests/phase24-backup-restore.php` runs the documented procedure against the isolated
+  `novavix_academy_test` database only:
+  1. `mysqldump --single-transaction --routines --add-drop-table --default-character-set=utf8mb4`
+     into a temporary file outside the web root (temporary credentials file chmod 0600,
+     deleted afterwards).
+  2. Restore into a fresh scratch database (`novavix_academy_restore_test`).
+  3. Compare table list, per-table row counts and `CHECKSUM TABLE` for all 62 tables.
+  4. Verify `nv_schema_migrations` contains all 26 migrations, `brand.name` setting and an
+     Arabic marker string round-trip byte-for-byte.
+  5. Drop the scratch database, remove the marker rows and delete temporary files.
+- Result: **17 passed, 0 failed** (MariaDB 10.4.32, 62 tables, 9986 rows, ~3.35s).
+- The same commands are used for production backups (§9/§11); the runtime database was
+  not dumped, modified or migrated during this drill.
+
+### 16.3 Migrations status
+- `novavix_academy_test`: 26/26 migrations applied (batch 21, including
+  `026_assignment_policy`).
+- Runtime `novavix_academy`: remains **25/25** (`025_quizzes`). Migration 026 is additive
+  (`allowed_types`, `max_file_mb`, `allow_resubmission` on `nv_assignments`) and the code
+  checks the columns before using them, so the runtime continues to work unchanged.
+- Applying 026 to runtime requires a separate explicit approval, a fresh backup and a
+  restore verification exactly as in §11.6/§16.2.
+
+### 16.4 InfinityFree / free shared hosting caveats
+- No Laravel, Composer, Node.js/npm or build step is required at runtime; upload changed
+  runtime files only over FTP/SFTP.
+- Free plans often block outbound SMTP ports, `exec()`/ffmpeg and SSH/cron; the app works
+  without mail delivery (SMTP is opt-in) and without WebM conversion, but verify these
+  limits before promising them to users.
+- MariaDB 10.x is required (see §14.1); check `SELECT VERSION();` first.
+- Real staging verification on the target host (HTTPS, database import, permissions and
+  SMTP/Google/payment configuration) is still pending and is not claimed here.
+
+---
+
 ## Appendix A — file map used in this audit
 
 | Area | Files |
@@ -812,7 +876,7 @@ Arabic only (`config.php:38-43`; `Lang::load()` hardcodes `lang/ar.php`,
 | Entry point / routing | `index.php`, `app/routes.php`, `app/Core/Router.php`, `app/Core/Request.php`, `app/bootstrap.php`, `app/helpers.php` |
 | Configuration | `config/config.php`, `config/config.local.php` (git-ignored), `config/config.test.php`, `config/.htaccess`, `.gitignore` |
 | Install / migrate / audit | `install.php`, `install.lock`, `bin/migrate.php`, `bin/create-admin.php`, `bin/host-audit.php`, `app/Core/RuntimeGuard.php` |
-| Database | `app/Core/Database.php`, `database/migrations/*.sql` (24 files), `database/seeds/settings.php` |
+| Database | `app/Core/Database.php`, `database/migrations/*.sql` (26 files), `database/seeds/settings.php` |
 | Media pipeline | `app/Services/CourseMedia.php`, `MediaLibrary.php`, `SubmissionMedia.php`, `PaymentProofStorage.php`, `ChunkedUpload.php`, `MediaTool.php`, `app/Controllers/CourseMediaController.php`, `app/Core/Response.php` |
 | Mail / logging | `app/Services/Mailer.php`, `app/Services/PasswordReset.php`, `app/Core/Logger.php` |
 | Health | `app/Services/Diagnostics.php`, `app/Controllers/DevController.php` |

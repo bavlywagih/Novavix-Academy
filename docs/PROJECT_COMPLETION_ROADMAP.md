@@ -1,17 +1,19 @@
-# Novavix Academy — خارطة إكمال المنتج (Phase 23+)
+# Novavix Academy — خارطة إكمال المنتج (Phase 24)
 
-> آخر تحديث: 2026-12-14 — الإصدار `0.6.0` — الفرع `main`.
+> آخر تحديث: 2026-12-14 — الإصدار `0.7.0` — الفرع `main`.
 > هذا المستند هو نقطة الاستئناف الرسمية لأي جلسة عمل لاحقة. يرصد ما تم تنفيذه واختباره وربطه بقاعدة البيانات، وما تبقّى، والخطوة التالية بدقة.
+>
+> **تحديث Phase 24 (0.7.0):** التفاصيل الكاملة في `PHASE24_REPORT.md`. أبرز ما أُضيف: لوحة طالب غنية من قاعدة البيانات، سجل النشاط التعليمي `/student/activity` وخدمة `LearningTimeline`، تعديل/سجل أهداف التعلم، سياسة الواجبات لكل واجب (`026_assignment_policy` — قاعدة الاختبار فقط) مع مساحة عمل المدرب `/instructor/assignments`، فلاتر الإشعارات وقراءة الكل، بحث مجمّع واعٍ بالمستخدم، سجل تدقيق الإدارة `/admin/activity-log`، وMailer بدعم `log`/`mock`/`smtp`. كل الاختبارات الجديدة والانحدار نجحت؛ التشغيل ما زال على 25 Migration بانتظار موافقة صريحة منفصلة لتطبيق 026.
 
 ---
 
 ## 1. حالة Git وقاعدة البيانات (مُتحقَّق منها فعليًا)
 
-- **Git:** الفرع `main`، الرأس السابق `e78a041`، الريموت `https://github.com/bavlywagih/Novavix-Academy.git`. تم إنشاء Commits منطقية للمراحل 18–23 ثم Push عادي (بدون Force) والتحقق من تطابق HEAD المحلي/البعيد ونظافة الشجرة.
-- **الإصدار:** `0.6.0` في `config/config.php`، ومحدَّث في `README.md` و`CHANGELOG.md` و`ARCHITECTURE.md` و`PROJECT_STATUS.md` و`docs/HOSTING_DEPLOYMENT.md` واختبار `tests/phase9-ui.js`.
-- **Migrations:** 25 ملفًا (001–025). التطبيق:
-  - `novavix_academy_test`: 25/25 (حتى `025_quizzes` في batch 20).
-  - `novavix_academy` (التشغيل): 25/25 (حتى `025_quizzes` في batch 19 بتاريخ 2026-12-14 14:11:59).
+- **Git (Phase 24):** Commits `7f97166` (التطبيق) و`6952fd1` (الاختبارات) وcommit التوثيق الحالي؛ Push عادي (بدون Force) إلى `origin/main` ثم التحقق من تطابق HEAD.
+- **الإصدار:** `0.7.0` في `config/config.php`، ومحدَّث في `README.md` و`CHANGELOG.md` و`ARCHITECTURE.md` و`PROJECT_STATUS.md` و`docs/HOSTING_DEPLOYMENT.md` واختبار `tests/phase9-ui.js`.
+- **Migrations:** 26 ملفًا (001–026). التطبيق:
+  - `novavix_academy_test`: 26/26 (حتى `026_assignment_policy` في batch 21).
+  - `novavix_academy` (التشغيل): 25/25 (حتى `025_quizzes` في batch 19) — **026 لم تُطبق على التشغيل** بانتظار موافقة صريحة منفصلة.
 - **نسخة التشغيل الاحتياطية قبل 025:** خارج جذر الويب:
   - `C:/xampp/novavix_backups/novavix_academy_20261214_131146_pre025.sql` (132,581 بايت، 57 جدولًا، 258 صفًا).
   - تمت الاستعادة الفعلية إلى قاعدة scratch مؤقتة ومطابقة أسماء الجداول وعدد صفوف كل جدول (`restore_verified: true`)، ثم حذف قاعدة الـscratch.
@@ -114,10 +116,10 @@
 
 ## 5. الخطوة التالية الدقيقة (Resume Point)
 
-1. **لا توجد Migration معلقة** على أي من القاعدتين. أي Migration جديدة مستقبلية: اختبار على `novavix_academy_test` أولًا، ثم نسخة احتياطية خارج جذر الويب + تحقق استعادة + موافقة/توثيق قبل التشغيل.
-2. **العمل التالي المقترح (Phase 24):** تفعيل الإنتاج على الاستضافة: ضبط `config.local.php`، إنشاء قاعدة SQL تدريب منفصلة إن رغبت الاستضافة، التحقق من GD/WebP وffmpeg، اختبار SMTP حقيقي عند توفره، ثم إعادة تشغيل حزمة الاختبارات الأساسية على نسخة staging.
-3. **ملفات مفتاحية:**
-   - `app/Services/Quizzes.php`, `app/Controllers/QuizManagementController.php`, `app/Controllers/StudentQuizzesController.php`, `app/Views/{student,instructor,admin}/quizzes*`, `assets/js/quizzes.js`, `assets/css/quizzes.css`.
-   - `app/Services/CodeLab.php`, `app/Services/CodeLabSql.php`, `app/Controllers/CodeLabController.php`, `assets/js/code-lab.js`, `assets/css/code-lab.css`, `app/Views/code-lab/index.php`.
-   - `database/migrations/025_quizzes.sql`.
-   - `tests/phase23-*`, `tests/http-phase23-quizzes.php`, `tests/phase23-code-lab-ui.js`.
+1. **لا توجد Migration معلقة مطلوبة على التشغيل حاليًا:** `026_assignment_policy` إضافية ومطبقة على قاعدة الاختبار فقط، والكود يتحقق من الأعمدة قبل استخدامها. تطبيقها على التشغيل يحتاج موافقة صريحة منفصلة + نسخة احتياطية خارج جذر الويب + تحقق استعادة + `bin/migrate.php --yes`.
+2. **العمل التالي المقترح:** تفعيل الإنتاج على الاستضافة: ضبط `config.local.php`، إنشاء قاعدة SQL تدريب منفصلة إن رغبت الاستضافة، التحقق من GD/WebP وffmpeg، اختبار SMTP حقيقي عند توفره، ثم إعادة تشغيل حزمة الاختبارات الأساسية على نسخة staging. التفاصيل في `PHASE24_REPORT.md` و`docs/HOSTING_DEPLOYMENT.md` §16.
+3. **ملفات مفتاحية (Phase 24):**
+   - `app/Services/LearningTimeline.php`, `app/Views/student/activity.php`, `app/Views/student/dashboard.php`.
+   - `database/migrations/026_assignment_policy.sql`, `app/Services/Assignments.php`, `app/Services/SubmissionMedia.php`, `app/Controllers/InstructorAssignmentsController.php`.
+   - `app/Services/AdminAudit.php`, `app/Views/admin/activity-log.php`, `app/Services/Mailer.php`, `app/Services/Search.php`, `app/Services/Notifications.php`.
+   - `tests/phase24-*`, `tests/http-phase24.php`.
