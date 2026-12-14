@@ -11,6 +11,7 @@ use App\Services\Analytics;
 use App\Services\Announcements;
 use App\Services\Auth;
 use App\Services\InstructorProfile;
+use App\Services\InstructorRatings;
 use App\Services\LearningInsights;
 use Throwable;
 
@@ -36,11 +37,7 @@ final class InstructorController extends Controller
         }
 
         $headline = InstructorProfile::available()
-            ? (locale() === 'ar'
-                ? (string) ($profile['profile']['headline_ar'] ?? '')
-                : ((string) ($profile['profile']['headline_en'] ?? '') !== ''
-                    ? (string) $profile['profile']['headline_en']
-                    : (string) ($profile['profile']['headline_ar'] ?? '')))
+            ? (string) ($profile['profile']['headline_ar'] ?? '')
             : '';
 
         $seo = $this->seo(
@@ -48,17 +45,61 @@ final class InstructorController extends Controller
             $headline !== '' ? $headline : (string) $profile['bio'],
             'index,follow'
         );
-        $seo['alternates'] = [
-            'ar' => url('instructors/' . $id, 'ar'),
-            'en' => url('instructors/' . $id, 'en'),
-        ];
 
-        return $this->view('instructor.show', [
-            'seo'       => $seo,
-            'profile'   => $profile,
-            'headline'  => $headline,
-            'bodyClass' => 'page-instructor',
-        ])->withHeader('Cache-Control', 'public, max-age=300');
+        $viewer = Auth::user();
+        $viewerId = (int) ($viewer['id'] ?? 0);
+        $ratingsAvailable = InstructorRatings::available();
+        $canRate = $ratingsAvailable && $viewerId > 0
+            ? InstructorRatings::canRate($viewerId, $id)
+            : false;
+
+        $response = $this->view('instructor.show', [
+            'seo'            => $seo,
+            'profile'        => $profile,
+            'headline'       => $headline,
+            'ratingsAvailable' => $ratingsAvailable,
+            'instructorRatingSummary' => $ratingsAvailable ? InstructorRatings::summary($id) : null,
+            'instructorRatings'       => $ratingsAvailable ? InstructorRatings::recent($id) : [],
+            'ownInstructorRating'     => $canRate ? InstructorRatings::own($viewerId, $id) : null,
+            'canRateInstructor'       => $canRate,
+            'bodyClass'      => 'page-instructor',
+        ]);
+
+        return $response->withHeader(
+            'Cache-Control',
+            $viewerId > 0 ? 'no-store, private' : 'public, max-age=300'
+        );
+    }
+
+    /** @param array<string, string> $params */
+    public function rate(array $params): Response
+    {
+        $id = (int) ($params['id'] ?? 0);
+        $viewer = Auth::user();
+
+        if ($viewer === null) {
+            return $this->redirect(url('login'));
+        }
+
+        if ($id <= 0 || !InstructorRatings::available()) {
+            return $this->abort(404, 'errors.404');
+        }
+
+        $result = InstructorRatings::save(
+            (int) $viewer['id'],
+            $id,
+            Request::post('rating', 0),
+            (string) Request::post('body', '')
+        );
+
+        flash_set(
+            ($result['ok'] ?? false) === true ? 'success' : 'error',
+            ($result['ok'] ?? false) === true
+                ? 'phase21.instructor_rating.saved'
+                : 'phase21.instructor_rating.errors.' . (string) ($result['error'] ?? 'server')
+        );
+
+        return $this->redirect(url('instructors/' . $id) . '#instructor-ratings');
     }
 
     public function dashboard(): Response
@@ -134,11 +175,8 @@ final class InstructorController extends Controller
 
         $result = InstructorProfile::save((int) $user['id'], [
             'headline_ar'    => (string) Request::post('headline_ar', ''),
-            'headline_en'    => (string) Request::post('headline_en', ''),
             'specialties_ar' => (string) Request::post('specialties_ar', ''),
-            'specialties_en' => (string) Request::post('specialties_en', ''),
             'experience_ar'  => (string) Request::post('experience_ar', ''),
-            'experience_en'  => (string) Request::post('experience_en', ''),
         ]);
 
         flash_set(
@@ -169,7 +207,7 @@ final class InstructorController extends Controller
 
         try {
             $course = Database::fetch(
-                'SELECT id, slug, title_ar, title_en FROM nv_courses WHERE id = ?',
+                'SELECT id, slug, title_ar FROM nv_courses WHERE id = ?',
                 [$courseId]
             );
         } catch (Throwable $exception) {
@@ -180,9 +218,7 @@ final class InstructorController extends Controller
             return $this->abort(404, 'errors.404');
         }
 
-        $title = locale() === 'ar'
-            ? (string) $course['title_ar']
-            : ((string) $course['title_en'] !== '' ? (string) $course['title_en'] : (string) $course['title_ar']);
+        $title = (string) $course['title_ar'];
 
         return $this->privateView('instructor.announcements', [
             'seo'        => $this->seo(__('phase14.announcements.manage_title'), $title),

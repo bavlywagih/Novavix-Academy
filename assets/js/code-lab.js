@@ -37,6 +37,8 @@
     var runButton = root.querySelector('[data-action="run"]');
     var runLabel = root.querySelector('[data-run-label]');
     var copyButton = root.querySelector('[data-action="copy"]');
+    var resetButton = root.querySelector('[data-action="reset-file"]');
+    var resetLabel = root.querySelector('[data-reset-label]');
     var editorPane = root.querySelector('[data-lab-editor-pane]');
     var resultPane = root.querySelector('[data-lab-result-pane]');
     var editorHost = root.querySelector('[data-lab-editor]');
@@ -45,12 +47,18 @@
     var resultTitle = root.querySelector('[data-lab-result-title]');
     var previewWrap = root.querySelector('[data-lab-preview-wrap]');
     var previewEmpty = root.querySelector('[data-lab-preview-empty]');
+    var markupFrame = previewWrap ? previewWrap.querySelector('[data-lab-frame]') : null;
+    var previewSizes = root.querySelector('[data-lab-preview-sizes]');
     var sqlPane = root.querySelector('[data-lab-sql]');
     var sqlEmpty = root.querySelector('[data-lab-sql-empty]');
     var sqlOutput = root.querySelector('[data-lab-sql-output]');
     var staticPane = root.querySelector('[data-lab-static]');
     var staticTitle = root.querySelector('[data-lab-static-title]');
     var staticReason = root.querySelector('[data-lab-static-reason]');
+    var consolePanel = root.querySelector('[data-lab-console]');
+    var consoleOutput = root.querySelector('[data-lab-console-output]');
+    var consoleEmpty = root.querySelector('[data-lab-console-empty]');
+    var consoleClear = root.querySelector('[data-action="clear-console"]');
     var banner = root.querySelector('[data-lab-banner]');
     var bannerText = root.querySelector('[data-lab-banner-text]');
     var tabs = {
@@ -63,14 +71,20 @@
         project: null,
         activeFileId: null,
         contents: {},
+        savedContents: {},
         dirty: false,
         loading: false,
         editor: null,
         frame: null,
+        frameReady: false,
+        pendingHtml: null,
         saveTimer: null,
         lastSqlResult: null,
         tablesLoaded: false,
-        running: false
+        running: false,
+        resetArmed: false,
+        resetTimer: null,
+        previewSize: 'desktop'
     };
 
     /* ---------------------------------------------------------------- utils */
@@ -142,9 +156,12 @@
             }
         };
 
+        if (method !== 'GET') {
+            options.headers['X-CSRF-Token'] = csrf;
+        }
+
         if (data) {
             options.headers['Content-Type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
-            options.headers['X-CSRF-Token'] = csrf;
             options.body = new URLSearchParams(data).toString();
         }
 
@@ -163,7 +180,7 @@
                     var failure = {
                         status: response.status,
                         code: detail.code || (response.status === 401 ? 'guest' : 'server'),
-                        message: detail.message || text.network || 'Error'
+                        message: detail.message || text.network || 'خطأ'
                     };
 
                     if (detail.position) {
@@ -176,7 +193,7 @@
                 return payload;
             });
         }, function () {
-            throw { status: 0, code: 'network', message: text.network || 'Network error' };
+            throw { status: 0, code: 'network', message: text.network || 'تعذّر الاتصال بالخادم.' };
         });
     }
 
@@ -197,16 +214,16 @@
 
     function handleFailure(error) {
         if (!error || !error.code) {
-            showBanner(text.network || 'Error');
+            showBanner(text.network || 'خطأ');
             return;
         }
 
         if (error.code === 'guest') {
-            showBanner(error.message || text.session || 'Session ended');
+            showBanner(error.message || text.session || 'انتهت الجلسة.');
             return;
         }
 
-        showBanner(error.message || text.network || 'Error');
+        showBanner(error.message || text.network || 'خطأ');
     }
 
     /* ------------------------------------------------------------- editor */
@@ -411,6 +428,7 @@
                 file.size = saved.size;
                 file.path = saved.path;
                 file.language = saved.language;
+                state.savedContents[fileId] = content;
 
                 if (state.activeFileId === fileId) {
                     if (!state.dirty) {
@@ -431,6 +449,12 @@
     }
 
     /* ------------------------------------------------------------- render */
+
+    function updateResetState() {
+        if (resetButton) {
+            resetButton.disabled = !state.activeFileId;
+        }
+    }
 
     function currentLanguage() {
         var file = findFile(state.activeFileId);
@@ -487,15 +511,24 @@
             rename.type = 'button';
             rename.setAttribute('data-action', 'rename-project');
             rename.setAttribute('data-id', project.id);
-            rename.setAttribute('aria-label', 'Rename');
+            rename.setAttribute('aria-label', text.rename || 'إعادة تسمية');
             rename.textContent = '✎';
             tools.appendChild(rename);
+
+            var duplicate = el('button', 'code-lab-icon-btn');
+            duplicate.type = 'button';
+            duplicate.setAttribute('data-action', 'duplicate-project');
+            duplicate.setAttribute('data-id', project.id);
+            duplicate.setAttribute('aria-label', text.duplicate || 'نسخ المشروع');
+            duplicate.setAttribute('title', text.duplicate || 'نسخ المشروع');
+            duplicate.textContent = '⧉';
+            tools.appendChild(duplicate);
 
             var remove = el('button', 'code-lab-icon-btn is-danger');
             remove.type = 'button';
             remove.setAttribute('data-action', 'delete-project');
             remove.setAttribute('data-id', project.id);
-            remove.setAttribute('aria-label', 'Delete');
+            remove.setAttribute('aria-label', 'حذف');
             remove.textContent = '×';
             tools.appendChild(remove);
 
@@ -513,7 +546,7 @@
         }
 
         filesGroup.hidden = false;
-        filesTitle.textContent = (text.files_for || 'Files').replace(':name', state.project.name);
+        filesTitle.textContent = (text.files_for || 'الملفات').replace(':name', state.project.name);
         clear(filesList);
 
         state.project.files.forEach(function (file) {
@@ -534,7 +567,7 @@
             remove.type = 'button';
             remove.setAttribute('data-action', 'delete-file');
             remove.setAttribute('data-id', file.id);
-            remove.setAttribute('aria-label', 'Delete');
+            remove.setAttribute('aria-label', 'حذف');
             remove.textContent = '×';
             item.appendChild(remove);
 
@@ -626,12 +659,14 @@
         }).then(function (payload) {
             state.project = payload.data.project;
             state.contents = {};
+            state.savedContents = {};
             state.activeFileId = null;
             state.lastSqlResult = null;
             state.tablesLoaded = false;
 
             state.project.files.forEach(function (file) {
                 state.contents[file.id] = file.content;
+                state.savedContents[file.id] = file.content;
             });
 
             renderProjects();
@@ -719,6 +754,7 @@
         renderFiles();
         updateResultMode(file);
         updateTablesVisibility();
+        updateResetState();
         refreshEditor();
         storageSet('nv-lab-file', String(file.id));
     }
@@ -731,14 +767,15 @@
         setSaveState('', '');
         copyButton.disabled = true;
         runButton.disabled = true;
-        runLabel.textContent = text.run || 'Run';
+        runLabel.textContent = text.run || 'تشغيل';
         supportBadge.hidden = true;
+        updateResetState();
 
         teardownFrame();
         previewWrap.hidden = false;
         sqlPane.hidden = true;
         staticPane.hidden = true;
-        resultTitle.textContent = text.preview_title || 'Preview';
+        resultTitle.textContent = text.preview_title || 'معاينة';
         renderFiles();
     }
 
@@ -760,43 +797,91 @@
 
         if (run === 'preview') {
             runButton.disabled = false;
-            runLabel.textContent = text.run || 'Run';
+            runLabel.textContent = text.run || 'تشغيل';
             previewWrap.hidden = false;
             sqlPane.hidden = true;
             staticPane.hidden = true;
-            resultTitle.textContent = text.preview_title || 'Preview';
+            if (consolePanel) {
+                consolePanel.hidden = false;
+            }
+            setPreviewSizesVisible(true);
+            resultTitle.textContent = text.preview_title || 'معاينة';
         } else if (run === 'sql') {
             teardownFrame();
             runButton.disabled = !sqlReady;
-            runLabel.textContent = text.run || 'Run';
+            runLabel.textContent = text.run || 'تشغيل';
             previewWrap.hidden = true;
             sqlPane.hidden = false;
             staticPane.hidden = true;
-            resultTitle.textContent = text.sql_title || 'SQL result';
+            if (consolePanel) {
+                consolePanel.hidden = true;
+            }
+            setPreviewSizesVisible(false);
+            resultTitle.textContent = text.sql_title || 'نتيجة SQL';
             renderSqlEmpty();
         } else {
             teardownFrame();
             runButton.disabled = true;
-            runLabel.textContent = text.run || 'Run';
+            runLabel.textContent = text.run || 'تشغيل';
             previewWrap.hidden = true;
             sqlPane.hidden = true;
             staticPane.hidden = false;
-            resultTitle.textContent = text.editing_title || 'Editing only';
-            staticTitle.textContent = text.editing_title || 'Editing only';
+            setPreviewSizesVisible(false);
+            resultTitle.textContent = text.editing_title || 'تحرير فقط';
+            staticTitle.textContent = text.editing_title || 'تحرير فقط';
             staticReason.textContent = language.reason_text || '';
         }
 
         copyButton.disabled = false;
     }
 
+    function setPreviewSizesVisible(visible) {
+        if (previewSizes) {
+            previewSizes.hidden = !visible;
+        }
+    }
+
+    function applyPreviewSize(size) {
+        if (size !== 'tablet' && size !== 'mobile') {
+            size = 'desktop';
+        }
+
+        state.previewSize = size;
+
+        if (previewWrap) {
+            previewWrap.setAttribute('data-preview-size', size);
+        }
+
+        if (previewSizes) {
+            previewSizes.querySelectorAll('[data-action="preview-size"]').forEach(function (button) {
+                var active = button.getAttribute('data-size') === size;
+                button.classList.toggle('is-active', active);
+                button.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+        }
+
+        storageSet('nv-lab-preview-size', size);
+    }
+
     function teardownFrame() {
         if (state.frame) {
-            state.frame.parentNode.removeChild(state.frame);
+            if (markupFrame && state.frame === markupFrame) {
+                markupFrame.setAttribute('src', 'about:blank');
+                markupFrame.hidden = true;
+            } else if (state.frame.parentNode) {
+                state.frame.parentNode.removeChild(state.frame);
+            }
+
             state.frame = null;
         }
 
+        state.frameReady = false;
+        state.pendingHtml = null;
         clearPreviewError();
         previewEmpty.hidden = false;
+        if (consolePanel) {
+            consolePanel.hidden = true;
+        }
     }
 
     function shellBadge(language) {
@@ -832,7 +917,7 @@
         var run = language ? language.run : 'none';
 
         runButton.disabled = isRunning || !(run === 'preview' || (run === 'sql' && sqlReady));
-        runLabel.textContent = isRunning ? (text.running || 'Running…') : (text.run || 'Run');
+        runLabel.textContent = isRunning ? (text.running || 'جارٍ التشغيل…') : (text.run || 'تشغيل');
     }
 
     /* ----------------------------------------------------------- preview */
@@ -901,6 +986,82 @@
         return document_;
     }
 
+    function appendConsole(level, message) {
+        if (!consoleOutput) {
+            return;
+        }
+
+        var item = el('li', 'code-lab-console-line is-' + (level || 'log'));
+        item.appendChild(el('span', 'code-lab-console-level', level === 'error' ? '✕' : (level === 'warn' ? '!' : '›')));
+        item.appendChild(el('span', 'code-lab-console-text', message));
+        consoleOutput.appendChild(item);
+        consoleOutput.scrollTop = consoleOutput.scrollHeight;
+
+        if (consoleEmpty) {
+            consoleEmpty.hidden = true;
+        }
+    }
+
+    function clearConsole() {
+        if (consoleOutput) {
+            clear(consoleOutput);
+        }
+
+        if (consoleEmpty) {
+            consoleEmpty.hidden = false;
+        }
+    }
+
+    function postPendingPreview() {
+        if (!state.frame || !state.frameReady || state.pendingHtml === null) {
+            return;
+        }
+
+        var payload = state.pendingHtml;
+        state.pendingHtml = null;
+        state.frame.contentWindow.postMessage({ type: 'nv-lab-run', html: payload }, '*');
+    }
+
+    function ensurePreviewFrame() {
+        if (state.frame) {
+            return state.frame;
+        }
+
+        var frame = markupFrame;
+
+        if (!frame) {
+            frame = document.createElement('iframe');
+            frame.className = 'code-lab-frame';
+            frame.setAttribute('data-lab-frame', '');
+            previewWrap.insertBefore(frame, previewEmpty);
+            markupFrame = frame;
+        }
+
+        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.setAttribute('referrerpolicy', 'no-referrer');
+        frame.setAttribute('title', text.preview_title || 'معاينة');
+
+        if (frame.dataset.nvLabBound !== '1') {
+            frame.dataset.nvLabBound = '1';
+            frame.addEventListener('load', function () {
+                if (state.frame !== frame || (frame.getAttribute('src') || '').indexOf('/preview') === -1) {
+                    return;
+                }
+
+                state.frameReady = true;
+                postPendingPreview();
+            });
+        }
+
+        frame.hidden = false;
+        frame.setAttribute('src', base + '/preview');
+        state.frame = frame;
+        state.frameReady = false;
+        previewEmpty.hidden = true;
+
+        return frame;
+    }
+
     function runPreview() {
         var document_ = buildPreviewDocument();
 
@@ -909,25 +1070,20 @@
         }
 
         if (document_.length > 1500000) {
-            showPreviewError(text.too_large || 'The preview is too large to run.');
+            showPreviewError(text.too_large || 'المعاينة أكبر من الحد المسموح.');
             return;
         }
 
-        var frame = document.createElement('iframe');
-        frame.className = 'code-lab-frame';
-        frame.setAttribute('sandbox', 'allow-scripts');
-        frame.setAttribute('referrerpolicy', 'no-referrer');
-        frame.setAttribute('title', text.preview_title || 'Preview');
-        frame.src = base + '/preview#' + new URLSearchParams({ html: document_ }).toString();
+        clearPreviewError();
+        clearConsole();
+        teardownFrame();
 
-        if (state.frame) {
-            state.frame.parentNode.removeChild(state.frame);
+        if (consolePanel) {
+            consolePanel.hidden = false;
         }
 
-        previewWrap.insertBefore(frame, previewEmpty);
-        state.frame = frame;
-        previewEmpty.hidden = true;
-        clearPreviewError();
+        state.pendingHtml = document_;
+        ensurePreviewFrame();
     }
 
     function clearPreviewError() {
@@ -942,12 +1098,12 @@
         clearPreviewError();
 
         var bar = el('div', 'code-lab-run-error');
-        bar.appendChild(el('strong', '', text.preview_title || 'Preview'));
+        bar.appendChild(el('strong', '', text.preview_title || 'معاينة'));
         bar.appendChild(el('span', '', message));
 
         var close = el('button', 'code-lab-run-error-close');
         close.type = 'button';
-        close.setAttribute('aria-label', 'Close');
+        close.setAttribute('aria-label', 'إغلاق');
         close.textContent = '×';
         on(close, 'click', function () {
             bar.parentNode.removeChild(bar);
@@ -963,6 +1119,22 @@
         }
 
         var data = event.data || {};
+
+        if (data.type === 'nv-lab-ready') {
+            state.frameReady = true;
+            postPendingPreview();
+            return;
+        }
+
+        if (data.type === 'nv-lab-console' && data.message) {
+            appendConsole(String(data.level || 'log'), String(data.message));
+
+            if (data.level === 'error') {
+                showPreviewError(String(data.message));
+            }
+
+            return;
+        }
 
         if (data.type === 'nv-lab-error' && data.message) {
             showPreviewError(String(data.message));
@@ -989,26 +1161,26 @@
         clear(sqlOutput);
 
         var status = el('div', 'code-lab-sql-status');
-        status.appendChild(el('span', '', text.sql_statement || 'Statement'));
+        status.appendChild(el('span', '', text.sql_statement || 'العبارة'));
         status.appendChild(el('strong', '', result.statement));
-        status.appendChild(el('span', '', text.sql_table || 'Table'));
+        status.appendChild(el('span', '', text.sql_table || 'الجدول'));
         status.appendChild(el('strong', '', result.table));
 
         if (result.statement === 'SELECT') {
-            status.appendChild(el('span', '', text.sql_rows || 'Rows'));
+            status.appendChild(el('span', '', text.sql_rows || 'الصفوف'));
             status.appendChild(el('strong', '', result.row_count));
         } else if (result.statement !== 'CREATE') {
-            status.appendChild(el('span', '', text.sql_affected || 'Affected'));
+            status.appendChild(el('span', '', text.sql_affected || 'الصفوف المتأثرة'));
             status.appendChild(el('strong', '', result.affected));
         }
 
         if (result.insert_id) {
-            status.appendChild(el('span', '', text.sql_insert_id || 'Insert id'));
+            status.appendChild(el('span', '', text.sql_insert_id || 'معرّف الإدراج'));
             status.appendChild(el('strong', '', result.insert_id));
         }
 
         if (typeof result.elapsed_ms === 'number') {
-            status.appendChild(el('span', '', text.sql_elapsed || 'Time'));
+            status.appendChild(el('span', '', text.sql_elapsed || 'الزمن'));
             status.appendChild(el('strong', '', result.elapsed_ms + ' ms'));
         }
 
@@ -1016,7 +1188,7 @@
 
         if (result.statement === 'SELECT') {
             if (!result.rows.length) {
-                sqlOutput.appendChild(el('p', 'code-lab-note', text.sql_no_rows || 'No rows'));
+                sqlOutput.appendChild(el('p', 'code-lab-note', text.sql_no_rows || 'لا توجد صفوف'));
             } else {
                 sqlOutput.appendChild(buildTable(result.columns, result.rows));
             }
@@ -1036,8 +1208,8 @@
         clear(sqlOutput);
 
         var box = el('div', 'code-lab-sql-error');
-        box.appendChild(el('strong', '', text.sql_error_title || 'Database error'));
-        box.appendChild(el('span', '', error.message || text.network || 'Error'));
+        box.appendChild(el('strong', '', text.sql_error_title || 'خطأ في قاعدة البيانات'));
+        box.appendChild(el('span', '', error.message || text.network || 'خطأ'));
         sqlOutput.appendChild(box);
     }
 
@@ -1120,13 +1292,13 @@
                 clear(sqlOutput);
 
                 var status = el('div', 'code-lab-sql-status');
-                status.appendChild(el('span', '', text.sql_table || 'Table'));
+                status.appendChild(el('span', '', text.sql_table || 'الجدول'));
                 status.appendChild(el('strong', '', details.name));
-                status.appendChild(el('span', '', text.sql_rows || 'Rows'));
+                status.appendChild(el('span', '', text.sql_rows || 'الصفوف'));
                 status.appendChild(el('strong', '', details.rows.length));
                 sqlOutput.appendChild(status);
 
-                var back = el('button', 'btn btn-ghost btn-sm', text.sql_back || 'Back');
+                var back = el('button', 'btn btn-ghost btn-sm', text.sql_back || 'رجوع');
                 back.type = 'button';
                 on(back, 'click', function () {
                     if (previous && previous.type === 'result') {
@@ -1138,7 +1310,7 @@
                 sqlOutput.appendChild(back);
 
                 if (!details.rows.length) {
-                    sqlOutput.appendChild(el('p', 'code-lab-note', text.sql_no_rows || 'No rows'));
+                    sqlOutput.appendChild(el('p', 'code-lab-note', text.sql_no_rows || 'لا توجد صفوف'));
                     return;
                 }
 
@@ -1358,11 +1530,43 @@
 
     /* --------------------------------------------------------------- actions */
 
+    function duplicateProject(id) {
+        api('POST', '/projects/' + id + '/duplicate', {})
+            .then(function (payload) {
+                return loadData().then(function () {
+                    var newId = payload.data && payload.data.project ? payload.data.project.id : null;
+
+                    if (newId) {
+                        return openProject(newId);
+                    }
+
+                    return null;
+                });
+            })
+            .catch(handleFailure);
+    }
+
+    function resetSqlTables() {
+        confirmAction(
+            text.confirm_sql_title || 'إعادة تعيين بيانات التدريب',
+            text.confirm_sql_text || 'سيتم حذف كل جداولك في قاعدة التدريب. هل تريد المتابعة؟',
+            function () {
+                api('POST', '/sql/reset', {})
+                    .then(function (payload) {
+                        state.tablesLoaded = true;
+                        renderTables(payload.data.tables || []);
+                        renderSqlEmpty();
+                    })
+                    .catch(handleFailure);
+            }
+        );
+    }
+
     function deleteProject(id) {
         var project = findProject(id);
         confirmAction(
-            text.confirm_project_title || 'Delete project',
-            text.confirm_project_text || 'Continue?',
+            text.confirm_project_title || 'حذف المشروع',
+            text.confirm_project_text || 'هل تريد المتابعة؟',
             function () {
                 api('POST', '/projects/' + id + '/delete')
                     .then(function () {
@@ -1392,8 +1596,8 @@
 
         var projectId = state.project.id;
         confirmAction(
-            text.confirm_file_title || 'Delete file',
-            text.confirm_file_text || 'Continue?',
+            text.confirm_file_title || 'حذف الملف',
+            text.confirm_file_text || 'هل تريد المتابعة؟',
             function () {
                 api('POST', '/files/' + id + '/delete')
                     .then(function () {
@@ -1402,6 +1606,63 @@
                     .catch(handleFailure);
             }
         );
+    }
+
+    function disarmReset() {
+        state.resetArmed = false;
+
+        if (state.resetTimer) {
+            window.clearTimeout(state.resetTimer);
+            state.resetTimer = null;
+        }
+
+        if (resetLabel) {
+            resetLabel.textContent = text.reset || 'إعادة تعيين';
+        }
+
+        if (resetButton) {
+            resetButton.classList.remove('is-armed');
+        }
+    }
+
+    function resetFile() {
+        var file = findFile(state.activeFileId);
+
+        if (!file) {
+            return;
+        }
+
+        if (state.dirty && !state.resetArmed) {
+            state.resetArmed = true;
+
+            if (resetLabel) {
+                resetLabel.textContent = text.reset_armed || 'تأكيد الاستعادة؟';
+            }
+
+            if (resetButton) {
+                resetButton.classList.add('is-armed');
+            }
+
+            state.resetTimer = window.setTimeout(disarmReset, 3500);
+            return;
+        }
+
+        var saved = state.savedContents[file.id];
+        saved = saved === undefined ? (file.content || '') : saved;
+
+        disarmReset();
+
+        if (state.saveTimer) {
+            window.clearTimeout(state.saveTimer);
+            state.saveTimer = null;
+        }
+
+        state.contents[file.id] = saved;
+        state.dirty = false;
+        setEditorValue(saved);
+        setSaveState('', '');
+        setRunning(false);
+        refreshEditor();
     }
 
     function setupActions() {
@@ -1426,8 +1687,14 @@
                     form.elements.name.value = project.name;
                     openDialog('rename', { id: id }, 'input[name="name"]');
                 }
+            } else if (action === 'duplicate-project') {
+                duplicateProject(id);
             } else if (action === 'delete-project') {
                 deleteProject(id);
+            } else if (action === 'preview-size') {
+                applyPreviewSize(target.getAttribute('data-size'));
+            } else if (action === 'reset-sql') {
+                resetSqlTables();
             } else if (action === 'new-project') {
                 if (!installed) {
                     return;
@@ -1452,6 +1719,10 @@
                 deleteFile(id);
             } else if (action === 'run') {
                 run();
+            } else if (action === 'reset-file') {
+                resetFile();
+            } else if (action === 'clear-console') {
+                clearConsole();
             } else if (action === 'copy') {
                 copyEditor();
             } else if (action === 'toggle-editor') {
@@ -1490,7 +1761,7 @@
         var value = getEditorValue();
         var done = function () {
             var original = copyButton.textContent;
-            copyButton.textContent = text.copied || 'Copied';
+            copyButton.textContent = text.copied || 'تم النسخ';
             window.setTimeout(function () {
                 copyButton.textContent = original;
             }, 1200);
@@ -1582,6 +1853,8 @@
         setupDialogs();
         setupActions();
         initEditor();
+        applyPreviewSize(storageGet('nv-lab-preview-size') || 'desktop');
+        setPreviewSizesVisible(false);
 
         loadData().then(function () {
             var restoreProject = parseInt(storageGet('nv-lab-project') || '0', 10);

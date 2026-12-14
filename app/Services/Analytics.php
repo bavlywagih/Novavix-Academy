@@ -214,7 +214,7 @@ final class Analytics
 
         try {
             $courses = Database::fetchAll(
-                'SELECT c.id, c.slug, c.title_ar, c.title_en, c.status, c.updated_at,
+                'SELECT c.id, c.slug, c.title_ar, c.status, c.updated_at,
                         (SELECT COUNT(*) FROM nv_course_lessons l
                          WHERE l.course_id = c.id AND l.is_visible = 1) AS lesson_count,
                         (SELECT COUNT(DISTINCT e.user_id) FROM nv_course_enrollments e
@@ -325,7 +325,7 @@ final class Analytics
 
         try {
             $enrollments = Database::fetchAll(
-                'SELECT u.first_name, u.last_name, c.slug, c.title_ar, c.title_en, e.created_at
+                'SELECT u.first_name, u.last_name, c.slug, c.title_ar, e.created_at
                  FROM nv_course_enrollments e
                  INNER JOIN nv_users u ON u.id = e.user_id
                  INNER JOIN nv_courses c ON c.id = e.course_id
@@ -342,7 +342,7 @@ final class Analytics
             $activity[] = [
                 'type'   => 'enrollment',
                 'text'   => trim((string) $row['first_name'] . ' ' . (string) $row['last_name']),
-                'course' => self::localized($row, 'title_ar', 'title_en'),
+                'course' => (string) $row['title_ar'],
                 'date'   => (string) $row['created_at'],
                 'url'    => url('courses/' . (string) $row['slug']),
             ];
@@ -350,7 +350,7 @@ final class Analytics
 
         try {
             $questions = Database::fetchAll(
-                'SELECT u.first_name, u.last_name, c.slug, c.title_ar, c.title_en, q.created_at
+                'SELECT u.first_name, u.last_name, c.slug, c.title_ar, q.created_at
                  FROM nv_course_questions q
                  INNER JOIN nv_courses c ON c.id = q.course_id
                  INNER JOIN nv_users u ON u.id = q.user_id
@@ -367,7 +367,7 @@ final class Analytics
             $activity[] = [
                 'type'   => 'question',
                 'text'   => trim((string) $row['first_name'] . ' ' . (string) $row['last_name']),
-                'course' => self::localized($row, 'title_ar', 'title_en'),
+                'course' => (string) $row['title_ar'],
                 'date'   => (string) $row['created_at'],
                 'url'    => url('courses/' . (string) $row['slug']) . '#questions',
             ];
@@ -381,11 +381,4 @@ final class Analytics
     /**
      * @param array<string, mixed> $row
      */
-    private static function localized(array $row, string $arKey, string $enKey): string
-    {
-        $ar = (string) ($row[$arKey] ?? '');
-        $en = (string) ($row[$enKey] ?? '');
-
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-    }
 }

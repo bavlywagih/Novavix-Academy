@@ -16,6 +16,7 @@ use App\Services\CourseCards;
 use App\Services\CourseCatalog;
 use App\Services\CoursePricing;
 use App\Services\OrderService;
+use App\Services\LearningRules;
 use App\Services\Questions;
 use App\Services\Reviews;
 use App\Services\StudentLearning;
@@ -161,8 +162,8 @@ final class CourseController extends Controller
         foreach ((array) $result['sections'] as $section) {
             $sectionView = [
                 'id'      => (int) $section['id'],
-                'title'   => $this->localized($section, 'title_ar', 'title_en'),
-                'summary' => $this->localized($section, 'summary_ar', 'summary_en'),
+                'title'   => (string) ($section['title_ar'] ?? ''),
+                'summary' => (string) ($section['summary_ar'] ?? ''),
                 'lessons' => [],
             ];
 
@@ -219,7 +220,6 @@ final class CourseController extends Controller
             $view['summary'] !== '' ? $view['summary'] : $view['description'],
             'index,follow'
         );
-        $seo['alternates'] = $this->alternates('courses/' . $view['slug']);
         $seo['image']      = $view['cover_url'];
         $seo['type']       = 'website';
 
@@ -237,6 +237,7 @@ final class CourseController extends Controller
             'reviewSummary'    => $reviewSummary,
             'ownReview'        => $ownReview,
             'canReview'        => $userId > 0 && Reviews::canReview($userId, (int) $view['id']),
+            'canReplyReviews'  => $user !== null && Reviews::canReply((array) $user, (int) $view['id']),
             'questions'        => (array) ($questionData['items'] ?? []),
             'questionPagination' => (array) ($questionData['pagination'] ?? []),
             'questionQuery'      => $questionQuery,
@@ -312,7 +313,7 @@ final class CourseController extends Controller
                 $available[] = $item;
 
                 if ((int) $item['id'] === $lessonId) {
-                    $sectionTitle = $this->localized($section, 'title_ar', 'title_en');
+                    $sectionTitle = (string) ($section['title_ar'] ?? '');
                 }
             }
         }
@@ -350,6 +351,12 @@ final class CourseController extends Controller
 
                 $student['completed']  = $state['completed'];
                 $student['position']   = $state['position'];
+                $student['resume']     = $state['resume'] ?? $state['position'];
+                $student['media_key']  = (string) ($state['media_key'] ?? '');
+                $student['watch_percent']  = (int) ($state['watch_percent'] ?? 0);
+                $student['watch_seconds']  = (int) ($state['watched_seconds'] ?? 0);
+                $student['watch_duration'] = (int) ($state['watch_duration'] ?? 0);
+                $student['auto_complete_at'] = LearningRules::autoCompletePercent();
                 $student['progress']   = StudentLearning::courseProgress($userId, (int) $view['id']);
             } catch (Throwable $exception) {
                 Logger::error('courses.lesson_view_failed', [
@@ -382,6 +389,12 @@ final class CourseController extends Controller
             (array) ($student['completed_lesson_ids'] ?? [])
         );
 
+        // Server-measured watching per lesson, so the sidebar can show how far a
+        // student actually got instead of a bare tick or an empty bullet.
+        $watchMap = (int) ($student['user_id'] ?? 0) > 0
+            ? StudentLearning::watchMap((int) $student['user_id'], (int) $view['id'])
+            : [];
+
         return $this->privateResponse($this->view('courses.player', [
             'seo'          => $seo,
             'course'       => $view,
@@ -392,7 +405,7 @@ final class CourseController extends Controller
             'total'        => count($available),
             'previous'     => $previous,
             'next'         => $next,
-            'curriculum'   => $this->curriculumView($sections, $view['slug'], $completedIds, $lessonId),
+            'curriculum'   => $this->curriculumView($sections, $view['slug'], $completedIds, $lessonId, $watchMap),
             'student'      => $student,
             'isBookmarked' => isset($student['user_id'])
                 ? Study::isBookmarked((int) $student['user_id'], $lessonId)
@@ -496,6 +509,9 @@ final class CourseController extends Controller
     {
         $isFree     = (bool) ($course['is_free'] ?? false);
         $pricing    = CoursePricing::effective($course);
+        $priceVisible = CoursePricing::priceVisible($course);
+        $salesEnabled = CoursePricing::salesEnabled($course);
+        $enrollmentOpen = CoursePricing::enrollmentOpen($course);
         $price      = $pricing['price'];
         $discount   = $pricing['discount_active'] ? $pricing['discount'] : null;
         $finalPrice = $pricing['amount'];
@@ -518,9 +534,9 @@ final class CourseController extends Controller
         return [
             'id'              => (int) ($course['id'] ?? 0),
             'slug'            => (string) ($course['slug'] ?? ''),
-            'title'           => $this->localized($course, 'title_ar', 'title_en'),
-            'summary'         => $this->localized($course, 'summary_ar', 'summary_en'),
-            'description'     => $this->localized($course, 'description_ar', 'description_en'),
+            'title'           => (string) ($course['title_ar'] ?? ''),
+            'summary'         => (string) ($course['summary_ar'] ?? ''),
+            'description'     => (string) ($course['description_ar'] ?? ''),
             'level'           => $level,
             'level_label'     => $level === '' ? '' : (string) __('admin.courses.levels.' . $level),
             'duration'        => (string) ($course['duration'] ?? ''),
@@ -537,16 +553,25 @@ final class CourseController extends Controller
                 ? (string) __('course_catalog.views', ['count' => number_format($views)])
                 : '',
             'categories'      => $chips,
-            'price_display'   => $isFree ? (string) __('course_public.free') : ($finalPrice === null ? '' : $this->money($finalPrice)),
-            'price_original'  => !$isFree && $discount !== null && $price !== null ? $this->money($price) : '',
-            'has_discount'    => !$isFree && $discount !== null && $price !== null,
+            'price_visible'   => $priceVisible,
+            'price_display'   => $isFree
+                ? (string) __('course_public.free')
+                : (!$priceVisible || $finalPrice === null ? '' : $this->money($finalPrice)),
+            'price_original'  => !$isFree && $priceVisible && $discount !== null && $price !== null
+                ? $this->money($price)
+                : '',
+            'has_discount'    => !$isFree && $priceVisible && $discount !== null && $price !== null,
             'price_value'     => $finalPrice,
             'discount_active' => (bool) $pricing['discount_active'],
             'discount_until'  => $pricing['discount_active'] && $pricing['ends_at'] !== null
                 ? CoursePricing::displayDate($pricing['ends_at'])
                 : null,
-            'purchasable'     => !$isFree && $finalPrice !== null && OrderService::available(),
-            'checkout_url'    => !$isFree
+            'sales_enabled'   => $salesEnabled,
+            'enrollment_open' => $enrollmentOpen,
+            'purchasable'     => !$isFree && $salesEnabled && $enrollmentOpen
+                && $finalPrice !== null && OrderService::available(),
+            'price_unavailable_reason' => $isFree ? null : CoursePricing::checkoutBlockReason($course, true),
+            'checkout_url'    => !$isFree && $salesEnabled && $enrollmentOpen
                 ? url('student/checkout/' . (string) ($course['slug'] ?? ''))
                 : '',
             'cover_url'       => (string) ($course['cover_url'] ?? ''),
@@ -598,8 +623,8 @@ final class CourseController extends Controller
 
         return [
             'id'             => $id,
-            'title'          => $this->localized($lesson, 'title_ar', 'title_en'),
-            'description'    => $this->localized($lesson, 'description_ar', 'description_en'),
+            'title'          => (string) ($lesson['title_ar'] ?? ''),
+            'description'    => (string) ($lesson['description_ar'] ?? ''),
             'content_type'   => (string) ($lesson['content_type'] ?? 'text'),
             'duration_seconds' => $duration,
             'duration_label' => $duration !== null ? $this->durationLabel($duration) : '',
@@ -621,13 +646,15 @@ final class CourseController extends Controller
      *
      * @param array<int, array<string, mixed>> $sections
      * @param array<int, int> $completedIds
+     * @param array<int, int> $watchMap lesson id => watched percent
      * @return array<string, mixed>
      */
     private function curriculumView(
         array $sections,
         string $slug,
         array $completedIds,
-        int $currentLessonId
+        int $currentLessonId,
+        array $watchMap = []
     ): array {
         $output = [];
         $total = 0;
@@ -666,13 +693,14 @@ final class CourseController extends Controller
                 $lessons[] = [
                     'id'             => $id,
                     'number'         => $number,
-                    'title'          => $this->localized($lesson, 'title_ar', 'title_en'),
+                    'title'          => (string) ($lesson['title_ar'] ?? ''),
                     'duration_label' => $seconds !== null ? $this->durationLabel($seconds) : '',
                     'content_type'   => $type,
                     'type_label'     => $typeLabel,
                     'is_free'        => (bool) ($lesson['is_free'] ?? false),
                     'locked'         => $locked,
                     'completed'      => $completed,
+                    'watch_percent'  => ($locked || $completed) ? 0 : max(0, min(100, (int) ($watchMap[$id] ?? 0))),
                     'current'        => $id === $currentLessonId,
                     'url'            => $locked
                         ? url('courses/' . $slug) . '?lesson=' . $id
@@ -686,8 +714,8 @@ final class CourseController extends Controller
 
             $output[] = [
                 'id'          => (int) ($section['id'] ?? 0),
-                'title'       => $this->localized($section, 'title_ar', 'title_en'),
-                'summary'     => $this->localized($section, 'summary_ar', 'summary_en'),
+                'title'       => (string) ($section['title_ar'] ?? ''),
+                'summary'     => (string) ($section['summary_ar'] ?? ''),
                 'lesson_count' => count($lessons),
                 'lessons'     => $lessons,
             ];
@@ -725,13 +753,50 @@ final class CourseController extends Controller
             $invalid = $link === null;
         }
 
+        $files = (array) ($lesson['files'] ?? []);
+        $blocks = (array) ($lesson['blocks'] ?? []);
+
+        // Blocks own their media now. A file that is already rendered inside a
+        // block must not appear a second time in the standalone files list,
+        // otherwise the retired "lesson files" section duplicates the player.
+        if ($files !== [] && $blocks !== []) {
+            $referenced = [];
+
+            foreach ($blocks as $block) {
+                if (!is_array($block)) {
+                    continue;
+                }
+
+                $blockFileId = (int) ($block['file']['id'] ?? $block['file_id'] ?? 0);
+
+                if ($blockFileId > 0) {
+                    $referenced[$blockFileId] = true;
+                }
+
+                foreach ((array) ($block['images'] ?? []) as $image) {
+                    $imageFileId = (int) ($image['file_id'] ?? $image['id'] ?? 0);
+
+                    if ($imageFileId > 0) {
+                        $referenced[$imageFileId] = true;
+                    }
+                }
+            }
+
+            if ($referenced !== []) {
+                $files = array_values(array_filter(
+                    $files,
+                    static fn ($file): bool => !is_array($file) || !isset($referenced[(int) ($file['id'] ?? 0)])
+                ));
+            }
+        }
+
         return [
             'type'       => $type,
             'text'       => $type === 'text' && $content !== '' ? $content : '',
             'embed_url'  => $embed,
             'link_url'   => $link,
             'invalid'    => $invalid,
-            'files'      => (array) ($lesson['files'] ?? []),
+            'files'      => $files,
         ];
     }
 
@@ -836,7 +901,6 @@ final class CourseController extends Controller
             (string) __('course_catalog.lead'),
             'index,follow'
         );
-        $seo['alternates'] = $this->alternates('courses');
 
         return $this->publicResponse($this->view('courses.index', [
             'seo'        => $seo,
@@ -943,14 +1007,6 @@ final class CourseController extends Controller
     /**
      * @param array<string, mixed> $row
      */
-    private function localized(array $row, string $arKey, string $enKey): string
-    {
-        $ar = (string) ($row[$arKey] ?? '');
-        $en = (string) ($row[$enKey] ?? '');
-
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-    }
-
     /**
      * @param array<string, mixed> $course
      * @return array<string, mixed>
@@ -964,7 +1020,7 @@ final class CourseController extends Controller
             '@type'       => 'Course',
             'name'        => $course['title'],
             'description' => $description,
-            'inLanguage'  => locale() === 'ar' ? 'ar' : 'en',
+            'inLanguage'  => 'ar',
             'provider'    => [
                 '@type' => 'Organization',
                 'name'  => $brand,
@@ -993,16 +1049,6 @@ final class CourseController extends Controller
         }
 
         return $schema;
-    }
-
-    /** @return array<string, string> */
-    private function alternates(string $path): array
-    {
-        return [
-            'ar'        => url($path, 'ar'),
-            'en'        => url($path, 'en'),
-            'x-default' => url($path, 'ar'),
-        ];
     }
 
     private function money(string $value): string

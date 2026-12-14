@@ -83,7 +83,7 @@ final class AdminUsers
         if ($total > 0) {
             $rows = Database::fetchAll(
                 'SELECT u.id, u.first_name, u.last_name, u.email, u.status, u.role_id,
-                        r.name AS role_name, r.label_ar, r.label_en,
+                        r.name AS role_name, r.label_ar,
                         u.last_login_at, u.created_at
                  FROM nv_users u
                  JOIN nv_roles r ON r.id = u.role_id
@@ -133,7 +133,7 @@ final class AdminUsers
         $row = Database::fetch(
             'SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.bio,
                     u.status, u.role_id, u.last_login_at, u.created_at, u.updated_at,
-                    r.name AS role_name, r.label_ar, r.label_en
+                    r.name AS role_name, r.label_ar
              FROM nv_users u
              JOIN nv_roles r ON r.id = u.role_id
              WHERE u.id = ?',
@@ -168,7 +168,7 @@ final class AdminUsers
         }
 
         $rows = Database::fetchAll(
-            'SELECT id, name, label_ar, label_en
+            'SELECT id, name, label_ar
              FROM nv_roles
              ORDER BY id ASC'
         );
@@ -205,7 +205,7 @@ final class AdminUsers
 
         $placeholders = implode(', ', array_fill(0, count($names), '?'));
         $rows         = Database::fetchAll(
-            'SELECT id, name, label_ar, label_en
+            'SELECT id, name, label_ar
              FROM nv_roles
              WHERE name IN (' . $placeholders . ')
              ORDER BY id ASC',
@@ -389,7 +389,7 @@ final class AdminUsers
             $row = Database::fetch(
                 'SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.bio,
                         u.status, u.role_id, u.last_login_at, u.created_at, u.updated_at,
-                        r.name AS role_name, r.label_ar, r.label_en
+                        r.name AS role_name, r.label_ar
                  FROM nv_users u
                  JOIN nv_roles r ON r.id = u.role_id
                  WHERE u.id = ?',
@@ -466,7 +466,7 @@ final class AdminUsers
             $row = Database::fetch(
                 'SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.bio,
                         u.status, u.role_id, u.last_login_at, u.created_at, u.updated_at,
-                        r.name AS role_name, r.label_ar, r.label_en
+                        r.name AS role_name, r.label_ar
                  FROM nv_users u
                  JOIN nv_roles r ON r.id = u.role_id
                  WHERE u.id = ?',
@@ -938,7 +938,6 @@ final class AdminUsers
             'role_id'       => (int) $row['role_id'],
             'role_name'     => (string) $row['role_name'],
             'role_label_ar' => (string) $row['label_ar'],
-            'role_label_en' => (string) $row['label_en'],
             'last_login_at' => $row['last_login_at'] === null
                 ? null
                 : (string) $row['last_login_at'],
@@ -965,7 +964,6 @@ final class AdminUsers
             'id'       => (int) $row['id'],
             'name'     => (string) $row['name'],
             'label_ar' => (string) $row['label_ar'],
-            'label_en' => (string) $row['label_en'],
         ];
     }
 

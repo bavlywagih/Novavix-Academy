@@ -47,37 +47,13 @@ final class Growth
     }
 
     /**
-     * Both language variants for persisted content. Notifications and other
-     * rows are written once and rendered later in either locale.
-     *
-     * @param array<string, string|int> $replace
-     * @return array{ar: string, en: string}
-     */
-    public static function translate(string $key, array $replace = []): array
-    {
-        return [
-            'ar' => Lang::line($key, $replace, 'ar'),
-            'en' => Lang::line($key, $replace, 'en'),
-        ];
-    }
-
-    /**
-     * Locale-aware title/body pair from a row that stores both variants.
+     * Arabic title/body value from a row.
      *
      * @param array<string, mixed> $row
      */
     public static function localize(array $row, string $field): string
     {
-        $locale = locale();
-        $value  = (string) ($row[$field . '_' . $locale] ?? '');
-
-        if ($value !== '') {
-            return $value;
-        }
-
-        $fallback = (string) ($row[$field . '_ar'] ?? '');
-
-        return $fallback !== '' ? $fallback : (string) ($row[$field . '_en'] ?? '');
+        return (string) ($row[$field . '_ar'] ?? '');
     }
 
     /**

@@ -25,12 +25,9 @@ final class AdminLearningPathsController extends Controller
     /** @var array<int, string> */
     private const FORM_FIELDS = [
         'title_ar',
-        'title_en',
         'slug',
         'summary_ar',
-        'summary_en',
         'description_ar',
-        'description_en',
         'level',
         'estimated_duration',
         'category_id',

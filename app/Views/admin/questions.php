@@ -13,9 +13,7 @@ $pageUrl = static fn (int $page): string => url('admin/questions') . '?' . http_
     'page'   => $page,
 ]);
 $localized = static function (array $row): string {
-    return (string) (locale() === 'ar'
-        ? ($row['title_ar'] ?? '')
-        : (($row['title_en'] ?? '') !== '' ? $row['title_en'] : ($row['title_ar'] ?? '')));
+    return (string) ($row['title_ar'] ?? '');
 };
 $tabs = ['open' => 'phase14.admin.filters.open', 'answered' => 'phase14.admin.filters.answered'];
 ?>

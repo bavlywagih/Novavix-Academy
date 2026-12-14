@@ -114,7 +114,6 @@ final class PathsController extends Controller
             $path['summary'] !== '' ? (string) $path['summary'] : (string) __('paths.title'),
             'index,follow'
         );
-        $seo['alternates'] = $this->alternates('paths/' . $path['slug']);
         $seo['image']      = $path['image_url'];
 
         return $this->publicResponse($this->view('paths.show', [
@@ -243,7 +242,6 @@ final class PathsController extends Controller
             (string) __('paths.lead'),
             'index,follow'
         );
-        $seo['alternates'] = $this->alternates('paths');
 
         return $this->publicResponse($this->view('paths.index', [
             'seo'        => $seo,
@@ -377,16 +375,6 @@ final class PathsController extends Controller
         return [
             ['value' => '', 'label' => (string) __('paths.sort_default')],
             ['value' => 'newest', 'label' => (string) __('paths.sort_newest')],
-        ];
-    }
-
-    /** @return array<string, string> */
-    private function alternates(string $path): array
-    {
-        return [
-            'ar'        => url($path, 'ar'),
-            'en'        => url($path, 'en'),
-            'x-default' => url($path, 'ar'),
         ];
     }
 

@@ -84,7 +84,7 @@ final class LearningInsights
 
         try {
             $courses = Database::fetchAll(
-                'SELECT c.id, c.slug, c.title_ar, c.title_en, c.status,
+                'SELECT c.id, c.slug, c.title_ar, c.status,
                         (SELECT COUNT(*) FROM nv_course_lessons l
                          WHERE l.course_id = c.id AND l.is_visible = 1) AS lesson_count,
                         (SELECT COUNT(*) FROM nv_course_enrollments e
@@ -164,7 +164,7 @@ final class LearningInsights
             $rows = Database::fetchAll(
                 'SELECT e.user_id, e.last_activity_at, e.created_at AS enrolled_at,
                         u.first_name, u.last_name,
-                        c.id AS course_id, c.slug, c.title_ar, c.title_en,
+                        c.id AS course_id, c.slug, c.title_ar,
                         (SELECT COUNT(*) FROM nv_course_lessons l
                          WHERE l.course_id = c.id AND l.is_visible = 1) AS lesson_count,
                         (SELECT COUNT(*) FROM nv_lesson_progress p
@@ -215,9 +215,8 @@ final class LearningInsights
         if ($assignments) {
             try {
                 $pending = Database::fetchAll(
-                    'SELECT a.id, a.title_ar, a.title_en, a.due_at,
+                    'SELECT a.id, a.title_ar, a.due_at,
                             c.id AS course_id, c.slug, c.title_ar AS course_title_ar,
-                            c.title_en AS course_title_en,
                             (SELECT COUNT(*) FROM nv_assignment_submissions s
                              WHERE s.assignment_id = a.id AND s.status = "submitted") AS pending_count
                      FROM nv_assignments a
@@ -324,7 +323,7 @@ final class LearningInsights
             }
 
             $courses = Database::fetchAll(
-                'SELECT c.id, c.slug, c.title_ar, c.title_en, c.status,
+                'SELECT c.id, c.slug, c.title_ar, c.status,
                         e.created_at AS enrolled_at, e.last_activity_at, e.completed_at,
                         (SELECT COUNT(*) FROM nv_course_lessons l
                          WHERE l.course_id = c.id AND l.is_visible = 1) AS lesson_count,
@@ -369,9 +368,8 @@ final class LearningInsights
         if (Schema::hasTable('nv_assignments') && Schema::hasTable('nv_assignment_submissions')) {
             try {
                 $assignments = Database::fetchAll(
-                    'SELECT a.id, a.title_ar, a.title_en, a.max_score, a.due_at,
+                    'SELECT a.id, a.title_ar, a.max_score, a.due_at,
                             c.id AS course_id, c.slug, c.title_ar AS course_title_ar,
-                            c.title_en AS course_title_en,
                             (SELECT COUNT(*) FROM nv_assignment_submissions s
                              WHERE s.assignment_id = a.id AND s.user_id = ?) AS attempt_count,
                             (SELECT MAX(s.score) FROM nv_assignment_submissions s

@@ -8,7 +8,9 @@ use App\Core\Logger;
 use App\Core\Response;
 use App\Services\CourseCards;
 use App\Services\CourseCatalog;
+use App\Services\InstructorProfile;
 use App\Services\PathCatalog;
+use App\Services\Reviews;
 use Throwable;
 
 final class SiteController extends Controller
@@ -26,6 +28,8 @@ final class SiteController extends Controller
             'free'     => [],
         ];
         $paths      = [];
+        $instructors = [];
+        $reviews     = [];
 
         try {
             $categories = CourseCatalog::categories();
@@ -44,22 +48,31 @@ final class SiteController extends Controller
             Logger::error('home.paths_failed', ['message' => $exception->getMessage()]);
         }
 
+        try {
+            $instructors = InstructorProfile::featured(4);
+        } catch (Throwable $exception) {
+            Logger::error('home.instructors_failed', ['message' => $exception->getMessage()]);
+        }
+
+        try {
+            $reviews = Reviews::homepage(3);
+        } catch (Throwable $exception) {
+            Logger::error('home.reviews_failed', ['message' => $exception->getMessage()]);
+        }
+
         return $this->view('site.home', [
             'seo' => [
                 'title'       => __('meta.title', ['brand' => $brand]),
                 'description' => __('meta.description'),
                 'canonical'   => page_url(),
                 'robots'      => 'index,follow',
-                'alternates'  => [
-                    'ar'          => switch_locale_url('ar'),
-                    'en'          => switch_locale_url('en'),
-                    'x-default'   => switch_locale_url('ar'),
-                ],
             ],
             'categories'   => $categories,
             'stats'        => $stats,
             'rails'        => $rails,
             'paths'        => $paths,
+            'instructors'  => $instructors,
+            'reviews'      => $reviews,
             'hasCourses'   => $stats['courses'] > 0,
             'bodyClass'    => 'page-home',
         ]);

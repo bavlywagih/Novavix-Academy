@@ -31,7 +31,7 @@ $certificate = $certificate ?? null;
                     </div>
                     <div>
                         <dt><?= e(__('certificate.verify.number')) ?></dt>
-                        <dd dir="ltr" lang="en"><?= e((string) $certificate['certificate_number']) ?></dd>
+                        <dd dir="ltr"><?= e((string) $certificate['certificate_number']) ?></dd>
                     </div>
                     <div>
                         <dt><?= e(__('certificate.verify.academy')) ?></dt>
@@ -49,6 +49,11 @@ $certificate = $certificate ?? null;
         <?php endif; ?>
 
         <p class="certificate-verify-foot">
+            <?php if ($valid && $certificate !== null): ?>
+                <a class="btn btn-primary" href="<?= e((string) $certificate['print_url']) ?>">
+                    <?= e(__('certificate.verify.print')) ?>
+                </a>
+            <?php endif; ?>
             <a class="btn btn-ghost" href="<?= e(url()) ?>"><?= e(__('certificate.verify.home')) ?></a>
         </p>
     </div>

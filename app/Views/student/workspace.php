@@ -17,9 +17,7 @@ declare(strict_types=1);
 /** @var array<string, mixed> $lab */
 
 $localized = static function (array $row, string $field): string {
-    return (string) (locale() === 'ar'
-        ? ($row[$field . '_ar'] ?? '')
-        : (($row[$field . '_en'] ?? '') !== '' ? $row[$field . '_en'] : ($row[$field . '_ar'] ?? '')));
+    return (string) ($row[$field . '_ar'] ?? '');
 };
 $lessonUrl = static fn (array $row): string => url('courses/' . (string) ($row['slug'] ?? '') . '/lesson/' . (int) ($row['lesson_id'] ?? $row['id'] ?? 0));
 $fmtDate = static fn ($date): string => $date !== null && $date !== '' ? date('d/m/Y', strtotime((string) $date)) : '';
@@ -225,7 +223,15 @@ $goalPercent = (int) ($goalProgress['minutes_percent'] ?? 0);
                                 <span class="workspace-list-title"><?= e((string) $resource['original_name']) ?></span>
                                 <small><?= e($localized($resource, 'title')) ?></small>
                             </a>
-                            <span class="badge-nv"><?= e(strtoupper((string) $resource['kind'])) ?></span>
+                            <?php
+                            $kind = strtolower((string) ($resource['kind'] ?? ''));
+                            $kindKey = 'phase14.workspace.kind_' . $kind;
+                            $kindLabel = $kind === '' ? '' : (string) __($kindKey);
+                            if ($kindLabel === $kindKey) {
+                                $kindLabel = strtoupper($kind);
+                            }
+                            ?>
+                            <span class="badge-nv"><?= e($kindLabel) ?></span>
                         </li>
                     <?php endforeach; ?>
                 </ul>

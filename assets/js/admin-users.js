@@ -133,10 +133,6 @@
     var detailEnabled = detailBase !== '' && $detail.length > 0 && detailTemplate !== null;
     var listPath = window.location.pathname;
     var originalTitle = document.title;
-    var langLinks = Array.prototype.slice.call(document.querySelectorAll('.lang-option'));
-    var langHrefs = langLinks.map(function (link) {
-        return link.getAttribute('href') || '';
-    });
 
     var currentXhr = null;
     var requestSeq = 0;
@@ -565,8 +561,8 @@
 
         function finish(ok) {
             showCopyStatus(ok
-                ? (labelCopied !== '' ? labelCopied : 'Copied')
-                : (labelCopyFailed !== '' ? labelCopyFailed : 'Copy failed'));
+                ? (labelCopied !== '' ? labelCopied : 'تم النسخ')
+                : (labelCopyFailed !== '' ? labelCopyFailed : 'تعذّر النسخ'));
         }
 
         function selectAndCopy() {
@@ -791,30 +787,6 @@
         var id = parseInt(match[1], 10);
 
         return isFinite(id) && id > 0 ? id : 0;
-    }
-
-    function syncLangLinks(id) {
-        langLinks.forEach(function (link, index) {
-            var original = langHrefs[index];
-
-            if (original === '') {
-                return;
-            }
-
-            if (!id) {
-                link.setAttribute('href', original);
-
-                return;
-            }
-
-            try {
-                var url = new URL(original, window.location.href);
-                url.pathname = url.pathname.replace(/\/admin\/users\/?$/, '/admin/users/' + id);
-                link.setAttribute('href', url.pathname + url.search + url.hash);
-            } catch (exception) {
-                // Keep the original link when it cannot be parsed.
-            }
-        });
     }
 
     function setDetailHeaderField(name, value) {
@@ -1073,7 +1045,6 @@
         currentUser = null;
         setDetailFeedback('', '');
 
-        syncLangLinks(id);
 
         $list.prop('hidden', true);
         $detail.prop('hidden', false);
@@ -1177,7 +1148,6 @@
         }
 
         document.title = originalTitle;
-        syncLangLinks(0);
 
         if (options.restoreScroll) {
             window.scrollTo(0, listScroll);

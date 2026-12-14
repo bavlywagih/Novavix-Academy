@@ -38,25 +38,13 @@ $name    = trim((string) ($user['first_name'] ?? '') . ' ' . (string) ($user['la
                             <input class="form-control" id="headline-ar" type="text" name="headline_ar" maxlength="300" value="<?= e((string) ($profile['headline_ar'] ?? '')) ?>">
                         </div>
                         <div>
-                            <label class="form-label" for="headline-en"><?= e(__('phase14.instructor.fields.headline_en')) ?></label>
-                            <input class="form-control" id="headline-en" type="text" name="headline_en" maxlength="300" value="<?= e((string) ($profile['headline_en'] ?? '')) ?>">
-                        </div>
-                        <div>
                             <label class="form-label" for="specialties-ar"><?= e(__('phase14.instructor.fields.specialties_ar')) ?></label>
                             <textarea class="form-control" id="specialties-ar" name="specialties_ar" rows="3" maxlength="300"><?= e((string) ($profile['specialties_ar'] ?? '')) ?></textarea>
                             <p class="form-help"><?= e(__('phase14.instructor.fields.specialties_help')) ?></p>
                         </div>
                         <div>
-                            <label class="form-label" for="specialties-en"><?= e(__('phase14.instructor.fields.specialties_en')) ?></label>
-                            <textarea class="form-control" id="specialties-en" name="specialties_en" rows="3" maxlength="300"><?= e((string) ($profile['specialties_en'] ?? '')) ?></textarea>
-                        </div>
-                        <div>
                             <label class="form-label" for="experience-ar"><?= e(__('phase14.instructor.fields.experience_ar')) ?></label>
                             <textarea class="form-control" id="experience-ar" name="experience_ar" rows="5" maxlength="1000"><?= e((string) ($profile['experience_ar'] ?? '')) ?></textarea>
-                        </div>
-                        <div>
-                            <label class="form-label" for="experience-en"><?= e(__('phase14.instructor.fields.experience_en')) ?></label>
-                            <textarea class="form-control" id="experience-en" name="experience_en" rows="5" maxlength="1000"><?= e((string) ($profile['experience_en'] ?? '')) ?></textarea>
                         </div>
                     </div>
                     <button class="btn btn-nv" type="submit"><?= e(__('phase14.instructor.save')) ?></button>

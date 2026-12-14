@@ -92,7 +92,7 @@
         clearFieldErrors();
         setFeedback('');
 
-        ['title_ar', 'title_en', 'slug', 'description_ar', 'description_en'].forEach(function (name) {
+        ['title_ar', 'slug', 'description_ar'].forEach(function (name) {
             var input = field(name);
             if (input) {
                 input.value = data[name] || '';
@@ -150,10 +150,8 @@
     function readRow(row) {
         return {
             title_ar: row.getAttribute('data-title-ar') || '',
-            title_en: row.getAttribute('data-title-en') || '',
             slug: row.getAttribute('data-slug') || '',
             description_ar: row.getAttribute('data-description-ar') || '',
-            description_en: row.getAttribute('data-description-en') || '',
             icon: row.getAttribute('data-icon') || 'spark',
             sort_order: parseInt(row.getAttribute('data-sort-order') || '0', 10) || 0,
             is_active: row.getAttribute('data-is-active') === '1'
@@ -173,10 +171,8 @@
         row.className = 'admin-course-row';
         row.setAttribute('data-category-id', String(item.id));
         row.setAttribute('data-title-ar', item.title_ar || '');
-        row.setAttribute('data-title-en', item.title_en || '');
         row.setAttribute('data-slug', item.slug || '');
         row.setAttribute('data-description-ar', item.description_ar || '');
-        row.setAttribute('data-description-en', item.description_en || '');
         row.setAttribute('data-icon', item.icon || 'spark');
         row.setAttribute('data-sort-order', String(item.sort_order || 0));
         row.setAttribute('data-is-active', item.is_active ? '1' : '0');

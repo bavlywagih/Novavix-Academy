@@ -119,7 +119,7 @@ $pageUrl = static function (int $page) use ($baseUrl, $query): string {
                         <article class="student-order-card status-<?= e($statusKey) ?>">
                             <div class="student-order-card-head">
                                 <div class="student-order-card-id">
-                                    <span class="student-order-number" dir="ltr" lang="en"><?= e((string) $order['number']) ?></span>
+                                    <span class="student-order-number" dir="ltr"><?= e((string) $order['number']) ?></span>
                                     <span class="badge-nv order-status-badge tone-<?= e($statusKey) ?>"><?= e((string) $order['status_label']) ?></span>
                                 </div>
                                 <time class="student-order-date" dir="ltr" datetime="<?= e(str_replace(' ', 'T', (string) $order['created_at'])) ?>">

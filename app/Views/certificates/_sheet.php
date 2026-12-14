@@ -16,7 +16,7 @@ $verify  = (string) ($certificate['verification_url'] ?? '');
         <header class="certificate-head">
             <div class="certificate-brand">
                 <?= nv_logo_mark(54, 'certificate-mark') ?>
-                <span class="certificate-brand-text" lang="en" dir="ltr">
+                <span class="certificate-brand-text" dir="ltr">
                     <span class="certificate-brand-word">NOVAVIX</span>
                     <span class="certificate-brand-sub">ACADEMY</span>
                 </span>
@@ -39,14 +39,7 @@ $verify  = (string) ($certificate['verification_url'] ?? '');
             <?php endif; ?>
         </div>
 
-        <div class="certificate-seal" aria-hidden="true">
-            <span class="certificate-seal-ring">
-                <?= icon('award', 'certificate-seal-icon') ?>
-            </span>
-            <span class="certificate-seal-text"><?= e(__('certificate.sheet.verified')) ?></span>
-        </div>
-
-        <footer class="certificate-foot">
+        <footer class="certificate-foot<?= $verify !== '' ? ' has-qr' : '' ?>">
             <div class="certificate-meta">
                 <span><?= e(__('certificate.sheet.issued')) ?></span>
                 <strong dir="ltr"><?= e((string) $certificate['issued_label']) ?></strong>
@@ -58,15 +51,20 @@ $verify  = (string) ($certificate['verification_url'] ?? '');
                 <small><?= e(__('certificate.sheet.signature_role')) ?></small>
             </div>
 
+            <?php if ($verify !== ''): ?>
+                <div class="certificate-qr">
+                    <div class="certificate-qr-box"
+                         data-certificate-qr="<?= e($verify) ?>"
+                         role="img"
+                         aria-label="<?= e(__('certificate.sheet.qr_alt')) ?>"></div>
+                    <span class="certificate-qr-caption"><?= e(__('certificate.sheet.scan')) ?></span>
+                </div>
+            <?php endif; ?>
+
             <div class="certificate-meta is-end">
                 <span><?= e(__('certificate.sheet.number')) ?></span>
                 <strong dir="ltr"><?= e((string) $certificate['number']) ?></strong>
             </div>
         </footer>
-
-        <div class="certificate-verify">
-            <span><?= e(__('certificate.sheet.verify')) ?>:</span>
-            <a href="<?= e($verify) ?>" dir="ltr"><?= e($verify) ?></a>
-        </div>
     </article>
 </div>

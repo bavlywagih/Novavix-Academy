@@ -14,7 +14,7 @@ return [
         'name'      => 'Novavix Academy',
         'short'     => 'Novavix',
         'tagline'   => 'Learn. Build. Create.',
-        'version'   => '0.5.0',
+        'version'   => '0.6.0',
         'env'       => 'local',             // local | production
         'debug'     => true,
         'url'       => null,                // null = auto-detect (XAMPP subfolder safe)
@@ -39,7 +39,6 @@ return [
         'default' => 'ar',
         'supported' => [
             'ar' => ['dir' => 'rtl', 'label' => 'العربية', 'short' => 'AR'],
-            'en' => ['dir' => 'ltr', 'label' => 'English', 'short' => 'EN'],
         ],
     ],
 
@@ -67,6 +66,9 @@ return [
     'uploads' => [
         'max_image_mb'  => 8,
         'max_video_mb'  => 40,
+        // Server-assembled chunk uploads bypass the browser/PHP upload limit;
+        // keep their ceiling explicit instead of raising every normal upload.
+        'max_chunked_video_mb' => 200,
         'max_file_mb'   => 20,
         'image_types'   => ['image/jpeg', 'image/png', 'image/webp'],
         'video_types'   => ['video/mp4', 'video/webm', 'video/quicktime'],
@@ -124,6 +126,24 @@ return [
         'jwks_ttl_minutes'  => 360,
         'leeway_seconds'    => 60,
         'timeout_seconds'   => 10,
+    ],
+
+    // Provider adapters. No credential is stored in this file. Fawry stays
+    // disabled until an approved merchant contract supplies real values
+    // through config.local.php, and live activation needs separate approval.
+    // The mock provider exists for isolated tests only and is never enabled
+    // in production.
+    'payments' => [
+        'fawry' => [
+            'enabled'         => false,
+            'merchant_code'   => '',
+            'security_key'    => '',
+            'base_url'        => '',
+        ],
+        'mock' => [
+            'enabled' => getenv('NV_PAYMENTS_MOCK') === '1',
+        ],
+        'timeout_seconds' => 10,
     ],
 
     'features' => [

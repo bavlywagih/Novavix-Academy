@@ -78,6 +78,13 @@ $statusOptions = [
              data-label-enrollment-active="<?= e(__('admin.orders.details.enrollment_active')) ?>"
              data-label-enrollment-completed="<?= e(__('admin.orders.details.enrollment_completed')) ?>"
              data-label-enrollment-none="<?= e(__('admin.orders.details.enrollment_none')) ?>"
+             data-label-provider-transaction="<?= e(__('admin.orders.details.provider_transaction')) ?>"
+             data-label-provider-status="<?= e(__('admin.orders.details.provider_status')) ?>"
+             data-label-provider-failure="<?= e(__('admin.orders.details.provider_failure')) ?>"
+             data-provider-status-initiated="<?= e(__('admin.orders.details.provider_statuses.initiated')) ?>"
+             data-provider-status-pending="<?= e(__('admin.orders.details.provider_statuses.pending')) ?>"
+             data-provider-status-paid="<?= e(__('admin.orders.details.provider_statuses.paid')) ?>"
+             data-provider-status-failed="<?= e(__('admin.orders.details.provider_statuses.failed')) ?>"
              data-label-reason-required="<?= e(__('admin.orders.errors.reason_required')) ?>"
              data-label-approve-done="<?= e(__('admin.orders.actions.approve_done')) ?>"
              data-label-reject-done="<?= e(__('admin.orders.actions.reject_done')) ?>"
@@ -268,7 +275,7 @@ $statusOptions = [
                                     ?>
                                     <tr class="admin-order-row" data-order-id="<?= (int) $order['id'] ?>" data-status="<?= e($status) ?>">
                                         <td data-label="<?= e(__('admin.orders.columns.number')) ?>">
-                                            <strong class="admin-order-number" dir="ltr" lang="en"><?= e((string) $order['number']) ?></strong>
+                                            <strong class="admin-order-number" dir="ltr"><?= e((string) $order['number']) ?></strong>
                                         </td>
                                         <td data-label="<?= e(__('admin.orders.columns.student')) ?>">
                                             <span class="admin-order-student"><?= e((string) $order['student']['name']) ?></span>
@@ -365,7 +372,7 @@ $statusOptions = [
                 <dl class="admin-order-detail-grid" data-detail-content hidden>
                     <div>
                         <dt><?= e(__('admin.orders.details.number')) ?></dt>
-                        <dd data-detail="number" dir="ltr" lang="en"></dd>
+                        <dd data-detail="number" dir="ltr"></dd>
                     </div>
                     <div>
                         <dt><?= e(__('admin.orders.details.student')) ?></dt>
@@ -386,6 +393,10 @@ $statusOptions = [
                     <div>
                         <dt><?= e(__('admin.orders.details.discount')) ?></dt>
                         <dd data-detail="discount" dir="ltr"></dd>
+                    </div>
+                    <div>
+                        <dt><?= e(__('admin.orders.details.coupon')) ?></dt>
+                        <dd data-detail="coupon"></dd>
                     </div>
                     <div>
                         <dt><?= e(__('admin.orders.details.method')) ?></dt>

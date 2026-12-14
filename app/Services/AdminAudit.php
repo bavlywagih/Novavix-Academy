@@ -52,6 +52,7 @@ final class AdminAudit
 
     public const CERTIFICATE_ISSUED  = 'certificate.issue';
     public const CERTIFICATE_REVOKED = 'certificate.revoke';
+    public const CERTIFICATE_EXCEPTION = 'certificate.exception';
 
     public const ORDER_CREATED         = 'order.create';
     public const ORDER_PROOF_SUBMITTED = 'order.proof.submit';
@@ -61,6 +62,12 @@ final class AdminAudit
 
     public const PAYMENT_METHOD_CREATED = 'payment_method.create';
     public const PAYMENT_METHOD_UPDATED = 'payment_method.update';
+
+    public const COUPON_CREATED      = 'coupon.create';
+    public const COUPON_UPDATED      = 'coupon.update';
+    public const COUPON_STATUS_UPDATE = 'coupon.status.update';
+
+    public const INSTRUCTOR_RATING_STATUS_UPDATE = 'instructor_rating.status.update';
 
     public const STATUS_ACTIVE    = 'active';
     public const STATUS_SUSPENDED = 'suspended';
@@ -89,6 +96,7 @@ final class AdminAudit
         self::LEARNING_PATH_COURSES_UPDATE => ['target' => 'learning_path', 'metadata' => 'learning_path_courses'],
         self::CERTIFICATE_ISSUED  => ['target' => 'certificate', 'metadata' => 'certificate_issue'],
         self::CERTIFICATE_REVOKED => ['target' => 'certificate', 'metadata' => 'certificate_revoke'],
+        self::CERTIFICATE_EXCEPTION => ['target' => 'certificate', 'metadata' => 'certificate_exception'],
         self::ORDER_CREATED         => ['target' => 'order', 'metadata' => 'order_create'],
         self::ORDER_PROOF_SUBMITTED => ['target' => 'order', 'metadata' => 'order_proof'],
         self::ORDER_APPROVED        => ['target' => 'order', 'metadata' => 'order_status'],
@@ -96,6 +104,10 @@ final class AdminAudit
         self::ORDER_CANCELLED       => ['target' => 'order', 'metadata' => 'order_status'],
         self::PAYMENT_METHOD_CREATED => ['target' => 'payment_method', 'metadata' => 'payment_method'],
         self::PAYMENT_METHOD_UPDATED => ['target' => 'payment_method', 'metadata' => 'payment_method'],
+        self::COUPON_CREATED       => ['target' => 'coupon', 'metadata' => 'coupon'],
+        self::COUPON_UPDATED       => ['target' => 'coupon', 'metadata' => 'coupon'],
+        self::COUPON_STATUS_UPDATE => ['target' => 'coupon', 'metadata' => 'coupon_status'],
+        self::INSTRUCTOR_RATING_STATUS_UPDATE => ['target' => 'instructor_rating', 'metadata' => 'rating_status'],
     ];
 
     /** @var array<int, string> */
@@ -104,12 +116,9 @@ final class AdminAudit
     /** @var array<int, string> */
     private const COURSE_FIELDS = [
         'title_ar',
-        'title_en',
         'slug',
         'summary_ar',
-        'summary_en',
         'description_ar',
-        'description_en',
         'level',
         'duration',
         'price',
@@ -121,17 +130,36 @@ final class AdminAudit
         'instructor',
         'is_free',
         'is_featured',
+        'price_visible',
+        'sales_enabled',
+        'enrollment_open',
         'categories',
         'sort_order',
     ];
 
     /** @var array<int, string> */
+    private const COUPON_FIELDS = [
+        'code',
+        'name_ar',
+        'description_ar',
+        'discount_type',
+        'discount_value',
+        'starts_at',
+        'ends_at',
+        'max_uses',
+        'max_uses_per_student',
+        'min_order_amount',
+        'scope',
+        'courses',
+        'categories',
+        'is_active',
+    ];
+
+    /** @var array<int, string> */
     private const COURSE_CATEGORY_FIELDS = [
         'title_ar',
-        'title_en',
         'slug',
         'description_ar',
-        'description_en',
         'icon',
         'is_active',
         'sort_order',
@@ -140,12 +168,9 @@ final class AdminAudit
     /** @var array<int, string> */
     private const LEARNING_PATH_FIELDS = [
         'title_ar',
-        'title_en',
         'slug',
         'summary_ar',
-        'summary_en',
         'description_ar',
-        'description_en',
         'image',
         'level',
         'estimated_duration',
@@ -181,11 +206,9 @@ final class AdminAudit
     private const PAYMENT_METHOD_FIELDS = [
         'slug',
         'name_ar',
-        'name_en',
         'instructions_ar',
-        'instructions_en',
         'details_ar',
-        'details_en',
+        'provider',
         'is_active',
         'sort_order',
     ];
@@ -268,11 +291,15 @@ final class AdminAudit
             'learning_path_courses' => ['fields'],
             'certificate_issue'  => ['course_id', 'student_user_id'],
             'certificate_revoke' => ['reason'],
+            'certificate_exception' => ['course_id', 'student_user_id', 'reason'],
             'order_create'       => ['course_id', 'amount', 'currency'],
             'order_proof'        => ['payment_id', 'mime'],
             'order_status'       => ['from_status', 'to_status', 'amount', 'currency'],
             'order_reject'       => ['from_status', 'to_status', 'reason'],
             'payment_method'     => ['fields'],
+            'coupon'             => ['fields'],
+            'coupon_status'      => ['old_status', 'new_status'],
+            'rating_status'      => ['old_status', 'new_status'],
             default         => [],
         };
 
@@ -315,6 +342,29 @@ final class AdminAudit
             }
 
             return ['fields' => $fields];
+        }
+
+        if ($kind === 'coupon') {
+            $fields = self::stringList($metadata['fields'] ?? null, self::COUPON_FIELDS, 'coupon field');
+            if ($fields === []) {
+                throw new InvalidArgumentException('Coupon audit metadata needs at least one field.');
+            }
+
+            return ['fields' => $fields];
+        }
+
+        if ($kind === 'coupon_status') {
+            $old = (string) ($metadata['old_status'] ?? '');
+            $new = (string) ($metadata['new_status'] ?? '');
+
+            if (!in_array($old, ['active', 'inactive'], true)
+                || !in_array($new, ['active', 'inactive'], true)
+                || $old === $new
+            ) {
+                throw new InvalidArgumentException('Coupon status audit metadata must describe a change.');
+            }
+
+            return ['old_status' => $old, 'new_status' => $new];
         }
 
         if ($kind === 'course_status') {
@@ -492,6 +542,15 @@ final class AdminAudit
             return ['old_status' => $old, 'new_status' => $new];
         }
 
+        if ($kind === 'rating_status') {
+            // Moderation is auditable even when the state did not move: the
+            // trail proves that staff reviewed the rating.
+            return [
+                'old_status' => self::ratingStatus($metadata['old_status'] ?? null),
+                'new_status' => self::ratingStatus($metadata['new_status'] ?? null),
+            ];
+        }
+
         if ($kind === 'role') {
             $old = self::roleName($metadata['old_role'] ?? null);
             $new = self::roleName($metadata['new_role'] ?? null);
@@ -569,6 +628,19 @@ final class AdminAudit
     {
         if (!is_string($value) || !in_array($value, self::STATUSES, true)) {
             throw new InvalidArgumentException('Audit status is invalid.');
+        }
+
+        return $value;
+    }
+
+    /**
+     * Moderation states for instructor ratings. Kept local to the audit layer so
+     * AdminAudit does not depend on the service that owns the table.
+     */
+    private static function ratingStatus($value): string
+    {
+        if (!is_string($value) || !in_array($value, ['published', 'hidden'], true)) {
+            throw new InvalidArgumentException('Audit rating status is invalid.');
         }
 
         return $value;

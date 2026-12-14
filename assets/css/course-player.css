@@ -153,6 +153,73 @@
     margin: 1rem 0;
 }
 
+/* Meeting (Zoom / Google Meet) block */
+
+.lesson-meeting {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem;
+    padding: 0.95rem 1rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 14px;
+    background: var(--nv-surface-2);
+}
+
+.lesson-meeting-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.lesson-meeting-badge {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 0.35rem;
+    padding: 0.18rem 0.6rem;
+    border: 1px solid var(--nv-border-strong);
+    border-radius: 999px;
+    color: var(--nv-heading);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.lesson-meeting-badge::before {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--nv-accent);
+}
+
+[data-meeting-provider="zoom"] .lesson-meeting-badge::before {
+    background: #2d8cff;
+}
+
+[data-meeting-provider="meet"] .lesson-meeting-badge::before {
+    background: #00ac47;
+}
+
+.lesson-meeting-hint {
+    margin: 0;
+    color: var(--nv-muted);
+    font-size: 0.86rem;
+}
+
+.lesson-meeting-join {
+    flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+    .lesson-meeting-join {
+        width: 100%;
+        justify-content: center;
+    }
+}
+
 /* Uploaded video block */
 
 .lesson-block-video {
@@ -172,10 +239,12 @@
 /* Custom YouTube player */
 
 .nv-player {
+    position: relative;
     border: 1px solid var(--nv-border);
     border-radius: 16px;
     overflow: hidden;
     background: #000;
+    box-shadow: 0 22px 42px -30px rgba(2, 5, 12, 0.9);
 }
 
 .nv-player-frame {
@@ -192,9 +261,88 @@
     border: 0;
 }
 
+/* The modern YouTube embed always paints its own title/share strip at the top
+   and a wordmark at the bottom; showinfo=0 and modestbranding=1 no longer work.
+   This branded strip covers the title without cropping the video. It only
+   appears on hover, while paused and during the first seconds of playback. */
+.nv-player-topbar {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    height: 58px;
+    padding: 0 0.9rem;
+    /* Fully opaque: the YouTube title strip is white and stays faintly visible
+       through even a 0.96 alpha. There is no video content worth showing in
+       this 58px band while YouTube's own header is on screen. */
+    background: #060a12;
+    color: #f8fafc;
+    font-size: 0.8rem;
+    font-weight: 600;
+    pointer-events: auto;
+    opacity: 0;
+    visibility: hidden;
+    /* Delay hiding so the mask outlives YouTube's own slow chrome fade. */
+    transition: opacity 0.2s ease 2.5s, visibility 0.2s ease 2.5s;
+}
+
+.nv-player.is-started.is-intro .nv-player-topbar,
+.nv-player.is-paused .nv-player-topbar {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s, 0s;
+}
+
+@media (hover: hover) {
+    .nv-player.is-started:hover .nv-player-topbar,
+    .nv-player.is-started:focus-within .nv-player-topbar {
+        opacity: 1;
+        visibility: visible;
+        transition-delay: 0s, 0s;
+    }
+}
+
+.nv-player-topbar-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nv-player-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: #000;
+    object-fit: contain;
+}
+
+.nv-player-thumb {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* The stage already owns the video frame on legacy lessons. */
+.course-player-stage.is-custom-player {
+    display: block;
+    aspect-ratio: auto;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
 .nv-player-cover {
     position: absolute;
     inset: 0;
+    z-index: 5;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -202,9 +350,7 @@
     padding: 0;
     border: 0;
     cursor: pointer;
-    background:
-        radial-gradient(circle at 50% 45%, rgba(124, 92, 255, 0.28), transparent 62%),
-        linear-gradient(160deg, #111a2e 0%, #060912 100%);
+    background: rgba(4, 7, 15, 0.36);
     color: #fff;
 }
 
@@ -212,26 +358,107 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 68px;
-    height: 68px;
+    width: 76px;
+    height: 76px;
     border-radius: 50%;
     background: var(--nv-grad);
-    box-shadow: 0 18px 40px -18px rgba(124, 92, 255, 0.9);
+    box-shadow:
+        0 0 0 12px rgba(124, 92, 255, 0.22),
+        0 18px 40px -18px rgba(124, 92, 255, 0.9);
 }
 
 .nv-player-cover-play .nv-icon {
-    width: 30px;
-    height: 30px;
-    margin-inline-start: 3px;
+    width: 32px;
+    height: 32px;
+    margin-inline-start: 4px;
 }
 
 .nv-player-cover.is-loading .nv-player-cover-play {
     display: none;
 }
 
+/* An uploaded file already has a real poster; keep it visible and only add a
+   light scrim so the play button still reads on bright frames. */
+.nv-player.is-file .nv-player-cover {
+    background: linear-gradient(180deg, rgba(4, 7, 15, 0.04), rgba(4, 7, 15, 0.4));
+}
+
+.nv-player-skip {
+    position: relative;
+}
+
+.nv-player-skip .nv-skip-icon {
+    width: 23px;
+    height: 23px;
+}
+
+.nv-player-skip.is-forward .nv-skip-icon {
+    transform: scaleX(-1);
+}
+
+.nv-skip-num {
+    position: absolute;
+    inset-block-end: 4px;
+    inset-inline-end: 4px;
+    font-size: 8px;
+    font-weight: 700;
+    line-height: 1;
+    color: #e9edf8;
+}
+
+.nv-player-rate {
+    width: auto;
+    min-width: 44px;
+    padding: 0 0.35rem;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.12);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.nv-player-ended {
+    position: absolute;
+    inset: 0;
+    z-index: 7;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+    padding: 1rem;
+    background: rgba(5, 8, 16, 0.74);
+    color: #f3f6ff;
+    text-align: center;
+}
+
+.nv-player-ended-text {
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.nv-player-replay {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.55rem 1rem;
+    border: 0;
+    border-radius: 10px;
+    background: var(--nv-grad);
+    color: #fff;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.nv-player-replay .nv-icon {
+    width: 18px;
+    height: 18px;
+}
+
 .nv-player-loading {
     position: absolute;
     inset: 0;
+    z-index: 6;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -255,13 +482,65 @@
     to { transform: rotate(360deg); }
 }
 
-.nv-player-controls {
+/* Paused YouTube keeps its own recommendation overlay inside the iframe.
+   This layer hides it and gives one unmistakable resume target. */
+.nv-player-pause {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
     display: flex;
     align-items: center;
-    gap: 0.35rem;
-    padding: 0.4rem 0.55rem;
-    background: rgba(8, 12, 22, 0.96);
+    justify-content: center;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: rgba(4, 7, 15, 0.4);
+    backdrop-filter: blur(2px);
+    color: #fff;
+    cursor: pointer;
+}
+
+.nv-player-pause-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    border: 2px solid rgba(255, 255, 255, 0.6);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.nv-player-pause-btn .nv-icon {
+    width: 28px;
+    height: 28px;
+    margin-inline-start: 3px;
+}
+
+.nv-player-controls {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 4;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.15rem 0.35rem;
+    padding: 1.4rem 0.6rem 0.45rem;
+    background: linear-gradient(to top, #03060c 0%, rgba(3, 6, 12, 0.84) 55%, transparent 100%);
     color: #e9edf8;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease 2.5s;
+}
+
+.nv-player:hover .nv-player-controls,
+.nv-player:focus-within .nv-player-controls,
+.nv-player.is-started.is-intro .nv-player-controls,
+.nv-player.is-paused .nv-player-controls {
+    opacity: 1;
+    pointer-events: auto;
+    transition-delay: 0s;
 }
 
 .nv-player-btn {
@@ -290,9 +569,10 @@
 
 .nv-player-seek {
     position: relative;
-    flex: 1;
+    flex: 1 1 100%;
+    order: -1;
     min-width: 60px;
-    height: 30px;
+    height: 22px;
     display: flex;
     align-items: center;
     cursor: pointer;
@@ -302,19 +582,32 @@
     content: "";
     position: absolute;
     inset-inline: 0;
-    height: 4px;
+    height: 5px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.22);
 }
 
 .nv-player-seek-fill {
     position: absolute;
     inset-inline-start: 0;
     width: 0;
-    height: 4px;
+    height: 5px;
     border-radius: 999px;
     background: var(--nv-grad);
     pointer-events: none;
+}
+
+.nv-player-seek-fill::after {
+    content: "";
+    position: absolute;
+    inset-inline-end: -5px;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55);
+    transform: translateY(-50%);
 }
 
 .nv-player-seek:focus-visible {
@@ -325,6 +618,7 @@
 
 .nv-player-time {
     flex: none;
+    margin-inline-end: auto;
     padding: 0 0.25rem;
     font-size: 0.78rem;
     font-variant-numeric: tabular-nums;
@@ -367,6 +661,11 @@
 }
 
 .nv-player:fullscreen .nv-player-iframe {
+    width: 100%;
+    height: 100%;
+}
+
+.nv-player:fullscreen .nv-player-video {
     width: 100%;
     height: 100%;
 }
@@ -521,9 +820,61 @@
         padding: 0.9rem 0.95rem;
     }
 
+    /* The mobile control bar sits below the frame, so it cannot hide the
+       YouTube wordmark inside the iframe. This in-frame strip mirrors the
+       desktop bottom gradient whenever YouTube's own chrome is visible. */
+    .nv-player-frame::after {
+        content: "";
+        position: absolute;
+        inset-inline: 0;
+        bottom: 0;
+        z-index: 2;
+        height: 48px;
+        pointer-events: none;
+        opacity: 0;
+        visibility: hidden;
+        background: linear-gradient(to top, #060a12 0%, rgba(6, 10, 18, 0) 100%);
+        transition: opacity 0.2s ease 2.5s, visibility 0.2s ease 2.5s;
+    }
+
+    .nv-player.is-started.is-intro .nv-player-frame::after,
+    .nv-player.is-paused .nv-player-frame::after {
+        opacity: 1;
+        visibility: visible;
+        transition-delay: 0s, 0s;
+    }
+
+    /* Phones get a solid bar under the frame: the overlay would cover most of
+       a 16:9 video that is only ~140px tall. Keeping it in flow also means the
+       bar appears immediately, so starting playback never shifts the page. */
     .nv-player-controls {
-        gap: 0.2rem;
+        position: static;
+        gap: 0.15rem;
         padding: 0.35rem 0.4rem;
+        background: #070b14;
+        opacity: 1;
+        pointer-events: auto;
+        transition-delay: 0s;
+    }
+
+    .nv-player-topbar {
+        height: 48px;
+        padding: 0 0.6rem;
+        font-size: 0.72rem;
+    }
+
+    /* The seek bar and the time share the first row so every control keeps a
+       40px target on a 320px phone without horizontal overflow. */
+    .nv-player-seek {
+        order: -1;
+        flex: 1 1 55%;
+        height: 24px;
+    }
+
+    .nv-player-time {
+        order: -1;
+        margin-inline-end: 0;
+        font-size: 0.72rem;
     }
 
     .nv-player-btn {
@@ -532,11 +883,11 @@
     }
 
     .nv-player-volume {
-        width: 54px;
+        display: none;
     }
 
-    .nv-player-time {
-        font-size: 0.72rem;
+    .nv-player-rate {
+        min-width: 42px;
     }
 
     .nv-lightbox-nav {
@@ -554,10 +905,30 @@
 }
 
 @media (hover: none) {
+    .nv-player-controls {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
     .nv-player-btn,
     .nv-lightbox-nav,
     .nv-lightbox-btn {
         min-width: 44px;
         min-height: 44px;
+    }
+}
+
+/* The narrowest phones keep all six buttons on one row; 38px still leaves a
+   comfortable target and avoids a lone fullscreen button on its own line. */
+@media (max-width: 360px) {
+    .nv-player-controls {
+        gap: 0;
+        padding-inline: 0.15rem;
+    }
+
+    .nv-player-btn {
+        width: 38px;
+        height: 38px;
+        min-width: 38px;
     }
 }

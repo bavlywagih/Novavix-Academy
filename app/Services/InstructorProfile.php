@@ -22,6 +22,64 @@ final class InstructorProfile
     }
 
     /**
+     * Active instructors who currently teach at least one published course.
+     * Ordered by real enrolment reach, then by published-course count. Nothing
+     * is padded when the academy has no published teaching yet.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function featured(int $limit = 4): array
+    {
+        $limit = max(1, min(8, $limit));
+        $hasProfiles = self::available();
+
+        $headline = $hasProfiles
+            ? 'COALESCE(NULLIF(p.headline_ar, ""), "")'
+            : '""';
+
+        $join = $hasProfiles
+            ? ' LEFT JOIN nv_instructor_profiles p ON p.user_id = u.id'
+            : '';
+
+        $group = $hasProfiles
+            ? 'u.id, u.first_name, u.last_name, p.headline_ar'
+            : 'u.id, u.first_name, u.last_name';
+
+        try {
+            $rows = Database::fetchAll(
+                'SELECT u.id, u.first_name, u.last_name, ' . $headline . ' AS headline_ar,
+                        COUNT(DISTINCT c.id) AS course_count,
+                        (SELECT COUNT(DISTINCT e.user_id)
+                         FROM nv_course_enrollments e
+                         INNER JOIN nv_courses ec ON ec.id = e.course_id
+                         WHERE ec.instructor_id = u.id AND ec.status = "published") AS students
+                 FROM nv_users u
+                 INNER JOIN nv_courses c ON c.instructor_id = u.id AND c.status = "published"' . $join . '
+                 WHERE u.status = "active"
+                 GROUP BY ' . $group . '
+                 ORDER BY students DESC, course_count DESC, u.id ASC
+                 LIMIT ' . $limit
+            );
+        } catch (Throwable $exception) {
+            return [];
+        }
+
+        return array_map(static function (array $row): array {
+            $name = trim((string) $row['first_name'] . ' ' . (string) $row['last_name']);
+
+            return [
+                'id'           => (int) $row['id'],
+                'name'         => $name,
+                'initials'     => self::initials($name),
+                'headline'     => trim((string) ($row['headline_ar'] ?? '')),
+                'course_count' => (int) $row['course_count'],
+                'students'     => (int) $row['students'],
+                'url'          => url('instructors/' . (int) $row['id']),
+            ];
+        }, $rows);
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     public static function find(int $userId): ?array
@@ -58,8 +116,7 @@ final class InstructorProfile
                 return null;
             }
 
-            $profile = ['headline_ar' => '', 'headline_en' => '', 'specialties_ar' => '',
-                        'specialties_en' => '', 'experience_ar' => '', 'experience_en' => ''];
+            $profile = ['headline_ar' => '', 'specialties_ar' => '', 'experience_ar' => ''];
 
             if (self::available()) {
                 $row = Database::fetch('SELECT * FROM nv_instructor_profiles WHERE user_id = ?', [$userId]);
@@ -121,13 +178,9 @@ final class InstructorProfile
         foreach ($rows as $row) {
             $items[] = [
                 'id'      => (int) $row['id'],
-                'title'   => locale() === 'ar'
-                    ? (string) $row['title_ar']
-                    : ((string) $row['title_en'] !== '' ? (string) $row['title_en'] : (string) $row['title_ar']),
+                'title'   => (string) $row['title_ar'],
                 'url'     => url('paths/' . (string) $row['slug']),
-                'summary' => locale() === 'ar'
-                    ? (string) $row['summary_ar']
-                    : ((string) $row['summary_en'] !== '' ? (string) $row['summary_en'] : (string) $row['summary_ar']),
+                'summary' => (string) $row['summary_ar'],
                 'count'   => (int) $row['course_count'],
                 'image'   => CourseMedia::pathCoverUrl((int) $row['id'], $row['image_path'] ?? null),
             ];
@@ -185,8 +238,7 @@ final class InstructorProfile
             return null;
         }
 
-        $profile = ['headline_ar' => '', 'headline_en' => '', 'specialties_ar' => '',
-                    'specialties_en' => '', 'experience_ar' => '', 'experience_en' => ''];
+        $profile = ['headline_ar' => '', 'specialties_ar' => '', 'experience_ar' => ''];
 
         if (self::available()) {
             try {
@@ -215,40 +267,33 @@ final class InstructorProfile
         $values = [];
 
         foreach (['headline', 'specialties'] as $field) {
-            foreach (['ar', 'en'] as $lang) {
-                $values[$field . '_' . $lang] = mb_substr(
-                    trim((string) ($input[$field . '_' . $lang] ?? '')),
-                    0,
-                    300
-                );
-            }
-        }
-
-        foreach (['ar', 'en'] as $lang) {
-            $values['experience_' . $lang] = mb_substr(
-                trim((string) ($input['experience_' . $lang] ?? '')),
+            $values[$field . '_ar'] = mb_substr(
+                trim((string) ($input[$field . '_ar'] ?? '')),
                 0,
-                1000
+                300
             );
         }
+
+        $values['experience_ar'] = mb_substr(
+            trim((string) ($input['experience_ar'] ?? '')),
+            0,
+            1000
+        );
 
         try {
             Database::execute(
                 'INSERT INTO nv_instructor_profiles
-                    (user_id, headline_ar, headline_en, specialties_ar, specialties_en, experience_ar, experience_en)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (user_id, headline_ar, specialties_ar, experience_ar)
+                 VALUES (?, ?, ?, ?)
                  ON DUPLICATE KEY UPDATE
-                    headline_ar = VALUES(headline_ar), headline_en = VALUES(headline_en),
-                    specialties_ar = VALUES(specialties_ar), specialties_en = VALUES(specialties_en),
-                    experience_ar = VALUES(experience_ar), experience_en = VALUES(experience_en)',
+                    headline_ar = VALUES(headline_ar),
+                    specialties_ar = VALUES(specialties_ar),
+                    experience_ar = VALUES(experience_ar)',
                 [
                     $userId,
                     $values['headline_ar'],
-                    $values['headline_en'],
                     $values['specialties_ar'],
-                    $values['specialties_en'],
                     $values['experience_ar'],
-                    $values['experience_en'],
                 ]
             );
         } catch (Throwable $exception) {

@@ -46,6 +46,7 @@
     var lessonCreateForm = document.getElementById('admin-lesson-create-form');
     var blockDialog = document.getElementById('admin-block-dialog');
     var blockForm = document.getElementById('admin-block-form');
+    var blockInlineStatus = blockForm ? blockForm.querySelector('[data-block-inline-status]') : null;
     var filesDialog = document.getElementById('admin-files-dialog');
     var filesInput = document.getElementById('admin-lesson-files');
     var filesList = document.getElementById('admin-files-list');
@@ -192,11 +193,7 @@
     }
 
     function displayTitle(item) {
-        var english = document.documentElement.lang === 'en';
-        var primary = english ? (item.title_en || '') : (item.title_ar || '');
-        var fallback = english ? (item.title_ar || '') : (item.title_en || '');
-
-        return primary || fallback;
+        return item.title_ar || '';
     }
 
     function load(silent) {
@@ -370,9 +367,7 @@
         if (lessonForm) {
             state.populating = true;
             setField(lessonForm, '[data-lesson-field="title_ar"]', lesson.title_ar);
-            setField(lessonForm, '[data-lesson-field="title_en"]', lesson.title_en);
             setField(lessonForm, '[data-lesson-field="description_ar"]', lesson.description_ar);
-            setField(lessonForm, '[data-lesson-field="description_en"]', lesson.description_en);
             setField(lessonForm, '[data-lesson-field="duration_seconds"]', lesson.duration_seconds !== null ? lesson.duration_seconds : '');
             setField(lessonForm, '[data-lesson-field="is_free"]', lesson.is_free);
             setField(lessonForm, '[data-lesson-field="is_visible"]', lesson.is_visible);
@@ -398,7 +393,7 @@
             node.setAttribute('data-block-id', String(block.id));
             node.setAttribute('data-block-type', block.type);
             node.querySelector('[data-field="type"]').textContent = blockTypeLabel(block.type);
-            node.querySelector('[data-field="title"]').textContent = block.title || block.title_ar || block.title_en || blockTypeLabel(block.type);
+            node.querySelector('[data-field="title"]').textContent = block.title || block.title_ar || blockTypeLabel(block.type);
             node.querySelector('[data-field="hidden"]').hidden = block.is_visible;
             node.querySelector('[data-field="meta"]').textContent = blockMeta(block);
             blockList.appendChild(node);
@@ -411,7 +406,8 @@
             youtube: labels.badgeYoutube,
             video: labels.badgeVideo,
             image: labels.badgeImage,
-            gallery: labels.badgeGallery
+            gallery: labels.badgeGallery,
+            meeting: labels.badgeMeeting
         };
 
         return map[type] || type;
@@ -419,11 +415,15 @@
 
     function blockMeta(block) {
         if (block.type === 'text') {
-            return plainText(block.body_ar || block.body_en || '').slice(0, 140);
+            return plainText(block.body_ar || '').slice(0, 140);
         }
 
         if (block.type === 'youtube') {
             return block.youtube_id || '';
+        }
+
+        if (block.type === 'meeting') {
+            return block.meeting_label || '';
         }
 
         if (block.type === 'video') {
@@ -438,6 +438,41 @@
         wrapper.innerHTML = html;
 
         return (wrapper.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+
+    function syncMeetingFields() {
+        if (!blockForm) {
+            return;
+        }
+
+        var provider = blockForm.querySelector('[data-block-field="meeting_provider"]');
+        var hint = blockForm.querySelector('[data-meeting-hint]');
+        var urlField = blockForm.querySelector('[data-block-field="meeting_url"]');
+
+        if (!provider || !urlField) {
+            return;
+        }
+
+        var chosen = provider.value === 'zoom' || provider.value === 'meet';
+        urlField.disabled = !chosen;
+        urlField.placeholder = !chosen
+            ? labels.meetingChoose
+            : (provider.value === 'zoom' ? labels.meetingUrlZoom : labels.meetingUrlMeet);
+
+        /* Switching platform clears a link that belongs to the other host. */
+        if (chosen && urlField.value) {
+            var ok = provider.value === 'zoom'
+                ? /^https:\/\/([a-z0-9-]+\.)*zoom\.us\//i.test(urlField.value)
+                : /^https:\/\/meet\.google\.com\//i.test(urlField.value);
+
+            if (!ok) {
+                urlField.value = '';
+            }
+        }
+
+        if (hint) {
+            hint.textContent = labels.meetingHint;
+        }
     }
 
     function setField(formEl, selector, value) {
@@ -538,7 +573,8 @@
 
         var $ = window.jQuery;
 
-        ['body_ar', 'body_en'].forEach(function (field) {
+        (function () {
+            var field = 'body_ar';
             var element = blockForm.querySelector('[data-block-field="' + field + '"]');
 
             if (!element) {
@@ -546,7 +582,7 @@
             }
 
             $(element).trumbowyg({
-                lang: document.documentElement.lang === 'ar' ? 'ar' : undefined,
+                lang: 'ar',
                 btns: [
                     ['viewHTML'],
                     ['undo', 'redo'],
@@ -576,16 +612,13 @@
                 maxHeight: 460
             });
 
-            // Keep each editor's writing direction tied to its language so
-            // English bodies are not rendered inside an RTL paragraph.
-            var direction = field === 'body_en' ? 'ltr' : 'rtl';
             var $box = $(element).closest('.trumbowyg-box');
 
             if ($box.length) {
-                $box.attr('dir', direction);
-                $box.find('.trumbowyg-editor').attr('dir', direction);
+                $box.attr('dir', 'rtl');
+                $box.find('.trumbowyg-editor').attr('dir', 'rtl');
             }
-        });
+        })();
 
         state.editorsReady = true;
     }
@@ -704,16 +737,7 @@
                 captionAr.setAttribute('data-caption-field', 'ar');
                 captionAr.value = chosen[Number(file.id)] ? (chosen[Number(file.id)].caption_ar || '') : '';
 
-                var captionEn = document.createElement('input');
-                captionEn.type = 'text';
-                captionEn.maxLength = 300;
-                captionEn.placeholder = labels.captionEn || '';
-                captionEn.setAttribute('data-caption-field', 'en');
-                captionEn.dir = 'ltr';
-                captionEn.value = chosen[Number(file.id)] ? (chosen[Number(file.id)].caption_en || '') : '';
-
                 captions.appendChild(captionAr);
-                captions.appendChild(captionEn);
                 label.appendChild(checkbox);
                 label.appendChild(img);
                 label.appendChild(name);
@@ -736,6 +760,7 @@
             return;
         }
 
+        state.filesLesson = Number(lesson.id);
         ensureEditors();
         state.editingBlock = block ? Number(block.id) : null;
         state.blockType = type || (block ? block.type : 'text');
@@ -745,11 +770,15 @@
             panel.hidden = panel.getAttribute('data-block-panel') !== state.blockType;
         });
 
-        blockForm.querySelector('[data-block-field="type"]').value = state.blockType;
+        setField(blockForm, '[data-block-field="type"]', state.blockType);
         setField(blockForm, '[data-block-field="title_ar"]', block ? block.title_ar : '');
-        setField(blockForm, '[data-block-field="title_en"]', block ? block.title_en : '');
         setField(blockForm, '[data-block-field="youtube_url"]', '');
+        setField(blockForm, '[data-block-field="meeting_provider"]',
+            block && block.type === 'meeting' ? block.meeting_provider : '');
+        setField(blockForm, '[data-block-field="meeting_url"]',
+            block && block.type === 'meeting' ? block.meeting_url : '');
         setField(blockForm, '[data-block-field="is_visible"]', block ? block.is_visible : true);
+        syncMeetingFields();
 
         var dialogTitle = blockDialog.querySelector('.auth-card-title');
         var typeLabel = blockDialog.querySelector('[data-block-type-label]');
@@ -763,7 +792,6 @@
         }
 
         setEditorHtml('body_ar', block ? block.body_ar : '');
-        setEditorHtml('body_en', block ? block.body_en : '');
 
         var videoSelect = blockForm.querySelector('[data-block-field="file_id"]');
         fillSelect(videoSelect, videoFiles(lesson), labels.chooseVideo);
@@ -813,14 +841,17 @@
         data.append('_token', csrf);
         data.append('type', state.blockType);
         data.append('title_ar', blockForm.querySelector('[data-block-field="title_ar"]').value || '');
-        data.append('title_en', blockForm.querySelector('[data-block-field="title_en"]').value || '');
         data.append('is_visible', blockForm.querySelector('[data-block-field="is_visible"]').checked ? '1' : '0');
 
         if (state.blockType === 'text') {
             data.append('body_ar', editorHtml('body_ar'));
-            data.append('body_en', editorHtml('body_en'));
         } else if (state.blockType === 'youtube') {
             data.append('youtube_url', blockForm.querySelector('[data-block-field="youtube_url"]').value || '');
+        } else if (state.blockType === 'meeting') {
+            data.append('meeting_provider',
+                blockForm.querySelector('[data-block-field="meeting_provider"]').value || '');
+            data.append('meeting_url',
+                blockForm.querySelector('[data-block-field="meeting_url"]').value || '');
         } else if (state.blockType === 'video') {
             data.append('file_id', blockForm.querySelector('[data-block-field="file_id"]').value || '');
         } else {
@@ -833,11 +864,9 @@
 
                 var label = checkbox.closest('.builder-image-option');
                 var captionAr = label.querySelector('[data-caption-field="ar"]');
-                var captionEn = label.querySelector('[data-caption-field="en"]');
 
                 data.append('images[' + index + '][file_id]', checkbox.getAttribute('data-image-id'));
                 data.append('images[' + index + '][caption_ar]', captionAr ? captionAr.value : '');
-                data.append('images[' + index + '][caption_en]', captionEn ? captionEn.value : '');
                 index++;
             });
         }
@@ -905,9 +934,7 @@
         state.editingSection = section ? Number(section.id) : null;
 
         setField(sectionForm, '[data-section-field="title_ar"]', section ? section.title_ar : '');
-        setField(sectionForm, '[data-section-field="title_en"]', section ? section.title_en : '');
         setField(sectionForm, '[data-section-field="summary_ar"]', section ? section.summary_ar : '');
-        setField(sectionForm, '[data-section-field="summary_en"]', section ? section.summary_en : '');
 
         var title = sectionDialog.querySelector('[data-section-title]');
         var submit = sectionForm.querySelector('[data-role="section-submit"]');
@@ -1559,18 +1586,36 @@
         uploadBadge.hidden = parts.length === 0;
         uploadBadge.textContent = parts.join(' · ');
         uploadBadge.className = 'admin-upload-badge' + (failed > 0 ? ' is-warning' : '');
+        updateInlineStatus();
     }
 
     function enqueueFiles() {
-        var files = filesInput.files;
-        var lessonId = Number(state.filesLesson);
+        enqueueFileList(filesInput.files, Number(state.filesLesson), false);
+        filesInput.value = '';
+    }
 
+    function enqueueInlineFiles(event) {
+        var input = event.currentTarget;
+        var lesson = currentLesson();
+
+        if (!input || !lesson) {
+            return;
+        }
+
+        enqueueFileList(input.files, Number(lesson.id), true);
+        input.value = '';
+    }
+
+    function enqueueFileList(files, lessonId, inline) {
         if (!files || files.length === 0 || !lessonId) {
             return;
         }
 
         var lesson = findLessonById(lessonId);
         var pendingNames = {};
+
+        state.filesLesson = lessonId;
+        state.filesStale[lessonId] = true;
 
         Array.prototype.forEach.call(files, function (file) {
             var name = String(file.name || 'file');
@@ -1607,14 +1652,56 @@
                 error: '',
                 uncertain: false,
                 baselineMatches: baseline,
+                inline: inline === true,
                 xhr: null
             });
         });
 
-        filesInput.value = '';
         renderUploadQueue();
         updateUploadBadge();
+        updateInlineStatus();
         pumpUploads();
+    }
+
+    function updateInlineStatus() {
+        if (!blockInlineStatus) {
+            return;
+        }
+
+        var lessonId = Number(state.filesLesson);
+        var items = state.uploads.filter(function (item) {
+            return item.inline === true && Number(item.lessonId) === lessonId;
+        });
+
+        if (items.length === 0 || !blockDialog || !blockDialog.open) {
+            blockInlineStatus.hidden = true;
+            blockInlineStatus.textContent = '';
+            return;
+        }
+
+        var active = 0;
+        var failed = 0;
+        var ready = 0;
+
+        items.forEach(function (item) {
+            if (item.status === 'failed') {
+                failed++;
+            } else if (item.status === 'ready') {
+                ready++;
+            } else {
+                active++;
+            }
+        });
+
+        blockInlineStatus.hidden = active === 0 && failed === 0 && ready === 0;
+
+        if (active > 0) {
+            blockInlineStatus.textContent = formatCount(labels.blockInlineUploading, active);
+        } else if (failed > 0) {
+            blockInlineStatus.textContent = formatCount(labels.blockInlineFailed, failed);
+        } else if (ready > 0) {
+            blockInlineStatus.textContent = formatCount(labels.blockInlineReady, ready);
+        }
     }
 
     function pumpUploads() {
@@ -1650,6 +1737,11 @@
 
         var data = formData();
         var xhr = new XMLHttpRequest();
+
+        if (item.kind === 'video' && item.size > 8 * 1024 * 1024) {
+            uploadChunked(item);
+            return;
+        }
 
         data.append('files[]', item.file, item.name);
         item.xhr = xhr;
@@ -1715,6 +1807,118 @@
         };
 
         xhr.send(data);
+    }
+
+    function chunkedPost(url, data, onProgress) {
+        return new Promise(function (resolve) {
+            var xhr = new XMLHttpRequest();
+
+            xhr.open('POST', url);
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+
+            if (onProgress) {
+                xhr.upload.onprogress = onProgress;
+            }
+
+            xhr.onload = function () {
+                var payload = null;
+
+                try {
+                    payload = JSON.parse(xhr.responseText);
+                } catch (e) {
+                    payload = null;
+                }
+
+                if (!payload) {
+                    payload = { ok: false, status: xhr.status, error: { message: labels.uploadFailed } };
+                }
+
+                payload.httpStatus = xhr.status;
+                resolve(payload);
+            };
+
+            xhr.onerror = function () {
+                resolve({ ok: false, network: true, error: { message: labels.uploadFailed } });
+            };
+
+            xhr.send(data);
+        });
+    }
+
+    function uploadChunked(item) {
+        var base = writeBase + '/lessons/' + encodeURIComponent(item.lessonId) + '/uploads/';
+        var chunkSize = 4 * 1024 * 1024;
+        var total = Math.max(1, item.size);
+        var token = '';
+
+        chunkedPost(base + 'init', formData({
+            name: item.name,
+            size: item.size,
+            type: item.file.type || ''
+        })).then(function (payload) {
+            var initData = payload && payload.data ? payload.data : {};
+            var tokenValue = initData.token || payload.token || '';
+
+            if (!payload.ok || !tokenValue) {
+                throw new Error(apiMessage(payload, labels.uploadFailed));
+            }
+
+            token = tokenValue;
+            chunkSize = Math.max(65536, parseInt(initData.chunk_size, 10) || chunkSize);
+
+            var chunks = Math.ceil(item.size / chunkSize);
+            var index = 0;
+
+            function sendNext() {
+                if (index >= chunks) {
+                    return chunkedPost(base + 'complete', formData({ token: token }));
+                }
+
+                var start = index * chunkSize;
+                var blob = item.file.slice(start, Math.min(item.size, start + chunkSize));
+                var data = formData({ token: token, index: index });
+
+                data.append('chunk', blob, 'chunk-' + index);
+
+                return chunkedPost(base + 'chunk', data, function (event) {
+                    if (!event.lengthComputable) {
+                        return;
+                    }
+
+                    item.progress = Math.round(((start + event.loaded) / total) * 100);
+                    patchUploadProgress(item);
+                }).then(function (result) {
+                    if (!result.ok) {
+                        throw new Error(apiMessage(result, labels.uploadFailed));
+                    }
+
+                    index++;
+                    item.progress = Math.round((index / chunks) * 100);
+                    patchUploadProgress(item);
+
+                    return sendNext();
+                });
+            }
+
+            return sendNext();
+        }).then(function (payload) {
+            if (payload && payload.ok) {
+                markUploadReady(item);
+                settleUpload(item);
+                return;
+            }
+
+            if (payload && payload.network) {
+                verifyUpload(item);
+                return;
+            }
+
+            failUpload(item, apiMessage(payload, labels.uploadFailed), false);
+            settleUpload(item);
+        }).catch(function (error) {
+            failUpload(item, error && error.message ? error.message : labels.uploadFailed, false);
+            settleUpload(item);
+        });
     }
 
     function markUploadReady(item) {
@@ -1855,6 +2059,55 @@
         return null;
     }
 
+    function refreshBlockPickers(lesson) {
+        if (!blockForm || !blockDialog || !blockDialog.open || !lesson) {
+            return;
+        }
+
+        var videoSelect = blockForm.querySelector('[data-block-field="file_id"]');
+        var currentVideo = videoSelect ? videoSelect.value : '';
+        fillSelect(videoSelect, videoFiles(lesson), labels.chooseVideo);
+
+        if (currentVideo !== '') {
+            videoSelect.value = currentVideo;
+        }
+
+        var chosen = {};
+        blockForm.querySelectorAll('[data-image-picker] input[type="checkbox"]:checked').forEach(function (checkbox) {
+            var caption = checkbox.closest('label')
+                ? checkbox.closest('label').querySelector('[data-caption-field]')
+                : null;
+            chosen[checkbox.getAttribute('data-image-id')] = caption ? caption.value : '';
+        });
+
+        var insert = blockForm.querySelector('[data-insert-image-for]');
+        var currentInsert = insert ? insert.value : '';
+
+        fillInsertImageSelects(lesson);
+        fillImagePicker(lesson, null);
+
+        if (insert && currentInsert !== '') {
+            insert.value = currentInsert;
+        }
+
+        Object.keys(chosen).forEach(function (id) {
+            var checkbox = blockForm.querySelector('[data-image-id="' + id + '"]');
+
+            if (!checkbox) {
+                return;
+            }
+
+            checkbox.checked = true;
+            var caption = checkbox.closest('label')
+                ? checkbox.closest('label').querySelector('[data-caption-field]')
+                : null;
+
+            if (caption) {
+                caption.value = chosen[id];
+            }
+        });
+    }
+
     function refreshFilesFromServer() {
         var lessonId = Number(state.filesLesson);
 
@@ -1876,9 +2129,11 @@
             if (lessonId === Number(state.filesLesson)) {
                 delete state.filesStale[lessonId];
 
-                if (filesDialog.open) {
+                if (filesDialog && filesDialog.open) {
                     renderFiles();
                 }
+
+                refreshBlockPickers(lesson);
             }
 
             return true;
@@ -1888,13 +2143,16 @@
     }
 
     function scheduleUploadRefresh() {
-        if (!state.filesStale[state.filesLesson] || !filesDialog.open) {
+        var dialogOpen = (filesDialog && filesDialog.open)
+            || (blockDialog && blockDialog.open);
+
+        if (!state.filesStale[state.filesLesson] || !dialogOpen) {
             return;
         }
 
         window.clearTimeout(state.uploadRefreshTimer);
         state.uploadRefreshTimer = window.setTimeout(function () {
-            if (filesDialog.open) {
+            if ((filesDialog && filesDialog.open) || (blockDialog && blockDialog.open)) {
                 refreshFilesFromServer();
             }
         }, 250);
@@ -2132,10 +2390,24 @@
 
         if (blockForm) {
             blockForm.addEventListener('submit', submitBlock);
+
+            var meetingProvider = blockForm.querySelector('[data-block-field="meeting_provider"]');
+
+            if (meetingProvider) {
+                meetingProvider.addEventListener('change', syncMeetingFields);
+            }
         }
 
         if (filesInput) {
             filesInput.addEventListener('change', enqueueFiles);
+        }
+
+        root.querySelectorAll('[data-block-upload]').forEach(function (input) {
+            input.addEventListener('change', enqueueInlineFiles);
+        });
+
+        if (blockDialog) {
+            blockDialog.addEventListener('close', updateInlineStatus);
         }
 
         if (libraryInput) {

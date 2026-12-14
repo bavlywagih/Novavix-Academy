@@ -95,7 +95,7 @@ final class AccountController extends Controller
             return $this->redirect(url('login'));
         }
 
-        $roleLabel = locale() === 'ar' ? $role['label_ar'] : $role['label_en'];
+        $roleLabel = (string) $role['label_ar'];
         $old      = $old ?? [
             'first_name' => (string) $user['first_name'],
             'last_name'  => (string) $user['last_name'],

@@ -146,6 +146,10 @@ $progressPct   = $progress !== null ? (int) $progress['percent'] : 0;
                                 <small class="course-discount-note"><?= e(__('course_public.discount_until', ['date' => $course['discount_until']])) ?></small>
                             <?php endif; ?>
                         </p>
+                    <?php elseif ($course['price_unavailable_reason'] === 'sales_paused'): ?>
+                        <p><?= e(__('course_public.sales_paused')) ?></p>
+                    <?php elseif ($course['price_unavailable_reason'] === 'enrollment_closed'): ?>
+                        <p><?= e(__('course_public.enrollment_closed')) ?></p>
                     <?php else: ?>
                         <p><?= e(__('student.course_detail.price_unavailable')) ?></p>
                     <?php endif; ?>
@@ -165,6 +169,11 @@ $progressPct   = $progress !== null ? (int) $progress['percent'] : 0;
                         </div>
                     <?php endif; ?>
                 <?php endif; ?>
+            <?php elseif (!$course['enrollment_open'] || !$course['sales_enabled']): ?>
+                <div class="course-enroll-copy">
+                    <strong><?= e(__('student.course_detail.enroll')) ?></strong>
+                    <p><?= e($course['sales_enabled'] ? __('course_public.enrollment_closed') : __('course_public.sales_paused')) ?></p>
+                </div>
             <?php elseif ($student['authenticated']): ?>
                 <div class="course-enroll-copy">
                     <strong><?= e(__('student.course_detail.enroll')) ?></strong>

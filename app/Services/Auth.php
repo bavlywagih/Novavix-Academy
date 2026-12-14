@@ -56,7 +56,7 @@ final class Auth
         }
 
         $row = Database::fetch(
-            'SELECT u.*, r.name AS role_name, r.label_ar AS role_label_ar, r.label_en AS role_label_en
+            'SELECT u.*, r.name AS role_name, r.label_ar AS role_label_ar
              FROM nv_users u
              JOIN nv_roles r ON r.id = u.role_id
              WHERE u.id = ?',
@@ -117,7 +117,7 @@ final class Auth
     }
 
     /**
-     * @return array{name: string, label_ar: string, label_en: string}|null
+     * @return array{name: string, label_ar: string}|null
      */
     public static function role(): ?array
     {
@@ -129,7 +129,6 @@ final class Auth
         return [
             'name'     => (string) $user['role_name'],
             'label_ar' => (string) $user['role_label_ar'],
-            'label_en' => (string) $user['role_label_en'],
         ];
     }
 
@@ -221,7 +220,7 @@ final class Auth
         }
 
         $row = Database::fetch(
-            'SELECT u.*, r.name AS role_name, r.label_ar AS role_label_ar, r.label_en AS role_label_en
+            'SELECT u.*, r.name AS role_name, r.label_ar AS role_label_ar
              FROM nv_users u
              JOIN nv_roles r ON r.id = u.role_id
              WHERE u.email = ?',
@@ -271,7 +270,7 @@ final class Auth
     public static function loginById(int $userId): bool
     {
         $row = Database::fetch(
-            'SELECT u.*, r.name AS role_name, r.label_ar AS role_label_ar, r.label_en AS role_label_en
+            'SELECT u.*, r.name AS role_name, r.label_ar AS role_label_ar
              FROM nv_users u
              JOIN nv_roles r ON r.id = u.role_id
              WHERE u.id = ? AND u.status = ?',

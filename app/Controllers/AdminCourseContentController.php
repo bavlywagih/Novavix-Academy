@@ -10,6 +10,7 @@ use App\Core\Response;
 use App\Services\AdminCourseContent;
 use App\Services\Auth;
 use App\Services\CourseBlocks;
+use App\Services\ChunkedUpload;
 use Throwable;
 
 /**
@@ -191,6 +192,68 @@ final class AdminCourseContentController extends Controller
     }
 
     /** @param array<string, string> $params */
+    public function uploadChunkInit(array $params): Response
+    {
+        return $this->write($params, static function (int $actorId, int $courseId) use ($params): array {
+            $result = ChunkedUpload::init(
+                $actorId,
+                $courseId,
+                (int) ($params['lessonId'] ?? 0),
+                [
+                    'name' => Request::post('name', ''),
+                    'size' => Request::post('size', 0),
+                    'type' => Request::post('type', ''),
+                ]
+            );
+
+            if (($result['ok'] ?? false) === true) {
+                return [
+                    'ok'      => true,
+                    'changed' => false,
+                    'data'    => [
+                        'token'      => (string) ($result['token'] ?? ''),
+                        'chunk_size' => (int) ($result['chunk_size'] ?? 0),
+                    ],
+                ];
+            }
+
+            return $result;
+        });
+    }
+
+    /** @param array<string, string> $params */
+    public function uploadChunk(array $params): Response
+    {
+        return $this->write($params, static function (int $actorId, int $courseId) use ($params): array {
+            $file = isset($_FILES['chunk']) && is_array($_FILES['chunk']) ? $_FILES['chunk'] : [];
+
+            return ChunkedUpload::chunk(
+                $actorId,
+                $courseId,
+                (int) ($params['lessonId'] ?? 0),
+                [
+                    'token' => Request::post('token', ''),
+                    'index' => Request::post('index', -1),
+                ],
+                $file
+            );
+        });
+    }
+
+    /** @param array<string, string> $params */
+    public function uploadChunkComplete(array $params): Response
+    {
+        return $this->write($params, static function (int $actorId, int $courseId) use ($params): array {
+            return ChunkedUpload::complete(
+                $actorId,
+                $courseId,
+                (int) ($params['lessonId'] ?? 0),
+                ['token' => Request::post('token', '')]
+            );
+        });
+    }
+
+    /** @param array<string, string> $params */
     public function deleteFile(array $params): Response
     {
         return $this->write($params, static function (int $actorId, int $courseId) use ($params): array {
@@ -277,9 +340,15 @@ final class AdminCourseContentController extends Controller
             return $this->failure($result);
         }
 
+        $data = ['changed' => (bool) ($result['changed'] ?? true), 'id' => (int) ($result['id'] ?? 0)];
+
+        if (isset($result['data']) && is_array($result['data'])) {
+            $data = array_merge($data, $result['data']);
+        }
+
         return $this->json([
             'ok'   => true,
-            'data' => ['changed' => (bool) ($result['changed'] ?? true), 'id' => (int) ($result['id'] ?? 0)],
+            'data' => $data,
             'message' => (bool) ($result['changed'] ?? true)
                 ? (string) __('admin.course_content.actions.saved')
                 : (string) __('admin.course_content.actions.no_change'),
@@ -289,10 +358,20 @@ final class AdminCourseContentController extends Controller
     /** @param array<string, mixed> $result */
     private function failure(array $result): Response
     {
-        $reason = (string) ($result['reason'] ?? '');
+        $reason = (string) ($result['reason'] ?? $result['error'] ?? '');
 
         if ($reason === 'not_found' || $reason === 'unavailable') {
             return $this->jsonError('not_found', __('admin.course_content.errors.not_found'), 404);
+        }
+
+        if ($reason === 'server' || $reason === 'storage') {
+            return $this->jsonError('server_error', __('admin.course_content.errors.server'), 500);
+        }
+
+        if ($reason === 'chunk' || $reason === 'index' || $reason === 'incomplete'
+            || $reason === 'invalid'
+        ) {
+            return $this->jsonError('validation', __('admin.course_content.errors.validation'), 422);
         }
 
         if ($reason === 'stale_session') {
@@ -347,6 +426,7 @@ final class AdminCourseContentController extends Controller
             'invalid_option'    => 'admin.course_content.errors.invalid_option',
             'invalid_duration'  => 'admin.course_content.errors.invalid_duration',
             'invalid_video'     => 'admin.course_content.errors.invalid_video',
+            'invalid_meeting_url' => 'admin.course_content.errors.invalid_meeting_url',
             'invalid_type'      => 'admin.course_content.errors.invalid_type',
             'invalid_image'     => 'admin.course_content.errors.invalid_image',
             'image_too_large'   => 'admin.course_content.errors.image_too_large',
@@ -368,9 +448,7 @@ final class AdminCourseContentController extends Controller
     {
         return [
             'title_ar'   => Request::post('title_ar', ''),
-            'title_en'   => Request::post('title_en', ''),
             'summary_ar' => Request::post('summary_ar', ''),
-            'summary_en' => Request::post('summary_en', ''),
         ];
     }
 
@@ -379,9 +457,7 @@ final class AdminCourseContentController extends Controller
     {
         return [
             'title_ar'         => Request::post('title_ar', ''),
-            'title_en'         => Request::post('title_en', ''),
             'description_ar'   => Request::post('description_ar', ''),
-            'description_en'   => Request::post('description_en', ''),
             'content'          => Request::post('content', ''),
             'content_type'     => Request::post('content_type', 'text'),
             'duration_seconds' => Request::post('duration_seconds', ''),
@@ -398,10 +474,10 @@ final class AdminCourseContentController extends Controller
         return [
             'type'        => Request::post('type', 'text'),
             'title_ar'    => Request::post('title_ar', ''),
-            'title_en'    => Request::post('title_en', ''),
             'body_ar'     => Request::post('body_ar', ''),
-            'body_en'     => Request::post('body_en', ''),
             'youtube_url' => Request::post('youtube_url', ''),
+            'meeting_provider' => Request::post('meeting_provider', ''),
+            'meeting_url' => Request::post('meeting_url', ''),
             'file_id'     => Request::post('file_id', ''),
             'is_visible'  => Request::post('is_visible', '1'),
             'images'      => is_array($images) ? array_slice(array_values($images), 0, CourseBlocks::MAX_GALLERY) : [],

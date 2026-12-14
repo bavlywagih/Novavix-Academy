@@ -82,7 +82,6 @@ final class AdminPolicy
             'SELECT u.id, u.role_id, u.status, u.session_version,
                     r.name AS role_name,
                     r.label_ar AS role_label_ar,
-                    r.label_en AS role_label_en,
                     r.is_system AS role_is_system
              FROM nv_users u
              LEFT JOIN nv_roles r ON r.id = u.role_id
@@ -489,7 +488,7 @@ final class AdminPolicy
             // lockWriteContext().
             $rolePlaceholders = implode(', ', array_fill(0, count($roleIds), '?'));
             $roleRows = Database::fetchAll(
-                'SELECT id, name, label_ar, label_en, is_system
+                'SELECT id, name, label_ar, is_system
                  FROM nv_roles
                  WHERE id IN (' . $rolePlaceholders . ')
                  ORDER BY id ASC',
@@ -515,7 +514,6 @@ final class AdminPolicy
                 'session_version' => (int) $row['session_version'],
                 'role_name'       => $role === null ? null : (string) $role['name'],
                 'role_label_ar'   => $role === null ? null : (string) $role['label_ar'],
-                'role_label_en'   => $role === null ? null : (string) $role['label_en'],
                 'role_is_system'  => $role === null ? null : (int) $role['is_system'],
             ];
         }
@@ -591,7 +589,7 @@ final class AdminPolicy
 
         if ($roleId > 0) {
             $role = Database::fetch(
-                'SELECT id, name, label_ar, label_en, is_system
+                'SELECT id, name, label_ar, is_system
                  FROM nv_roles
                  WHERE id = ?
                  FOR UPDATE',
@@ -602,7 +600,6 @@ final class AdminPolicy
         if ($role === null) {
             $users[$actorUserId]['role_name']      = null;
             $users[$actorUserId]['role_label_ar']  = null;
-            $users[$actorUserId]['role_label_en']  = null;
             $users[$actorUserId]['role_is_system'] = null;
 
             return [
@@ -615,7 +612,6 @@ final class AdminPolicy
 
         $actor['role_name']      = (string) $role['name'];
         $actor['role_label_ar']  = (string) $role['label_ar'];
-        $actor['role_label_en']  = (string) $role['label_en'];
         $actor['role_is_system'] = (int) $role['is_system'];
         $users[$actorUserId]     = $actor;
 

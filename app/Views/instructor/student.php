@@ -9,12 +9,7 @@ $student   = (array) ($detail['student'] ?? []);
 $courses   = (array) ($detail['courses'] ?? []);
 $assignments = (array) ($detail['assignments'] ?? []);
 $metrics   = (array) ($detail['metrics'] ?? []);
-$localized = static function (array $row, string $field): string {
-    $ar = (string) ($row[$field . '_ar'] ?? '');
-    $en = (string) ($row[$field . '_en'] ?? '');
-
-    return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-};
+$localized = static fn (array $row, string $field): string => (string) ($row[$field . '_ar'] ?? '');
 $fmtDate = static function ($value): string {
     if ($value === null || $value === '') {
         return '';

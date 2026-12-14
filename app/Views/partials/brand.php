@@ -34,7 +34,7 @@ if (!function_exists('nv_brand_lockup')) {
     {
         $mark = nv_logo_mark($compact ? 32 : 38);
 
-        $text = '<span class="brand-text" lang="en" dir="ltr">'
+        $text = '<span class="brand-text" dir="ltr">'
             . '<span class="brand-word">NOVAVIX</span>'
             . '<span class="brand-sub">ACADEMY</span>'
             . '</span>';

@@ -1,0 +1,112 @@
+/* =====================================================================
+   Phase 21 — site-wide touch and visual ergonomics
+   ---------------------------------------------------------------------
+   Every rule here was written against the numbers the responsive sweep
+   (tests/phase21-sweep-ui.js) measured in Chrome at 320px, not guessed.
+   Desktop layout is untouched: the whole file sits in a phone media query.
+   ===================================================================== */
+
+@media (max-width: 640px) {
+    /* --- Real controls: Bootstrap ships 38px inputs and 31px small buttons --- */
+    .form-control,
+    .form-select,
+    .btn,
+    .btn-sm,
+    .form-control-sm,
+    .form-select-sm,
+    .lesson-complete-btn,
+    .path-step-link,
+    .checkout-request-form .btn {
+        min-height: 44px;
+    }
+
+    textarea.form-control {
+        min-height: 88px;
+    }
+
+    /* --- 13px checkboxes are a miss target for a thumb ---
+       The element selector alone lost to the component rules that pin boxes at
+       16–18px (admin rows, player toolbar, Bootstrap's .form-check-input), so the
+       same selectors are repeated here. min-width keeps the glyph from being
+       squeezed by a flex parent. */
+    input[type="checkbox"],
+    input[type="radio"],
+    .form-check-input,
+    .admin-check input[type="checkbox"],
+    .admin-picker-row input[type="checkbox"],
+    .player-tool-check input {
+        width: 22px;
+        min-width: 22px;
+        height: 22px;
+        min-height: 22px;
+    }
+
+    /* The "add block" picker is a bare <select> inside a flex row. */
+    .builder-add-block select,
+    #builder-block-type {
+        min-height: 44px;
+    }
+
+    /* --- Button-like affordances that are not .btn (already flex-centred) --- */
+    .brand-link,
+    .icon-btn,
+    .builder-icon-btn,
+    .code-lab-icon-btn,
+    .lesson-bookmark-btn,
+    .builder-section-toggle,
+    .builder-add-lesson,
+    .admin-filter-tab,
+    .student-tab,
+    .student-filter,
+    .student-orders-filter,
+    .search-tab,
+    .course-chip,
+    .search-recent-chip,
+    .admin-page-btn,
+    .admin-page-num,
+    .link-btn,
+    .path-card-link,
+    .auth-back {
+        min-height: 44px;
+    }
+
+    .brand-link {
+        min-width: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    /* Code Lab tabs are block-level, so their label would sit at the top of a
+       44px box; flex keeps it centred without changing the tab strip width. */
+    .code-lab-tab {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+    }
+
+    /* --- Text links: padding grows the tap box and keeps the label centred --- */
+    .admin-user-name,
+    .insight-student-name,
+    .insight-course-link,
+    .student-block-link,
+    .home-rail-more,
+    .home-hero-link,
+    .lesson-progress-link,
+    .student-mini-title,
+    .footer-dev,
+    .course-breadcrumb a,
+    .auth-inline a,
+    .auth-switch a,
+    .student-courses a.course-card-link,
+    .student-last-activity a,
+    .admin-orders-table td a {
+        padding-block: 10px;
+    }
+
+    /* The hero line is one text row, so a full 10px would push the paragraph;
+       6px brings the certificate link to 34px without reflowing the card. */
+    .student-last-activity a {
+        padding-block: 6px;
+    }
+}

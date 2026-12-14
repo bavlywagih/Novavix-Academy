@@ -18,15 +18,222 @@
 
     function initCheckout(form) {
         var endpoint = attr(form, 'data-endpoint');
+        var couponEndpoint = attr(form, 'data-coupon-endpoint');
         var labelError = attr(form, 'data-error');
         var labelRequired = attr(form, 'data-label-required');
+        var labelCouponApplied = attr(form, 'data-label-coupon-applied');
         var submit = form.querySelector('[data-checkout-submit]');
         var submitLabel = submit ? submit.textContent : '';
         var busy = false;
         var errorBox = null;
 
+        var couponInput = form.querySelector('[data-coupon-input]');
+        var couponApply = form.querySelector('[data-coupon-apply]');
+        var couponRemove = form.querySelector('[data-coupon-remove]');
+        var couponStatus = form.querySelector('[data-coupon-status]');
+        var totalEl = form.querySelector('[data-checkout-total]')
+            || document.querySelector('[data-checkout-total]');
+        var discountRow = document.querySelector('[data-checkout-discount-row]');
+        var discountEl = document.querySelector('[data-checkout-discount]');
+        var baseRow = document.querySelector('[data-checkout-base-row]');
+        var baseEl = document.querySelector('[data-checkout-base]');
+        var baseTotal = attr(form, 'data-base-total');
+        var labelCouponChecking = attr(form, 'data-label-coupon-checking');
+        var labelCouponRemoved = attr(form, 'data-label-coupon-removed');
+        var couponBusy = false;
+        var appliedCode = '';
+
         if (endpoint === '') {
             return;
+        }
+
+        function setCouponStatus(message, isError) {
+            if (!couponStatus) {
+                return;
+            }
+
+            couponStatus.textContent = message;
+            couponStatus.classList.toggle('is-error', !!isError);
+            couponStatus.classList.toggle('is-success', message !== '' && !isError);
+            couponStatus.hidden = message === '';
+        }
+
+        function setCouponTone(isError) {
+            if (!couponStatus) {
+                return;
+            }
+
+            couponStatus.classList.remove('is-error', 'is-success');
+
+            if (isError) {
+                couponStatus.classList.add('is-error');
+            }
+        }
+
+        function showRemove(show) {
+            if (couponRemove) {
+                couponRemove.hidden = !show;
+            }
+        }
+
+        /**
+         * Back to the untouched server-rendered total. Only the server response
+         * may ever set a discounted total.
+         */
+        function resetCouponTotals() {
+            appliedCode = '';
+
+            if (totalEl && baseTotal !== '') {
+                totalEl.textContent = baseTotal;
+            }
+
+            if (discountRow) {
+                discountRow.hidden = true;
+            }
+
+            if (discountEl) {
+                discountEl.textContent = '';
+            }
+
+            if (baseRow) {
+                baseRow.hidden = true;
+            }
+
+            showRemove(false);
+        }
+
+        function applyCoupon() {
+            if (!couponEndpoint || !couponInput || couponBusy) {
+                return;
+            }
+
+            var code = String(couponInput.value || '').trim();
+
+            if (code === '') {
+                resetCouponTotals();
+                setCouponStatus('', false);
+                return;
+            }
+
+            couponBusy = true;
+            form.setAttribute('aria-busy', 'true');
+
+            if (couponApply) {
+                couponApply.disabled = true;
+            }
+
+            if (couponInput) {
+                couponInput.readOnly = true;
+            }
+
+            setCouponStatus(labelCouponChecking, false);
+            setCouponTone(false);
+
+            jsonFetch(couponEndpoint, {
+                method: 'POST',
+                body: new FormData(form),
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            })
+                .then(function (result) {
+                    var payload = result.payload || {};
+                    var data = payload.data || {};
+
+                    if (result.status === 200 && payload.ok === true && data.valid === true) {
+                        var finalDisplay = String(data.final_display || data.total || '');
+                        var discountDisplay = String(data.discount_display || data.discount || '');
+                        var originalDisplay = String(data.original_display || baseTotal);
+
+                        if (totalEl && finalDisplay !== '') {
+                            totalEl.textContent = finalDisplay;
+                        }
+
+                        if (discountRow && discountEl) {
+                            discountEl.textContent = '- ' + discountDisplay;
+                            discountRow.hidden = false;
+                        }
+
+                        if (baseRow && baseEl) {
+                            baseEl.textContent = originalDisplay;
+                            baseRow.hidden = false;
+                        }
+
+                        appliedCode = String(data.coupon_code || code);
+                        showRemove(true);
+                        setCouponStatus(
+                            String(data.message || labelCouponApplied),
+                            false
+                        );
+                    } else {
+                        resetCouponTotals();
+                        setCouponStatus(
+                            (payload.error && payload.error.message) || labelError,
+                            true
+                        );
+                    }
+                })
+                .catch(function () {
+                    resetCouponTotals();
+                    setCouponStatus(labelError, true);
+                })
+                .then(function () {
+                    couponBusy = false;
+                    form.removeAttribute('aria-busy');
+
+                    if (couponApply) {
+                        couponApply.disabled = false;
+                    }
+
+                    if (couponInput) {
+                        couponInput.readOnly = false;
+                    }
+                });
+        }
+
+        if (couponApply) {
+            couponApply.addEventListener('click', applyCoupon);
+        }
+
+        if (couponRemove) {
+            couponRemove.addEventListener('click', function () {
+                if (couponBusy) {
+                    return;
+                }
+
+                if (couponInput) {
+                    couponInput.value = '';
+                }
+
+                resetCouponTotals();
+                setCouponStatus(labelCouponRemoved, false);
+            });
+        }
+
+        if (couponInput) {
+            couponInput.addEventListener('input', function () {
+                var value = String(couponInput.value || '').trim().toUpperCase();
+
+                if (value === '') {
+                    resetCouponTotals();
+                    setCouponStatus('', false);
+                    return;
+                }
+
+                if (appliedCode !== '' && value !== appliedCode.toUpperCase()) {
+                    resetCouponTotals();
+                    setCouponStatus('', false);
+                }
+            });
+
+            couponInput.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    applyCoupon();
+                }
+            });
         }
 
         function showError(message) {
@@ -383,6 +590,51 @@
                         closeDialog(cancelDialog);
                         showFlash(labelUncertain, 'error');
                     });
+            });
+        }
+
+        var mockEndpoint = attr(root, 'data-mock-endpoint');
+
+        if (mockEndpoint !== '') {
+            root.addEventListener('click', function (event) {
+                var trigger = event.target.closest('[data-mock-pay]');
+
+                if (!trigger || busy) {
+                    return;
+                }
+
+                busy = true;
+                trigger.disabled = true;
+
+                var body = new FormData();
+                body.append('_token', csrf);
+                body.append('status', String(trigger.getAttribute('data-status') || 'paid'));
+
+                jsonFetch(mockEndpoint, {
+                    method: 'POST',
+                    body: body,
+                    credentials: 'same-origin',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                }).then(function (result) {
+                    var payload = result.payload || {};
+
+                    if (result.status === 200 && payload.ok === true) {
+                        showFlash(String((payload.data && payload.data.message) || ''), 'ok');
+                        window.setTimeout(function () { window.location.reload(); }, 500);
+                        return;
+                    }
+
+                    busy = false;
+                    trigger.disabled = false;
+                    showFlash((payload.error && payload.error.message) || labelError, 'error');
+                }).catch(function () {
+                    busy = false;
+                    trigger.disabled = false;
+                    showFlash(labelUncertain, 'error');
+                });
             });
         }
     }

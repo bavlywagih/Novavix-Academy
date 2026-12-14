@@ -77,13 +77,6 @@ $errors  = $errors ?? [];
                         if (input.value === '' && match) {
                             input.value = match[1];
 
-                            // Keep the fragment when switching language, then
-                            // remove it from the visible address/history.
-                            var links = document.querySelectorAll('.lang-option');
-                            for (var i = 0; i < links.length; i++) {
-                                links[i].href += hash;
-                            }
-
                             if (window.history && window.history.replaceState) {
                                 window.history.replaceState(null, '', window.location.pathname + window.location.search);
                             }

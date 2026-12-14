@@ -395,17 +395,105 @@
     margin-top: 16px;
 }
 
+.builder-type-panel .builder-field-grid {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.builder-type-panel .field-nv,
+.builder-type-panel .field-nv input,
+.builder-type-panel .field-nv select,
+.builder-type-panel .field-nv textarea {
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+}
+
+#block-body-ar {
+    width: 100%;
+    min-height: 220px;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 10px;
+    background: var(--nv-surface-solid);
+    color: var(--nv-text);
+    line-height: 1.9;
+    resize: vertical;
+    overflow-wrap: anywhere;
+    font-family: inherit;
+    font-size: 0.95rem;
+}
+
+#block-body-ar + .trumbowyg-box {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+#block-body-ar + .trumbowyg-box .trumbowyg-editor {
+    direction: rtl;
+    text-align: right;
+    min-height: 260px;
+    max-height: 52vh;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    line-height: 1.9;
+}
+
+#block-body-ar + .trumbowyg-box .trumbowyg-editor img,
+#block-body-ar + .trumbowyg-box .trumbowyg-editor table,
+#block-body-ar + .trumbowyg-box .trumbowyg-editor iframe {
+    max-width: 100%;
+    height: auto;
+}
+
+#block-body-ar + .trumbowyg-box .trumbowyg-editor table {
+    display: block;
+    overflow-x: auto;
+}
+
 .builder-insert-image {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 8px;
     align-items: center;
+    min-width: 0;
 }
 
 .builder-insert-image select {
-    flex: 1;
+    flex: 1 1 220px;
     min-width: 0;
+    max-width: 100%;
     font-size: 12px;
+}
+
+.admin-content-dialog-wide {
+    width: min(980px, calc(100vw - 1.5rem));
+}
+
+.admin-content-dialog .admin-create-form .field-nv {
+    min-width: 0;
+}
+
+.admin-content-dialog .admin-create-form input:not([type="checkbox"]):not([type="radio"]),
+.admin-content-dialog .admin-create-form select,
+.admin-content-dialog .admin-create-form textarea {
+    width: 100%;
+    max-width: 100%;
+}
+
+@media (max-width: 640px) {
+    .admin-content-dialog-wide {
+        width: calc(100vw - 0.75rem);
+    }
+
+    .admin-content-dialog .admin-create-form {
+        padding: 0.85rem;
+    }
+
+    #block-body-ar {
+        min-height: 190px;
+    }
 }
 
 .builder-image-picker {
@@ -536,11 +624,6 @@
     text-align: right;
 }
 
-#block-body-en + .trumbowyg-box .trumbowyg-editor {
-    direction: ltr;
-    text-align: left;
-}
-
 .trumbowyg-editor table td,
 .trumbowyg-editor table th {
     border: 1px solid var(--nv-border-strong);
@@ -610,5 +693,29 @@
 
     .builder-image-picker {
         grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    }
+}
+
+/* Inline media upload inside a block: upload first, then pick without leaving
+   the dialog. The standalone lesson-files dialog is no longer linked. */
+.builder-inline-upload {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--nv-border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.builder-inline-upload .btn {
+    min-height: 40px;
+}
+
+@media (max-width: 600px) {
+    .builder-inline-upload .btn {
+        min-height: 44px;
+        width: 100%;
+        justify-content: center;
     }
 }

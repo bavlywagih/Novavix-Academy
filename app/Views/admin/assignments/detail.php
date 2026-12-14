@@ -7,21 +7,9 @@ declare(strict_types=1);
 /** @var array{type: string, key: string, replace: array<string, string|int>}|null $flash */
 /** @var bool $canManage */
 
-$title = locale() === 'ar'
-    ? (string) ($assignment['title_ar'] ?? '')
-    : ((string) ($assignment['title_en'] ?? '') !== ''
-        ? (string) $assignment['title_en']
-        : (string) ($assignment['title_ar'] ?? ''));
-$courseTitle = locale() === 'ar'
-    ? (string) ($assignment['course_title_ar'] ?? '')
-    : ((string) ($assignment['course_title_en'] ?? '') !== ''
-        ? (string) $assignment['course_title_en']
-        : (string) ($assignment['course_title_ar'] ?? ''));
-$instructions = locale() === 'ar'
-    ? (string) ($assignment['instructions_ar'] ?? '')
-    : ((string) ($assignment['instructions_en'] ?? '') !== ''
-        ? (string) $assignment['instructions_en']
-        : (string) ($assignment['instructions_ar'] ?? ''));
+$title = (string) ($assignment['title_ar'] ?? '');
+$courseTitle = (string) ($assignment['course_title_ar'] ?? '');
+$instructions = (string) ($assignment['instructions_ar'] ?? '');
 $fmtDate = static function ($value): string {
     if ($value === null || $value === '') {
         return '';

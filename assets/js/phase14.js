@@ -254,8 +254,8 @@
         box.querySelector('[data-confirm-cancel]').textContent = (box.getAttribute('data-cancel') || 'إلغاء');
         box.querySelector('[data-confirm-ok]').textContent = (box.getAttribute('data-ok') || 'تأكيد');
 
-        var cancelLabel = document.documentElement.lang === 'en' ? 'Cancel' : 'إلغاء';
-        var okLabel = document.documentElement.lang === 'en' ? 'Confirm' : 'تأكيد';
+        var cancelLabel = 'إلغاء';
+        var okLabel = 'تأكيد';
         box.querySelector('[data-confirm-cancel]').textContent = cancelLabel;
         box.querySelector('[data-confirm-ok]').textContent = okLabel;
 
@@ -388,4 +388,76 @@
             /* Leave the fallback text in place. */
         }
     }
+
+    /* Periodic rating prompt. One dialog per visit at most, and at most once a
+       week per browser; dismissing it never blocks the page. */
+    var ratingDialogs = document.querySelectorAll('[data-rating-prompts] dialog[data-rating-prompt]');
+    if (ratingDialogs.length) {
+        var promptKey = 'nv.ratingPrompt.lastShown';
+        var weekMs = 7 * 24 * 60 * 60 * 1000;
+        var lastShown = 0;
+
+        try {
+            lastShown = parseInt(window.localStorage.getItem(promptKey) || '0', 10) || 0;
+        } catch (error) {
+            lastShown = 0;
+        }
+
+        ratingDialogs.forEach(function (dialog) {
+            var dismiss = dialog.querySelectorAll('[data-rating-dismiss]');
+            dismiss.forEach(function (button) {
+                button.addEventListener('click', function () {
+                    dialog.close();
+                });
+            });
+        });
+
+        if ((!lastShown || Date.now() - lastShown > weekMs) && typeof ratingDialogs[0].showModal === 'function') {
+            var firstDialog = ratingDialogs[0];
+            window.setTimeout(function () {
+                try {
+                    firstDialog.showModal();
+                    window.localStorage.setItem(promptKey, String(Date.now()));
+                } catch (error) {
+                    /* Storage or dialog unavailable; leave the page untouched. */
+                }
+            }, 1400);
+        }
+    }
+
+    /* ------------------------------------------------------------------ *
+     * Navigation-bound forms: one submit per click (phase 21).
+     *
+     * This is delegated and lives in the script that loads on every page,
+     * because the same forms appear on the public course page (review replies),
+     * the checkout enquiry and the student dashboard. Keeping it in one owner
+     * also avoids two handlers fighting over the same submit event.
+     * ------------------------------------------------------------------ */
+    var guardSelector = '[data-enroll-form], .checkout-request-form, .review-prompt form, [data-guard-submit]';
+
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+
+        if (!(form instanceof HTMLFormElement) || !form.matches(guardSelector)) {
+            return;
+        }
+
+        /* Another handler already refused this submit. */
+        if (event.defaultPrevented) {
+            return;
+        }
+
+        if (form.getAttribute('data-busy') === '1') {
+            event.preventDefault();
+            return;
+        }
+
+        form.setAttribute('data-busy', '1');
+        form.setAttribute('aria-busy', 'true');
+
+        Array.prototype.slice.call(form.querySelectorAll('button[type="submit"]')).forEach(function (button) {
+            button.disabled = true;
+            button.classList.add('is-busy');
+        });
+    });
 })();

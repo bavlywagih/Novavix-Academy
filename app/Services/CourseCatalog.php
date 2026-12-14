@@ -20,7 +20,7 @@ final class CourseCatalog
 
     private static function cardSelect(): string
     {
-        return 'SELECT c.id, c.title_ar, c.title_en, c.slug, c.summary_ar, c.summary_en,
+        return 'SELECT c.id, c.title_ar, c.slug, c.summary_ar,
                 c.level, c.duration, c.price, c.discount_price,
                 ' . CoursePricing::dateSelect('c') . ', c.image_path,
                 c.status, c.is_free, c.is_featured, c.views_count,
@@ -43,7 +43,7 @@ final class CourseCatalog
     public static function categories(): array
     {
         $rows = Database::fetchAll(
-            'SELECT cat.id, cat.slug, cat.title_ar, cat.title_en, cat.icon,
+            'SELECT cat.id, cat.slug, cat.title_ar, cat.icon,
                     (SELECT COUNT(*) FROM nv_course_category cc
                      INNER JOIN nv_courses c ON c.id = cc.course_id
                      WHERE cc.category_id = cat.id AND c.status = ?) AS courses_count
@@ -57,7 +57,7 @@ final class CourseCatalog
             return [
                 'id'           => (int) $row['id'],
                 'slug'         => (string) $row['slug'],
-                'title'        => self::localized($row),
+                'title'        => (string) ($row['title_ar'] ?? ''),
                 'icon'         => (string) ($row['icon'] ?? 'spark'),
                 'courses_count'=> (int) ($row['courses_count'] ?? 0),
             ];
@@ -211,14 +211,4 @@ final class CourseCatalog
         }
     }
 
-    /**
-     * @param array<string, mixed> $row
-     */
-    private static function localized(array $row): string
-    {
-        $ar = (string) ($row['title_ar'] ?? '');
-        $en = (string) ($row['title_en'] ?? '');
-
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-    }
 }

@@ -124,19 +124,6 @@ $baseUrl = url('admin/courses');
                                 <p class="field-error" data-error-for="title_ar" hidden></p>
                             </div>
                             <div class="field-nv">
-                                <label for="admin-course-title-en">
-                                    <?= e(__('admin.courses.form.title_en')) ?>
-                                    <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
-                                </label>
-                                <input type="text"
-                                       id="admin-course-title-en"
-                                       name="title_en"
-                                       data-course-field="title_en"
-                                       maxlength="160"
-                                       dir="ltr">
-                                <p class="field-error" data-error-for="title_en" hidden></p>
-                            </div>
-                            <div class="field-nv">
                                 <label for="admin-course-slug"><?= e(__('admin.courses.form.slug')) ?></label>
                                 <input type="text"
                                        id="admin-course-slug"
@@ -171,19 +158,6 @@ $baseUrl = url('admin/courses');
                                        maxlength="300">
                                 <p class="field-error" data-error-for="summary_ar" hidden></p>
                             </div>
-                            <div class="field-nv">
-                                <label for="admin-course-summary-en">
-                                    <?= e(__('admin.courses.form.summary_en')) ?>
-                                    <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
-                                </label>
-                                <input type="text"
-                                       id="admin-course-summary-en"
-                                       name="summary_en"
-                                       data-course-field="summary_en"
-                                       maxlength="300"
-                                       dir="ltr">
-                                <p class="field-error" data-error-for="summary_en" hidden></p>
-                            </div>
                         </div>
 
                         <div class="field-nv">
@@ -194,20 +168,6 @@ $baseUrl = url('admin/courses');
                                       rows="4"
                                       maxlength="5000"></textarea>
                             <p class="field-error" data-error-for="description_ar" hidden></p>
-                        </div>
-
-                        <div class="field-nv">
-                            <label for="admin-course-description-en">
-                                <?= e(__('admin.courses.form.description_en')) ?>
-                                <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
-                            </label>
-                            <textarea id="admin-course-description-en"
-                                      name="description_en"
-                                      data-course-field="description_en"
-                                      rows="4"
-                                      maxlength="5000"
-                                      dir="ltr"></textarea>
-                            <p class="field-error" data-error-for="description_en" hidden></p>
                         </div>
 
                         <div class="admin-create-grid admin-course-grid-3">

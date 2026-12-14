@@ -59,13 +59,15 @@ final class CertificateController extends Controller
             return $this->redirect(url('login'));
         }
 
-        $certificateId = $this->positiveId($params['id'] ?? null);
+        $reference = (string) ($params['id'] ?? '');
+        $certificateId = $this->positiveId($reference);
 
-        if ($certificateId === null) {
-            return $this->privateResponse($this->abort(404, 'errors.404'));
-        }
-
-        $certificate = CertificateService::findForStudent((int) $user['id'], $certificateId);
+        // New links use the random verification code; numeric ids stay
+        // supported for links shared before Phase 21. Both are scoped to the
+        // signed-in student.
+        $certificate = $certificateId !== null
+            ? CertificateService::findForStudent((int) $user['id'], $certificateId)
+            : CertificateService::findForStudentByCode((int) $user['id'], $reference);
 
         if ($certificate === null || ($certificate['status'] ?? '') !== CertificateService::STATUS_VALID) {
             return $this->privateResponse($this->abort(404, 'errors.404'));
@@ -76,6 +78,42 @@ final class CertificateController extends Controller
             'certificate' => $certificate,
             'backUrl'     => url('student/certificates'),
             'printMode'   => Request::query('print', '') === '1',
+        ], 200, 'layouts.certificate')
+            ->withHeader('Cache-Control', 'no-store, private')
+            ->withHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+
+    /**
+     * Public printable sheet, addressed only by the random verification code.
+     * Sequential certificate ids never appear in a print or share link, and a
+     * revoked code renders the same generic 404 as an unknown one.
+     *
+     * @param array<string, string> $params
+     */
+    public function printable(array $params): Response
+    {
+        $code   = (string) ($params['code'] ?? '');
+        $result = CertificateService::verify($code);
+
+        if (($result['ok'] ?? false) !== true) {
+            return $this->privateResponse($this->abort(404, 'errors.404'));
+        }
+
+        $certificate = [
+            'student_name'     => (string) $result['student_name'],
+            'course_title'     => (string) $result['course_title'],
+            'instructor'       => (string) ($result['instructor'] ?? ''),
+            'issued_label'     => (string) $result['issued_label'],
+            'number'           => (string) $result['certificate_number'],
+            'academy'          => (string) $result['academy'],
+            'verification_url' => (string) $result['verification_url'],
+        ];
+
+        return Response::view('certificates.show', [
+            'seo'         => $this->seo(__('certificate.sheet.title'), __('certificate.meta_description')),
+            'certificate' => $certificate,
+            'backUrl'     => (string) $result['verification_url'],
+            'printMode'   => Request::query('auto', '') === '1',
         ], 200, 'layouts.certificate')
             ->withHeader('Cache-Control', 'no-store, private')
             ->withHeader('X-Robots-Tag', 'noindex, nofollow');

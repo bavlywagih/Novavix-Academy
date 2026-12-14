@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 require __DIR__ . '/brand.php';
 
-$supported = App\Core\Locale::supported();
-$active    = locale();
 $isDev     = is_dev();
 $isIn      = App\Services\Auth::check();
 $isStudent = $isIn && App\Services\Auth::hasRole('student');
@@ -20,8 +18,6 @@ $unread    = $isIn ? App\Services\Notifications::unread((int) App\Services\Auth:
             <a class="nav-link-nv" href="<?= e(url()) ?>"><?= e(__('nav.home')) ?></a>
             <a class="nav-link-nv" href="<?= e(url('courses')) ?>"><?= e(__('nav.courses')) ?></a>
             <a class="nav-link-nv" href="<?= e(url('paths')) ?>"><?= e(__('nav.paths')) ?></a>
-            <a class="nav-link-nv" href="#journey"><?= e(__('nav.journey')) ?></a>
-            <a class="nav-link-nv" href="#values"><?= e(__('nav.values')) ?></a>
             <?php if ($isDev): ?>
                 <a class="nav-link-nv nav-link-dev" href="<?= e(url('skeleton')) ?>"><?= e(__('nav.status')) ?></a>
             <?php endif; ?>
@@ -66,17 +62,6 @@ $unread    = $isIn ? App\Services\Notifications::unread((int) App\Services\Auth:
                 </a>
             <?php endif; ?>
 
-            <div class="lang-switch" role="group" aria-label="<?= e(__('common.language')) ?>">
-                <?php foreach ($supported as $code => $info): ?>
-                    <a class="lang-option<?= $code === $active ? ' is-active' : '' ?>"
-                       href="<?= e(switch_locale_url((string) $code)) ?>"
-                       hreflang="<?= e($code) ?>" lang="<?= e($code) ?>"
-                       <?= $code === $active ? 'aria-current="true"' : '' ?>>
-                        <?= e($info['short']) ?>
-                    </a>
-                <?php endforeach; ?>
-            </div>
-
             <button class="icon-btn theme-toggle" type="button" data-theme-toggle
                     data-label-light="<?= e(__('common.theme_to_light')) ?>"
                     data-label-dark="<?= e(__('common.theme_to_dark')) ?>"
@@ -111,8 +96,6 @@ $unread    = $isIn ? App\Services\Notifications::unread((int) App\Services\Auth:
             <a class="mobile-link" href="<?= e(url()) ?>"><?= e(__('nav.home')) ?></a>
             <a class="mobile-link" href="<?= e(url('courses')) ?>"><?= e(__('nav.courses')) ?></a>
             <a class="mobile-link" href="<?= e(url('paths')) ?>"><?= e(__('nav.paths')) ?></a>
-            <a class="mobile-link" href="#journey"><?= e(__('nav.journey')) ?></a>
-            <a class="mobile-link" href="#values"><?= e(__('nav.values')) ?></a>
             <?php if ($isDev): ?>
                 <a class="mobile-link" href="<?= e(url('skeleton')) ?>"><?= e(__('nav.status')) ?></a>
             <?php endif; ?>

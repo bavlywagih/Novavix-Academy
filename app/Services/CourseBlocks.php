@@ -18,10 +18,17 @@ use LogicException;
  * A block can only reference a private file that belongs to its own lesson and
  * matches the block kind. Text bodies pass through HtmlSanitizer on write and
  * again on read; no block stores raw HTML or an arbitrary iframe URL.
+ *
+ * Meeting blocks reuse the existing youtube_id / body_ar slots so no schema
+ * change is required: youtube_id holds the provider ("zoom" or "meet") and
+ * body_ar holds one validated https meeting URL. Both are re-validated on read.
  */
 final class CourseBlocks
 {
-    public const TYPES = ['text', 'youtube', 'video', 'image', 'gallery'];
+    public const TYPES = ['text', 'youtube', 'video', 'image', 'gallery', 'meeting'];
+
+    /** @var array<int|string, string> */
+    public const MEETING_PROVIDERS = ['zoom' => 'Zoom', 'meet' => 'Google Meet'];
 
     public const MAX_BODY = 100000;
     public const MAX_GALLERY = 12;
@@ -102,8 +109,8 @@ final class CourseBlocks
             Database::execute(
                 'INSERT INTO nv_course_content_blocks
                     (course_id, lesson_id, type, sort_order, is_visible, title_ar,
-                     title_en, body_ar, body_en, youtube_id, file_id, created_by, updated_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                     body_ar, youtube_id, file_id, created_by, updated_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $courseId,
                     $lessonId,
@@ -111,9 +118,7 @@ final class CourseBlocks
                     $nextSort,
                     $values['is_visible'] ? 1 : 0,
                     $values['title_ar'],
-                    $values['title_en'],
                     $values['body_ar'],
-                    $values['body_en'],
                     $values['youtube_id'],
                     $values['file_id'],
                     $actorUserId,
@@ -181,16 +186,14 @@ final class CourseBlocks
 
             Database::execute(
                 'UPDATE nv_course_content_blocks
-                 SET type = ?, is_visible = ?, title_ar = ?, title_en = ?,
-                     body_ar = ?, body_en = ?, youtube_id = ?, file_id = ?, updated_by = ?
+                 SET type = ?, is_visible = ?, title_ar = ?,
+                     body_ar = ?, youtube_id = ?, file_id = ?, updated_by = ?
                  WHERE id = ?',
                 [
                     $values['type'],
                     $values['is_visible'] ? 1 : 0,
                     $values['title_ar'],
-                    $values['title_en'],
                     $values['body_ar'],
-                    $values['body_en'],
                     $values['youtube_id'],
                     $values['file_id'],
                     $actorUserId,
@@ -390,7 +393,7 @@ final class CourseBlocks
     private static function imagesForCourse(int $courseId): array
     {
         $rows = Database::fetchAll(
-            'SELECT i.block_id, i.file_id, i.caption_ar, i.caption_en, i.sort_order
+            'SELECT i.block_id, i.file_id, i.caption_ar, i.sort_order
              FROM nv_course_block_images i
              INNER JOIN nv_course_content_blocks b ON b.id = i.block_id
              WHERE b.course_id = ?
@@ -404,7 +407,6 @@ final class CourseBlocks
             $grouped[(int) $row['block_id']][] = [
                 'file_id'    => (int) $row['file_id'],
                 'caption_ar' => (string) $row['caption_ar'],
-                'caption_en' => (string) $row['caption_en'],
                 'sort_order' => (int) $row['sort_order'],
             ];
         }
@@ -444,24 +446,21 @@ final class CourseBlocks
                 'height'     => $imageFile['height'],
                 'name'       => $imageFile['name'],
                 'caption_ar' => $image['caption_ar'],
-                'caption_en' => $image['caption_en'],
-                'caption'    => self::localized($image['caption_ar'], $image['caption_en']),
+                'caption'    => $image['caption_ar'],
                 'sort_order' => $image['sort_order'],
             ];
         }
 
         if ($type === 'text') {
             $bodyAr = HtmlSanitizer::sanitize((string) ($block['body_ar'] ?? ''));
-            $bodyEn = HtmlSanitizer::sanitize((string) ($block['body_en'] ?? ''));
 
-            if (self::plain($bodyAr) === '' && self::plain($bodyEn) === '') {
+            if (self::plain($bodyAr) === '') {
                 return null;
             }
 
             return self::baseOutput($block) + [
                 'body_ar' => $bodyAr,
-                'body_en' => $bodyEn,
-                'body'    => self::localized($bodyAr, $bodyEn),
+                'body'    => $bodyAr,
                 'file'    => null,
                 'images'  => [],
             ];
@@ -476,11 +475,29 @@ final class CourseBlocks
 
             return self::baseOutput($block) + [
                 'body_ar'   => '',
-                'body_en'   => '',
                 'body'      => '',
                 'youtube_id' => $videoId,
                 'file'      => null,
                 'images'    => [],
+            ];
+        }
+
+        if ($type === 'meeting') {
+            $provider = (string) ($block['youtube_id'] ?? '');
+            $url = self::meetingUrl($provider, (string) ($block['body_ar'] ?? ''));
+
+            if ($url === null) {
+                return null;
+            }
+
+            return self::baseOutput($block) + [
+                'body_ar'          => '',
+                'body'             => '',
+                'meeting_provider' => $provider,
+                'meeting_label'    => self::MEETING_PROVIDERS[$provider] ?? $provider,
+                'meeting_url'      => $url,
+                'file'             => null,
+                'images'           => [],
             ];
         }
 
@@ -495,7 +512,6 @@ final class CourseBlocks
 
             return self::baseOutput($block) + [
                 'body_ar' => '',
-                'body_en' => '',
                 'body'    => '',
                 'file'    => $file,
                 'images'  => [],
@@ -509,7 +525,6 @@ final class CourseBlocks
 
             return self::baseOutput($block) + [
                 'body_ar' => '',
-                'body_en' => '',
                 'body'    => '',
                 'file'    => $file,
                 'images'  => $mappedImages,
@@ -523,7 +538,6 @@ final class CourseBlocks
     private static function baseOutput(array $block): array
     {
         $titleAr = (string) $block['title_ar'];
-        $titleEn = (string) $block['title_en'];
 
         return [
             'id'         => (int) $block['id'],
@@ -532,8 +546,7 @@ final class CourseBlocks
             'sort_order' => (int) $block['sort_order'],
             'is_visible' => (int) $block['is_visible'] === 1,
             'title_ar'   => $titleAr,
-            'title_en'   => $titleEn,
-            'title'      => self::localized($titleAr, $titleEn),
+            'title'      => $titleAr,
         ];
     }
 
@@ -597,48 +610,40 @@ final class CourseBlocks
         }
 
         $titleAr = self::scalar($input['title_ar'] ?? '');
-        $titleEn = self::scalar($input['title_en'] ?? '');
 
         if (mb_strlen($titleAr) > 200) {
             $errors['title_ar'] = 'too_long';
         }
 
-        if (mb_strlen($titleEn) > 200) {
-            $errors['title_en'] = 'too_long';
-        }
-
         $visible = self::truthy($input['is_visible'] ?? true);
         $bodyAr = null;
-        $bodyEn = null;
         $youtubeId = null;
         $fileId = null;
         $images = [];
 
         if ($type === 'text') {
             $rawAr = is_scalar($input['body_ar'] ?? null) ? (string) $input['body_ar'] : '';
-            $rawEn = is_scalar($input['body_en'] ?? null) ? (string) $input['body_en'] : '';
 
             // The sanitizer caps input; reject instead of silently truncating
             // a body the author actually submitted.
-            if (strlen($rawAr) > HtmlSanitizer::MAX_INPUT || strlen($rawEn) > HtmlSanitizer::MAX_INPUT) {
+            if (strlen($rawAr) > HtmlSanitizer::MAX_INPUT) {
                 $errors['body_ar'] = 'too_long';
             }
 
             $bodyAr = HtmlSanitizer::sanitize($rawAr);
-            $bodyEn = HtmlSanitizer::sanitize($rawEn);
 
-            if (mb_strlen($bodyAr) > self::MAX_BODY || mb_strlen($bodyEn) > self::MAX_BODY) {
+            if (mb_strlen($bodyAr) > self::MAX_BODY) {
                 $errors['body_ar'] = 'too_long';
             }
 
-            if (self::plain($bodyAr) === '' && self::plain($bodyEn) === '') {
+            if (self::plain($bodyAr) === '') {
                 $errors['body_ar'] = $errors['body_ar'] ?? 'required';
             }
 
             // Validate the sanitized output, not the raw input: serialization
             // normalizes unquoted attributes, so the ownership check cannot be
             // bypassed with <img src=/media/lesson/N>.
-            foreach (['body_ar' => $bodyAr, 'body_en' => $bodyEn] as $field => $body) {
+            foreach (['body_ar' => $bodyAr] as $field => $body) {
                 $inlineError = self::validateInlineImages($body, $lessonId);
 
                 if ($inlineError !== null) {
@@ -655,6 +660,31 @@ final class CourseBlocks
 
             if ($youtubeId === null) {
                 $errors['youtube_url'] = 'invalid_video';
+            }
+        } elseif ($type === 'meeting') {
+            $provider = strtolower(self::scalar($input['meeting_provider'] ?? ''));
+
+            if (!isset(self::MEETING_PROVIDERS[$provider])) {
+                $errors['meeting_provider'] = 'invalid_option';
+            }
+
+            $rawUrl = trim(self::scalar($input['meeting_url'] ?? ''));
+
+            if ($rawUrl === '') {
+                $errors['meeting_url'] = 'required';
+            } elseif (mb_strlen($rawUrl) > 500) {
+                $errors['meeting_url'] = 'too_long';
+            } else {
+                // Keep the validated URL in the shared body slot; the provider
+                // lives in youtube_id so no new columns are needed.
+                $url = self::meetingUrl($provider, $rawUrl);
+
+                if ($url === null) {
+                    $errors['meeting_url'] = 'invalid_meeting_url';
+                } else {
+                    $youtubeId = $provider;
+                    $bodyAr = $url;
+                }
             }
         } elseif ($type === 'video') {
             $fileId = self::fileId($input['file_id'] ?? null);
@@ -677,9 +707,7 @@ final class CourseBlocks
             'values' => [
                 'type'      => $type,
                 'title_ar'  => $titleAr,
-                'title_en'  => $titleEn,
                 'body_ar'   => $bodyAr === '' ? null : $bodyAr,
-                'body_en'   => $bodyEn === '' ? null : $bodyEn,
                 'youtube_id' => $youtubeId,
                 'file_id'   => $fileId,
                 'is_visible' => $visible,
@@ -689,16 +717,16 @@ final class CourseBlocks
     }
 
     /**
-     * @param array<int, array{file_id: int, caption_ar: string, caption_en: string, sort_order: int}> $images
+     * @param array<int, array{file_id: int, caption_ar: string, sort_order: int}> $images
      */
     private static function writeImages(int $blockId, array $images): void
     {
         foreach ($images as $position => $image) {
             Database::execute(
                 'INSERT INTO nv_course_block_images
-                    (block_id, file_id, caption_ar, caption_en, sort_order)
-                 VALUES (?, ?, ?, ?, ?)',
-                [$blockId, $image['file_id'], $image['caption_ar'], $image['caption_en'], $position + 1]
+                    (block_id, file_id, caption_ar, sort_order)
+                 VALUES (?, ?, ?, ?)',
+                [$blockId, $image['file_id'], $image['caption_ar'], $position + 1]
             );
         }
     }
@@ -706,7 +734,7 @@ final class CourseBlocks
     /**
      * @param array<string, mixed> $input
      * @param array<string, string> $errors
-     * @return array<int, array{file_id: int, caption_ar: string, caption_en: string, sort_order: int}>
+     * @return array<int, array{file_id: int, caption_ar: string, sort_order: int}>
      */
     private static function normalizeImages(array $input, int $lessonId, string $type, array &$errors): array
     {
@@ -749,16 +777,14 @@ final class CourseBlocks
             }
 
             $captionAr = self::scalar($row['caption_ar'] ?? '');
-            $captionEn = self::scalar($row['caption_en'] ?? '');
 
-            if (mb_strlen($captionAr) > 300 || mb_strlen($captionEn) > 300) {
+            if (mb_strlen($captionAr) > 300) {
                 $errors['caption_ar'] = 'too_long';
             }
 
             $list[] = [
                 'file_id'    => $id,
                 'caption_ar' => $captionAr,
-                'caption_en' => $captionEn,
                 'sort_order' => count($list) + 1,
             ];
         }
@@ -837,6 +863,68 @@ final class CourseBlocks
         return $ids;
     }
 
+    /**
+     * Validate one meeting URL and return it unchanged, or null.
+     *
+     * Only https links on the provider's own host are accepted, with no
+     * credentials, non-standard port or fragment. Query strings (Zoom pwd,
+     * Meet authuser) are preserved.
+     */
+    public static function meetingUrl(string $provider, string $raw): ?string
+    {
+        if (!isset(self::MEETING_PROVIDERS[$provider])) {
+            return null;
+        }
+
+        $raw = trim($raw);
+
+        if ($raw === '' || strlen($raw) > 500 || preg_match('/[\x00-\x20\x7F]/', $raw) === 1) {
+            return null;
+        }
+
+        $parts = parse_url($raw);
+
+        if (!is_array($parts)) {
+            return null;
+        }
+
+        if (strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
+            || isset($parts['user'])
+            || isset($parts['pass'])
+            || (isset($parts['port']) && (int) $parts['port'] !== 443)
+            || (isset($parts['fragment']) && $parts['fragment'] !== '')
+        ) {
+            return null;
+        }
+
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        $path = (string) ($parts['path'] ?? '');
+
+        if ($provider === 'zoom') {
+            if ($host !== 'zoom.us' && !str_ends_with($host, '.zoom.us')) {
+                return null;
+            }
+
+            if (preg_match('#^/(?:j|my|s|w)/[A-Za-z0-9._-]+/?$#', $path) !== 1) {
+                return null;
+            }
+
+            return $raw;
+        }
+
+        if ($host !== 'meet.google.com') {
+            return null;
+        }
+
+        if (preg_match('#^/[a-z]{3}-[a-z]{4}-[a-z]{3,5}/?$#i', $path) !== 1
+            && preg_match('#^/lookup/[A-Za-z0-9_-]+/?$#', $path) !== 1
+        ) {
+            return null;
+        }
+
+        return $raw;
+    }
+
     private static function validateFile(int $lessonId, ?int $fileId, string $kind): ?string
     {
         if ($fileId === null) {
@@ -873,7 +961,7 @@ final class CourseBlocks
 
     /**
      * @param array<string, mixed> $current
-     * @param array<int, array{file_id: int, caption_ar: string, caption_en: string}> $currentImages
+     * @param array<int, array{file_id: int, caption_ar: string}> $currentImages
      * @param array<string, mixed> $values
      */
     private static function changed(array $current, array $currentImages, array $values): bool
@@ -881,9 +969,7 @@ final class CourseBlocks
         if ((string) $current['type'] !== $values['type']
             || (int) $current['is_visible'] !== ($values['is_visible'] ? 1 : 0)
             || (string) $current['title_ar'] !== $values['title_ar']
-            || (string) $current['title_en'] !== $values['title_en']
             || self::nullable($current['body_ar'] ?? null) !== self::nullable($values['body_ar'])
-            || self::nullable($current['body_en'] ?? null) !== self::nullable($values['body_en'])
             || self::nullable($current['youtube_id'] ?? null) !== self::nullable($values['youtube_id'])
             || (int) ($current['file_id'] ?? 0) !== (int) ($values['file_id'] ?? 0)
         ) {
@@ -896,18 +982,17 @@ final class CourseBlocks
             $incoming[] = [
                 'file_id'    => $image['file_id'],
                 'caption_ar' => $image['caption_ar'],
-                'caption_en' => $image['caption_en'],
             ];
         }
 
         return $incoming !== $currentImages;
     }
 
-    /** @return array<int, array{file_id: int, caption_ar: string, caption_en: string}> */
+    /** @return array<int, array{file_id: int, caption_ar: string}> */
     private static function imageSignature(int $blockId): array
     {
         $rows = Database::fetchAll(
-            'SELECT file_id, caption_ar, caption_en FROM nv_course_block_images
+            'SELECT file_id, caption_ar FROM nv_course_block_images
              WHERE block_id = ? ORDER BY sort_order ASC, id ASC',
             [$blockId]
         );
@@ -915,7 +1000,6 @@ final class CourseBlocks
         return array_map(static fn (array $row): array => [
             'file_id'    => (int) $row['file_id'],
             'caption_ar' => (string) $row['caption_ar'],
-            'caption_en' => (string) $row['caption_en'],
         ], $rows);
     }
 
@@ -966,11 +1050,6 @@ final class CourseBlocks
         $text = str_replace("\xC2\xA0", ' ', $text);
 
         return trim((string) preg_replace('/\s+/u', ' ', $text));
-    }
-
-    private static function localized(string $ar, string $en): string
-    {
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
     }
 
     /** @param mixed $value */

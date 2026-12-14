@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Core\Database;
 use App\Core\Logger;
+use App\Services\Payments\PaymentProviderRegistry;
 use PDOException;
 use RuntimeException;
 /**
@@ -84,6 +85,22 @@ final class OrderService
         return ['ok' => false, 'reason' => 'unavailable'];
     }
 
+    /** Coupon columns arrived with migration 018; keep runtime compatible. */
+    private static function supportsCoupons(): bool
+    {
+        return Schema::hasColumn('nv_course_orders', 'coupon_id')
+            && Schema::hasColumn('nv_course_orders', 'coupon_discount')
+            && Schema::hasTable('nv_coupon_redemptions');
+    }
+
+    /** Provider tracking columns arrived with migration 018. */
+    private static function supportsProviders(): bool
+    {
+        return Schema::hasColumn('nv_order_payments', 'provider_status')
+            && Schema::hasColumn('nv_order_payments', 'provider_transaction_id')
+            && Schema::hasTable('nv_payment_provider_events');
+    }
+
     // ---------------------------------------------------------------------
     // Student side
     // ---------------------------------------------------------------------
@@ -93,7 +110,7 @@ final class OrderService
      *
      * @return array<string, mixed>
      */
-    public static function create(int $userId, string $slug, int $methodId): array
+    public static function create(int $userId, string $slug, int $methodId, string $couponCode = ''): array
     {
         if (!self::available()) {
             return self::unavailable();
@@ -125,6 +142,12 @@ final class OrderService
             return self::failure('free_course');
         }
 
+        $blocked = CoursePricing::checkoutBlockReason($course, true);
+
+        if ($blocked !== null) {
+            return self::failure($blocked);
+        }
+
         $pricing = CoursePricing::effective($course);
 
         if ($pricing['amount'] === null || (float) $pricing['amount'] <= 0) {
@@ -136,14 +159,20 @@ final class OrderService
             [$methodId]
         );
 
-        if ($method === null || (string) $method['provider'] !== 'manual') {
+        if ($method === null
+            || !PaymentProviderRegistry::isAvailable((string) $method['provider'])
+        ) {
             return self::failure('method_unavailable');
         }
 
+        $couponCode = strtoupper(trim($couponCode));
+
+        if ($couponCode !== '' && (!CouponService::available() || !self::supportsCoupons())) {
+            return self::failure('coupon_unavailable');
+        }
+
         $courseId = (int) $course['id'];
-        $title    = locale() === 'ar'
-            ? (string) $course['title_ar']
-            : (string) ($course['title_en'] !== '' ? $course['title_en'] : $course['title_ar']);
+        $title    = (string) $course['title_ar'];
 
         try {
             return Database::transaction(static function () use (
@@ -152,7 +181,8 @@ final class OrderService
                 $slug,
                 $title,
                 $pricing,
-                $method
+                $method,
+                $couponCode
             ): array {
                 // A student who already owns the course must never be charged
                 // again. The unique enrollment row makes this a conflict; we
@@ -197,10 +227,39 @@ final class OrderService
                     ];
                 }
 
-                $amount = (string) $pricing['amount'];
-                $price  = (string) $pricing['price'];
-                $discount = $pricing['discount_active'] ? (string) $pricing['discount'] : null;
-                $currency = CoursePricing::currency();
+                $baseAmount = (string) $pricing['amount'];
+                $amount     = $baseAmount;
+                $price      = (string) $pricing['price'];
+                $discount   = $pricing['discount_active'] ? (string) $pricing['discount'] : null;
+                $currency   = CoursePricing::currency();
+                $couponId       = null;
+                $couponCodeSnap = null;
+                $couponDiscount = '0.00';
+
+                if ($couponCode !== '') {
+                    $coupon = CouponService::preview(
+                        $couponCode,
+                        $userId,
+                        $courseId,
+                        $baseAmount,
+                        true
+                    );
+
+                    if (($coupon['ok'] ?? false) !== true) {
+                        // Keep the "unknown code" case distinguishable from a
+                        // missing course/slug that also reports not_found.
+                        if ((string) ($coupon['reason'] ?? '') === 'not_found') {
+                            $coupon['reason'] = 'coupon_not_found';
+                        }
+
+                        return $coupon;
+                    }
+
+                    $couponId       = (int) $coupon['coupon_id'];
+                    $couponCodeSnap = (string) $coupon['code'];
+                    $couponDiscount = (string) $coupon['discount'];
+                    $amount         = (string) $coupon['total'];
+                }
 
                 $number   = '';
                 $affected = 0;
@@ -212,23 +271,47 @@ final class OrderService
                     $number = self::newOrderNumber();
 
                     try {
-                        $affected = Database::execute(
-                            'INSERT INTO nv_course_orders
-                                (order_number, user_id, course_id, payment_method_id,
-                                 price, discount_price, amount, currency, status)
-                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                            [
-                                $number,
-                                $userId,
-                                $courseId,
-                                (int) $method['id'],
-                                $price,
-                                $discount,
-                                $amount,
-                                $currency,
-                                self::STATUS_PENDING,
-                            ]
-                        );
+                        if (self::supportsCoupons()) {
+                            $affected = Database::execute(
+                                'INSERT INTO nv_course_orders
+                                    (order_number, user_id, course_id, payment_method_id,
+                                     coupon_id, coupon_code, price, discount_price, coupon_discount,
+                                     amount, currency, status)
+                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                                [
+                                    $number,
+                                    $userId,
+                                    $courseId,
+                                    (int) $method['id'],
+                                    $couponId,
+                                    $couponCodeSnap,
+                                    $price,
+                                    $discount,
+                                    $couponDiscount,
+                                    $amount,
+                                    $currency,
+                                    self::STATUS_PENDING,
+                                ]
+                            );
+                        } else {
+                            $affected = Database::execute(
+                                'INSERT INTO nv_course_orders
+                                    (order_number, user_id, course_id, payment_method_id,
+                                     price, discount_price, amount, currency, status)
+                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                                [
+                                    $number,
+                                    $userId,
+                                    $courseId,
+                                    (int) $method['id'],
+                                    $price,
+                                    $discount,
+                                    $amount,
+                                    $currency,
+                                    self::STATUS_PENDING,
+                                ]
+                            );
+                        }
 
                         break;
                     } catch (PDOException $exception) {
@@ -271,24 +354,33 @@ final class OrderService
                 Database::execute(
                     'INSERT INTO nv_order_payments
                         (order_id, payment_method_id, provider,
-                         method_name_ar, method_name_en, instructions_ar, instructions_en,
-                         details_ar, details_en, amount, currency, status)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                         method_name_ar, method_name_en, instructions_ar,
+                         details_ar, amount, currency, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     [
                         $orderId,
                         (int) $method['id'],
-                        'manual',
+                        (string) $method['provider'],
                         (string) $method['name_ar'],
-                        (string) $method['name_en'],
+                        '',
                         $method['instructions_ar'],
-                        $method['instructions_en'],
                         $method['details_ar'],
-                        $method['details_en'],
                         $amount,
                         $currency,
                         'pending',
                     ]
                 );
+
+                if ($couponId !== null && $couponCodeSnap !== null) {
+                    CouponService::redeem(
+                        $couponId,
+                        $orderId,
+                        $userId,
+                        $couponCodeSnap,
+                        $couponDiscount,
+                        $currency
+                    );
+                }
 
                 self::addEvent(
                     $orderId,
@@ -311,11 +403,15 @@ final class OrderService
                 );
 
                 return [
-                    'ok'           => true,
-                    'already'      => false,
-                    'id'           => $orderId,
-                    'order_number' => $number,
-                    'status'       => self::STATUS_PENDING,
+                    'ok'            => true,
+                    'already'       => false,
+                    'id'            => $orderId,
+                    'order_number'  => $number,
+                    'status'        => self::STATUS_PENDING,
+                    'coupon'        => $couponId !== null,
+                    'coupon_discount' => $couponDiscount,
+                    'total'         => $amount,
+                    'provider'      => (string) $method['provider'],
                 ];
             });
         } catch (\Throwable $exception) {
@@ -440,24 +536,21 @@ final class OrderService
                     );
 
                     $methodNameAr = $method === null ? '' : (string) $method['name_ar'];
-                    $methodNameEn = $method === null ? '' : (string) $method['name_en'];
 
                     Database::execute(
                         'INSERT INTO nv_order_payments
                             (order_id, payment_method_id, provider,
-                             method_name_ar, method_name_en, instructions_ar, instructions_en,
-                             details_ar, details_en, amount, currency, status)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                             method_name_ar, method_name_en, instructions_ar,
+                             details_ar, amount, currency, status)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                         [
                             $orderId,
                             $methodId,
                             'manual',
                             $methodNameAr,
-                            $methodNameEn,
+                            '',
                             $method['instructions_ar'] ?? null,
-                            $method['instructions_en'] ?? null,
                             $method['details_ar'] ?? null,
-                            $method['details_en'] ?? null,
                             (string) $locked['amount'],
                             (string) $locked['currency'],
                             'pending',
@@ -588,6 +681,8 @@ final class OrderService
                 [$orderId]
             );
 
+            CouponService::releaseForOrder($orderId);
+
             self::addEvent($orderId, $userId, 'cancelled', $from, self::STATUS_CANCELLED, null);
 
             return ['ok' => true, 'status' => self::STATUS_CANCELLED];
@@ -670,8 +765,8 @@ final class OrderService
         $offset = ($page - 1) * $perPage;
 
         $rows = $total > 0 ? Database::fetchAll(
-            'SELECT o.*, c.slug AS course_slug, c.title_ar, c.title_en,
-                    pm.name_ar AS method_name_ar, pm.name_en AS method_name_en
+            'SELECT o.*, c.slug AS course_slug, c.title_ar,
+                    pm.name_ar AS method_name_ar
              FROM nv_course_orders o
              INNER JOIN nv_courses c ON c.id = o.course_id
              LEFT JOIN nv_payment_methods pm ON pm.id = o.payment_method_id
@@ -818,8 +913,8 @@ final class OrderService
         if ($search !== '') {
             $like = '%' . self::escapeLike($search) . '%';
             $where[] = '(o.order_number LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ?
-                OR u.email LIKE ? OR c.title_ar LIKE ? OR c.title_en LIKE ?)';
-            for ($i = 0; $i < 6; $i++) {
+                OR u.email LIKE ? OR c.title_ar LIKE ?)';
+            for ($i = 0; $i < 5; $i++) {
                 $params[] = $like;
             }
         }
@@ -854,8 +949,8 @@ final class OrderService
 
         $rows = $total > 0 ? Database::fetchAll(
             'SELECT o.*, u.first_name, u.last_name, u.email,
-                    c.slug AS course_slug, c.title_ar, c.title_en,
-                    pm.name_ar AS method_name_ar, pm.name_en AS method_name_en,
+                    c.slug AS course_slug, c.title_ar,
+                    pm.name_ar AS method_name_ar,
                     (SELECT COUNT(*) FROM nv_payment_proofs pp
                      WHERE pp.order_id = o.id) AS proof_count
              FROM nv_course_orders o
@@ -1017,20 +1112,19 @@ final class OrderService
 
                 // Approval and access are one unit. Never downgrade a
                 // completed enrollment back to active.
-                Database::execute(
-                    "INSERT INTO nv_course_enrollments
-                        (user_id, course_id, status, source, last_activity_at)
-                     VALUES (?, ?, ?, 'purchase', NULL)
-                     ON DUPLICATE KEY UPDATE
-                        status = IF(status = 'completed', 'completed', VALUES(status)),
-                        source = VALUES(source),
-                        updated_at = NOW()",
-                    [
-                        (int) $order['user_id'],
-                        (int) $order['course_id'],
-                        StudentLearning::ENROLLMENT_ACTIVE,
-                    ]
+                $enrollmentId = self::activateEnrollment(
+                    (int) $order['user_id'],
+                    (int) $order['course_id']
                 );
+
+                if (Schema::hasColumn('nv_course_orders', 'enrollment_id')) {
+                    Database::execute(
+                        'UPDATE nv_course_orders SET enrollment_id = ? WHERE id = ?',
+                        [$enrollmentId, $orderId]
+                    );
+                }
+
+                CouponService::markUsed($orderId);
 
                 self::addEvent(
                     $orderId,
@@ -1240,6 +1334,8 @@ final class OrderService
                     [$orderId]
                 );
 
+                CouponService::releaseForOrder($orderId);
+
                 self::addEvent($orderId, $actorUserId, 'cancelled', $from, self::STATUS_CANCELLED, null);
 
                 AdminAudit::record(
@@ -1265,6 +1361,392 @@ final class OrderService
 
             return self::failure('server');
         }
+    }
+
+    /**
+     * Ask the configured provider to begin a payment for an order that was
+     * created with an online method. The order and amount already exist; this
+     * call only stores the provider reference.
+     *
+     * @return array<string, mixed>
+     */
+    public static function startProvider(int $orderId): array
+    {
+        if (!self::available() || $orderId <= 0) {
+            return self::failure('not_found');
+        }
+
+        if (!self::supportsProviders()) {
+            return self::failure('provider_unavailable');
+        }
+
+        $order = Database::fetch('SELECT * FROM nv_course_orders WHERE id = ? LIMIT 1', [$orderId]);
+
+        if ($order === null) {
+            return self::failure('not_found');
+        }
+
+        $payment = Database::fetch(
+            'SELECT * FROM nv_order_payments WHERE order_id = ? ORDER BY id DESC LIMIT 1',
+            [$orderId]
+        );
+
+        if ($payment === null) {
+            return self::failure('no_payment');
+        }
+
+        $provider = (string) $payment['provider'];
+
+        if ($provider === 'manual') {
+            return self::failure('manual_method');
+        }
+
+        $adapter = PaymentProviderRegistry::adapter($provider);
+
+        if ($adapter === null || !$adapter->isConfigured()) {
+            return self::failure('provider_unavailable');
+        }
+
+        $started = $adapter->start($order, $payment, url('student/orders/' . $orderId));
+
+        if (($started['ok'] ?? false) !== true) {
+            return self::failure((string) ($started['reason'] ?? 'provider_unavailable'));
+        }
+
+        $reference = (string) ($started['provider_reference'] ?? '');
+
+        Database::execute(
+            "UPDATE nv_order_payments
+             SET external_reference = ?, provider_status = 'initiated', initiated_at = NOW()
+             WHERE id = ?",
+            [$reference !== '' ? $reference : null, (int) $payment['id']]
+        );
+
+        self::addEvent($orderId, null, 'provider_initiated', null, null, $provider);
+
+        return [
+            'ok'                 => true,
+            'provider'           => $provider,
+            'provider_reference' => $reference,
+            'redirect_url'       => $started['redirect_url'] ?? null,
+        ];
+    }
+
+    /**
+     * Apply one already-verified provider callback. The event id is unique per
+     * provider, the payment row is locked, and the amount/currency must match
+     * the frozen order. A paid order is never paid twice.
+     *
+     * @param array<string, mixed> $callback Result of PaymentProvider::verifyCallback().
+     * @return array<string, mixed>
+     */
+    public static function handleProviderCallback(string $provider, array $callback, string $rawPayload = ''): array
+    {
+        if (!self::available()) {
+            return self::unavailable();
+        }
+
+        if (!self::supportsProviders()) {
+            return self::failure('provider_unavailable');
+        }
+
+        $provider = strtolower(trim($provider));
+
+        if (!in_array($provider, PaymentProviderRegistry::callbackNames(), true)) {
+            return self::failure('unknown_provider');
+        }
+
+        if (($callback['ok'] ?? false) !== true || ($callback['signature_valid'] ?? false) !== true) {
+            return self::failure((string) ($callback['reason'] ?? 'invalid_signature'));
+        }
+
+        $eventId      = (string) ($callback['event_id'] ?? '');
+        $orderNumber  = (string) ($callback['order_number'] ?? '');
+        $transactionId = (string) ($callback['provider_transaction_id'] ?? '');
+        $status       = strtolower((string) ($callback['status'] ?? ''));
+        $amount       = self::money($callback['amount'] ?? null);
+        $currency     = strtoupper((string) ($callback['currency'] ?? ''));
+
+        if ($eventId === '' || $orderNumber === '' || $transactionId === '' || $amount === null) {
+            return self::failure('invalid_payload');
+        }
+
+        if (!in_array($status, ['paid', 'failed', 'pending'], true)) {
+            return self::failure('invalid_status');
+        }
+
+        $payloadJson = $rawPayload !== ''
+            ? $rawPayload
+            : (string) json_encode($callback['payload'] ?? [], JSON_UNESCAPED_UNICODE);
+
+        try {
+            Database::execute(
+                'INSERT INTO nv_payment_provider_events
+                    (provider, event_id, event_type, payload, signature_valid, processed)
+                 VALUES (?, ?, ?, ?, 1, 0)',
+                [$provider, $eventId, 'callback', mb_substr($payloadJson, 0, 60000)]
+            );
+        } catch (PDOException $exception) {
+            if (self::isDuplicateKey($exception)) {
+                $seen = Database::fetch(
+                    'SELECT id, order_id, processed FROM nv_payment_provider_events
+                     WHERE provider = ? AND event_id = ? LIMIT 1',
+                    [$provider, $eventId]
+                );
+
+                return [
+                    'ok'        => true,
+                    'already'   => true,
+                    'processed' => (int) ($seen['processed'] ?? 0) === 1,
+                    'order_id'  => $seen === null ? null : (int) $seen['order_id'],
+                    'status'    => 'duplicate',
+                ];
+            }
+
+            throw $exception;
+        }
+
+        $eventRowId = (int) Database::lastInsertId();
+
+        try {
+            $result = Database::transaction(static function () use (
+                $provider,
+                $eventRowId,
+                $orderNumber,
+                $transactionId,
+                $status,
+                $amount,
+                $currency
+            ): array {
+                $order = Database::fetch(
+                    'SELECT * FROM nv_course_orders WHERE order_number = ? FOR UPDATE',
+                    [$orderNumber]
+                );
+
+                if ($order === null) {
+                    return self::failure('not_found');
+                }
+
+                $orderId = (int) $order['id'];
+
+                $payment = Database::fetch(
+                    'SELECT * FROM nv_order_payments
+                     WHERE order_id = ? AND provider = ?
+                     ORDER BY id DESC LIMIT 1
+                     FOR UPDATE',
+                    [$orderId, $provider]
+                );
+
+                if ($payment === null) {
+                    return self::failure('no_payment');
+                }
+
+                Database::execute(
+                    'UPDATE nv_payment_provider_events SET order_id = ?, payment_id = ? WHERE id = ?',
+                    [$orderId, (int) $payment['id'], $eventRowId]
+                );
+
+                if (self::money($payment['amount'] ?? null) !== $amount
+                    || strtoupper((string) $payment['currency']) !== $currency
+                    || self::money($order['amount'] ?? null) !== $amount
+                    || strtoupper((string) $order['currency']) !== $currency
+                ) {
+                    return self::failure('amount_mismatch');
+                }
+
+                $other = Database::scalar(
+                    'SELECT COUNT(*) FROM nv_order_payments
+                     WHERE provider_transaction_id = ? AND id <> ?',
+                    [$transactionId, (int) $payment['id']]
+                );
+
+                if ((int) $other > 0) {
+                    return self::failure('transaction_reused');
+                }
+
+                if ($status === 'pending') {
+                    Database::execute(
+                        "UPDATE nv_order_payments
+                         SET provider_status = 'pending', provider_transaction_id = ?
+                         WHERE id = ?",
+                        [$transactionId, (int) $payment['id']]
+                    );
+
+                    Database::execute(
+                        'UPDATE nv_payment_provider_events SET processed = 1, processed_at = NOW() WHERE id = ?',
+                        [$eventRowId]
+                    );
+
+                    return ['ok' => true, 'status' => 'pending', 'order_id' => $orderId];
+                }
+
+                if ($status === 'failed') {
+                    Database::execute(
+                        "UPDATE nv_order_payments
+                         SET status = 'failed', provider_status = 'failed',
+                             provider_transaction_id = ?, failure_reason = ?, completed_at = NOW()
+                         WHERE id = ?",
+                        [$transactionId, 'provider_reported_failure', (int) $payment['id']]
+                    );
+
+                    self::addEvent($orderId, null, 'provider_failed', (string) $order['status'], null, $provider);
+
+                    Database::execute(
+                        'UPDATE nv_payment_provider_events SET processed = 1, processed_at = NOW() WHERE id = ?',
+                        [$eventRowId]
+                    );
+
+                    return ['ok' => true, 'status' => 'failed', 'order_id' => $orderId];
+                }
+
+                if ((string) $order['status'] === self::STATUS_PAID
+                    || (string) $payment['status'] === 'paid'
+                ) {
+                    Database::execute(
+                        'UPDATE nv_payment_provider_events SET processed = 1, processed_at = NOW() WHERE id = ?',
+                        [$eventRowId]
+                    );
+
+                    return [
+                        'ok'       => true,
+                        'status'   => self::STATUS_PAID,
+                        'order_id' => $orderId,
+                        'already'  => true,
+                    ];
+                }
+
+                if (!in_array((string) $order['status'], [
+                    self::STATUS_PENDING,
+                    self::STATUS_SUBMITTED,
+                    self::STATUS_REVIEW,
+                ], true)) {
+                    return self::failure('invalid_state');
+                }
+
+                Database::execute(
+                    "UPDATE nv_order_payments
+                     SET status = 'paid', provider_status = 'paid',
+                         provider_transaction_id = ?, external_reference = ?, completed_at = NOW()
+                     WHERE id = ?",
+                    [$transactionId, $transactionId, (int) $payment['id']]
+                );
+
+                Database::execute(
+                    'UPDATE nv_course_orders
+                     SET status = ?, paid_at = NOW(), reviewed_at = NOW()
+                     WHERE id = ?',
+                    [self::STATUS_PAID, $orderId]
+                );
+
+                $enrollmentId = self::activateEnrollment(
+                    (int) $order['user_id'],
+                    (int) $order['course_id']
+                );
+
+                if (Schema::hasColumn('nv_course_orders', 'enrollment_id')) {
+                    Database::execute(
+                        'UPDATE nv_course_orders SET enrollment_id = ? WHERE id = ?',
+                        [$enrollmentId, $orderId]
+                    );
+                }
+
+                CouponService::markUsed($orderId);
+
+                self::addEvent(
+                    $orderId,
+                    null,
+                    'approved',
+                    (string) $order['status'],
+                    self::STATUS_PAID,
+                    $provider
+                );
+
+                Database::execute(
+                    'UPDATE nv_payment_provider_events SET processed = 1, processed_at = NOW() WHERE id = ?',
+                    [$eventRowId]
+                );
+
+                return ['ok' => true, 'status' => self::STATUS_PAID, 'order_id' => $orderId];
+            });
+        } catch (\Throwable $exception) {
+            Logger::error('orders.provider_callback_failed', [
+                'provider' => $provider,
+                'event_id' => $eventId,
+                'message'  => $exception->getMessage(),
+            ]);
+
+            return self::failure('server');
+        }
+
+        if (($result['ok'] ?? false) === true
+            && ($result['status'] ?? '') === self::STATUS_PAID
+            && isset($result['order_id'])
+        ) {
+            self::growthAfterPurchase((int) $result['order_id']);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Test-only: produce a correctly signed mock callback for the student's
+     * own mock order. The mock adapter is disabled in production and its
+     * callbacks never represent real money; this exists so the full callback
+     * path can be exercised without a provider.
+     *
+     * @return array<string, mixed>
+     */
+    public static function simulateMockPayment(int $userId, int $orderId, string $status = 'paid'): array
+    {
+        $mock = new \App\Services\Payments\MockPaymentProvider();
+
+        if (!$mock->isConfigured() || !self::supportsProviders()) {
+            return self::failure('mock_disabled');
+        }
+
+        $order = Database::fetch(
+            'SELECT id, user_id, order_number, amount, currency, status
+             FROM nv_course_orders WHERE id = ? LIMIT 1',
+            [$orderId]
+        );
+
+        if ($order === null || (int) $order['user_id'] !== $userId) {
+            return self::failure('not_found');
+        }
+
+        $payment = Database::fetch(
+            "SELECT id, provider FROM nv_order_payments
+             WHERE order_id = ? AND provider = 'mock'
+             ORDER BY id DESC LIMIT 1",
+            [$orderId]
+        );
+
+        if ($payment === null) {
+            return self::failure('no_payment');
+        }
+
+        if (!in_array($status, ['paid', 'failed', 'pending'], true)) {
+            return self::failure('invalid_status');
+        }
+
+        $payload = [
+            'event_id'     => 'mock-' . bin2hex(random_bytes(8)),
+            'order_number' => (string) $order['order_number'],
+            'transaction_id' => 'MOCK-TX-' . strtoupper(bin2hex(random_bytes(6))),
+            'status'       => $status,
+            'amount'       => self::money($order['amount']),
+            'currency'     => strtoupper((string) $order['currency']),
+        ];
+
+        $body = (string) json_encode($payload);
+        $signature = hash_hmac('sha256', $body, $mock::secret());
+
+        $verified = $mock->verifyCallback(
+            ['x-novavix-signature' => $signature],
+            $body
+        );
+
+        return self::handleProviderCallback('mock', $verified, $body);
     }
 
     /**
@@ -1331,9 +1813,9 @@ final class OrderService
 
         return Database::fetch(
             'SELECT o.*, u.first_name, u.last_name, u.email,
-                    c.slug AS course_slug, c.title_ar, c.title_en,
+                    c.slug AS course_slug, c.title_ar,
                     c.image_path, c.discount_starts_at, c.discount_ends_at,
-                    pm.name_ar AS method_name_ar, pm.name_en AS method_name_en
+                    pm.name_ar AS method_name_ar
              FROM nv_course_orders o
              INNER JOIN nv_users u ON u.id = o.user_id
              INNER JOIN nv_courses c ON c.id = o.course_id
@@ -1349,9 +1831,7 @@ final class OrderService
      */
     private static function orderPayload(array $row, bool $admin): array
     {
-        $titleAr = (string) ($row['title_ar'] ?? '');
-        $titleEn = (string) ($row['title_en'] ?? '');
-        $courseTitle = locale() === 'ar' ? $titleAr : ($titleEn !== '' ? $titleEn : $titleAr);
+        $courseTitle = (string) ($row['title_ar'] ?? '');
 
         $payload = [
             'id'           => (int) $row['id'],
@@ -1363,7 +1843,7 @@ final class OrderService
             'amount'       => self::money($row['amount'] ?? null),
             'currency'     => (string) $row['currency'],
             'amount_display' => CoursePricing::format(self::money($row['amount'] ?? null)),
-            'method_name'  => self::localized($row, 'method_name_ar', 'method_name_en'),
+            'method_name'  => (string) ($row['method_name_ar'] ?? ''),
             'course'       => [
                 'id'      => (int) $row['course_id'],
                 'slug'    => (string) ($row['course_slug'] ?? ''),
@@ -1375,6 +1855,17 @@ final class OrderService
             'paid_at'      => $row['paid_at'],
             'reviewed_at'  => $row['reviewed_at'],
             'cancelled_at' => $row['cancelled_at'],
+            'coupon'       => [
+                'code'     => isset($row['coupon_code']) && $row['coupon_code'] !== null
+                    ? (string) $row['coupon_code']
+                    : null,
+                'discount' => isset($row['coupon_discount']) && $row['coupon_discount'] !== null
+                    ? self::money($row['coupon_discount'])
+                    : null,
+                'discount_display' => isset($row['coupon_discount']) && $row['coupon_discount'] !== null
+                    ? CoursePricing::format(self::money($row['coupon_discount']))
+                    : null,
+            ],
         ];
 
         if ($admin) {
@@ -1458,10 +1949,15 @@ final class OrderService
                 'status'        => (string) $payment['status'],
                 'amount'        => self::money($payment['amount'] ?? null),
                 'currency'      => (string) $payment['currency'],
-                'method_name'   => self::localized($payment, 'method_name_ar', 'method_name_en'),
-                'instructions'  => self::localized($payment, 'instructions_ar', 'instructions_en'),
-                'details'       => self::localized($payment, 'details_ar', 'details_en'),
+                'method_name'   => (string) ($payment['method_name_ar'] ?? ''),
+                'instructions'  => (string) ($payment['instructions_ar'] ?? ''),
+                'details'       => (string) ($payment['details_ar'] ?? ''),
                 'external_reference' => $admin ? $payment['external_reference'] : null,
+                'provider_transaction_id' => $admin ? ($payment['provider_transaction_id'] ?? null) : null,
+                'provider_status' => $admin ? (string) ($payment['provider_status'] ?? '') : null,
+                'failure_reason'  => $admin ? ($payment['failure_reason'] ?? null) : null,
+                'initiated_at'    => $admin ? ($payment['initiated_at'] ?? null) : null,
+                'completed_at'    => $admin ? ($payment['completed_at'] ?? null) : null,
                 'submitted_at'  => $payment['submitted_at'],
                 'reviewed_at'   => $payment['reviewed_at'],
                 'created_at'    => (string) $payment['created_at'],
@@ -1549,6 +2045,31 @@ final class OrderService
         return is_string($status) ? $status : 'none';
     }
 
+    /**
+     * Create or reactivate the paid enrollment and return its id. A completed
+     * enrollment is never downgraded.
+     */
+    private static function activateEnrollment(int $userId, int $courseId): int
+    {
+        Database::execute(
+            "INSERT INTO nv_course_enrollments
+                (user_id, course_id, status, source, last_activity_at)
+             VALUES (?, ?, ?, 'purchase', NULL)
+             ON DUPLICATE KEY UPDATE
+                status = IF(status = 'completed', 'completed', VALUES(status)),
+                source = VALUES(source),
+                updated_at = NOW()",
+            [$userId, $courseId, StudentLearning::ENROLLMENT_ACTIVE]
+        );
+
+        $id = Database::scalar(
+            'SELECT id FROM nv_course_enrollments WHERE user_id = ? AND course_id = ? LIMIT 1',
+            [$userId, $courseId]
+        );
+
+        return is_numeric($id) ? (int) $id : 0;
+    }
+
     private static function addEvent(
         int $orderId,
         ?int $actorUserId,
@@ -1628,26 +2149,16 @@ final class OrderService
         return 'NV-' . gmdate('Ymd') . '-' . $random;
     }
 
-    private static function statusLabel(string $status): string
+    public static function statusLabel(string $status): string
     {
         return (string) __('student.orders.status.' . $status);
     }
 
-    /**
-     * @param array<string, mixed> $row
-     */
-    private static function localized(array $row, string $arKey, string $enKey): string
-    {
-        $ar = (string) ($row[$arKey] ?? '');
-        $en = (string) ($row[$enKey] ?? '');
-
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-    }
 
     /**
      * @param mixed $value
      */
-    private static function money($value): ?string
+    public static function money($value): ?string
     {
         if ($value === null) {
             return null;
@@ -1753,7 +2264,7 @@ final class OrderService
         }
 
         try {
-            $course = Database::fetch('SELECT slug, title_ar, title_en FROM nv_courses WHERE id = ?', [$courseId]);
+            $course = Database::fetch('SELECT slug, title_ar FROM nv_courses WHERE id = ?', [$courseId]);
         } catch (\Throwable $exception) {
             $course = null;
         }
@@ -1762,9 +2273,7 @@ final class OrderService
         $slug  = '';
 
         if ($course !== null) {
-            $ar = (string) ($course['title_ar'] ?? '');
-            $en = (string) ($course['title_en'] ?? '');
-            $title = locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
+            $title = (string) ($course['title_ar'] ?? '');
             $slug  = (string) ($course['slug'] ?? '');
         }
 

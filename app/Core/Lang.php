@@ -5,22 +5,22 @@ declare(strict_types=1);
 namespace App\Core;
 
 /**
- * Translation loader. Language files live in /lang and return nested arrays.
- * Missing keys fall back to the default locale, then to the key itself.
+ * Arabic translation loader. Language data lives in /lang/ar.php and returns a
+ * nested array. Missing keys return the key itself.
  */
 final class Lang
 {
     /** @var array<string, array<string, mixed>> */
     private static array $loaded = [];
 
-    public static function load(string $locale): void
+    public static function load(string $locale = 'ar'): void
     {
-        if (isset(self::$loaded[$locale])) {
+        if (isset(self::$loaded['ar'])) {
             return;
         }
 
-        $file = NV_BASE_PATH . '/lang/' . basename($locale) . '.php';
-        self::$loaded[$locale] = is_file($file) ? (array) require $file : [];
+        $file = NV_BASE_PATH . '/lang/ar.php';
+        self::$loaded['ar'] = is_file($file) ? (array) require $file : [];
     }
 
     /**
@@ -28,16 +28,11 @@ final class Lang
      */
     public static function get(string $key, ?string $locale = null)
     {
-        $locale = $locale ?? Locale::current();
-        self::load($locale);
+        self::load();
 
-        $value = self::$loaded[$locale];
+        $value = self::$loaded['ar'];
         foreach (explode('.', $key) as $segment) {
             if (!is_array($value) || !array_key_exists($segment, $value)) {
-                if ($locale !== Locale::default()) {
-                    return self::get($key, Locale::default());
-                }
-
                 return null;
             }
             $value = $value[$segment];

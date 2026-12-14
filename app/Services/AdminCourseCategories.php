@@ -54,8 +54,8 @@ final class AdminCourseCategories
         }
 
         $rows = Database::fetchAll(
-            'SELECT cat.id, cat.slug, cat.title_ar, cat.title_en,
-                    cat.description_ar, cat.description_en, cat.icon,
+            'SELECT cat.id, cat.slug, cat.title_ar,
+                    cat.description_ar, cat.icon,
                     cat.sort_order, cat.is_active,
                     (SELECT COUNT(*) FROM nv_course_category cc
                      INNER JOIN nv_courses c ON c.id = cc.course_id
@@ -84,7 +84,7 @@ final class AdminCourseCategories
         }
 
         $rows = Database::fetchAll(
-            'SELECT id, slug, title_ar, title_en
+            'SELECT id, slug, title_ar
              FROM nv_course_categories
              WHERE is_active = 1
              ORDER BY sort_order ASC, id ASC'
@@ -95,7 +95,7 @@ final class AdminCourseCategories
             'items' => array_map(static fn (array $row): array => [
                 'id'    => (int) $row['id'],
                 'slug'  => (string) $row['slug'],
-                'title' => self::localized($row),
+                'title' => (string) $row['title_ar'],
             ], $rows),
         ];
     }
@@ -155,15 +155,13 @@ final class AdminCourseCategories
             try {
                 $affected = Database::execute(
                     'INSERT INTO nv_course_categories
-                        (slug, title_ar, title_en, description_ar, description_en,
+                        (slug, title_ar, description_ar,
                          icon, sort_order, is_active, created_by, updated_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                     [
                         $values['slug'],
                         $values['title_ar'],
-                        $values['title_en'],
                         $values['description_ar'],
-                        $values['description_en'],
                         $values['icon'],
                         $values['sort_order'],
                         $values['is_active'] ? 1 : 0,
@@ -242,16 +240,14 @@ final class AdminCourseCategories
 
             $affected = Database::execute(
                 'UPDATE nv_course_categories
-                 SET slug = ?, title_ar = ?, title_en = ?, description_ar = ?,
-                     description_en = ?, icon = ?, sort_order = ?, is_active = ?,
+                 SET slug = ?, title_ar = ?, description_ar = ?,
+                     icon = ?, sort_order = ?, is_active = ?,
                      updated_by = ?
                  WHERE id = ?',
                 [
                     $values['slug'],
                     $values['title_ar'],
-                    $values['title_en'],
                     $values['description_ar'],
-                    $values['description_en'],
                     $values['icon'],
                     $values['sort_order'],
                     $values['is_active'] ? 1 : 0,
@@ -404,7 +400,7 @@ final class AdminCourseCategories
     public static function forCourse(int $courseId): array
     {
         $rows = Database::fetchAll(
-            'SELECT cat.id, cat.slug, cat.title_ar, cat.title_en, cat.icon
+            'SELECT cat.id, cat.slug, cat.title_ar, cat.icon
              FROM nv_course_category cc
              INNER JOIN nv_course_categories cat ON cat.id = cc.category_id
              WHERE cc.course_id = ?
@@ -415,7 +411,7 @@ final class AdminCourseCategories
         return array_map(static fn (array $row): array => [
             'id'    => (int) $row['id'],
             'slug'  => (string) $row['slug'],
-            'title' => self::localized($row),
+            'title' => (string) $row['title_ar'],
             'icon'  => (string) $row['icon'],
         ], $rows);
     }
@@ -436,7 +432,7 @@ final class AdminCourseCategories
 
         $placeholders = implode(',', array_fill(0, count($courseIds), '?'));
         $rows = Database::fetchAll(
-            'SELECT cc.course_id, cat.id, cat.slug, cat.title_ar, cat.title_en, cat.icon
+            'SELECT cc.course_id, cat.id, cat.slug, cat.title_ar, cat.icon
              FROM nv_course_category cc
              INNER JOIN nv_course_categories cat ON cat.id = cc.category_id
              WHERE cc.course_id IN (' . $placeholders . ')
@@ -450,7 +446,7 @@ final class AdminCourseCategories
             $map[(int) $row['course_id']][] = [
                 'id'    => (int) $row['id'],
                 'slug'  => (string) $row['slug'],
-                'title' => self::localized($row),
+                'title' => (string) $row['title_ar'],
                 'icon'  => (string) $row['icon'],
             ];
         }
@@ -469,32 +465,15 @@ final class AdminCourseCategories
         return [
             'id'             => (int) $row['id'],
             'slug'           => (string) $row['slug'],
-            'title'          => self::localized($row),
+            'title'          => (string) $row['title_ar'],
             'title_ar'       => (string) $row['title_ar'],
-            'title_en'       => (string) ($row['title_en'] ?? ''),
-            'description'    => locale() === 'ar'
-                ? (string) ($row['description_ar'] ?? '')
-                : ((string) ($row['description_en'] ?? '') !== ''
-                    ? (string) $row['description_en']
-                    : (string) ($row['description_ar'] ?? '')),
+            'description'    => (string) ($row['description_ar'] ?? ''),
             'description_ar' => (string) ($row['description_ar'] ?? ''),
-            'description_en' => (string) ($row['description_en'] ?? ''),
             'icon'           => (string) ($row['icon'] ?? 'spark'),
             'sort_order'     => (int) ($row['sort_order'] ?? 0),
             'is_active'      => $active,
             'courses_count'  => (int) ($row['courses_count'] ?? 0),
         ];
-    }
-
-    /**
-     * @param array<string, mixed> $row
-     */
-    private static function localized(array $row): string
-    {
-        $ar = (string) ($row['title_ar'] ?? '');
-        $en = (string) ($row['title_en'] ?? '');
-
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
     }
 
     /**
@@ -506,10 +485,8 @@ final class AdminCourseCategories
         $errors = [];
 
         $titleAr = self::scalarValue($input['title_ar'] ?? '');
-        $titleEn = self::scalarValue($input['title_en'] ?? '');
         $slug    = strtolower(self::scalarValue($input['slug'] ?? ''));
         $descAr  = self::scalarValue($input['description_ar'] ?? '');
-        $descEn  = self::scalarValue($input['description_en'] ?? '');
         $icon    = strtolower(self::scalarValue($input['icon'] ?? ''));
         $sort    = self::normalizeSortOrder($input['sort_order'] ?? '');
         $active  = self::isTruthy($input['is_active'] ?? false);
@@ -518,10 +495,6 @@ final class AdminCourseCategories
             $errors['title_ar'] = 'required';
         } elseif (mb_strlen($titleAr) > self::MAX_TITLE_LENGTH) {
             $errors['title_ar'] = 'too_long';
-        }
-
-        if (mb_strlen($titleEn) > self::MAX_TITLE_LENGTH) {
-            $errors['title_en'] = 'too_long';
         }
 
         if ($slug === '') {
@@ -534,10 +507,6 @@ final class AdminCourseCategories
 
         if (mb_strlen($descAr) > self::MAX_DESCRIPTION_LENGTH) {
             $errors['description_ar'] = 'too_long';
-        }
-
-        if (mb_strlen($descEn) > self::MAX_DESCRIPTION_LENGTH) {
-            $errors['description_en'] = 'too_long';
         }
 
         if ($icon === '') {
@@ -560,10 +529,8 @@ final class AdminCourseCategories
             'ok'     => true,
             'values' => [
                 'title_ar'       => $titleAr,
-                'title_en'       => $titleEn,
                 'slug'           => $slug,
                 'description_ar' => $descAr,
-                'description_en' => $descEn,
                 'icon'           => $icon,
                 'sort_order'     => $sort === false ? 0 : $sort,
                 'is_active'      => $active,
@@ -582,10 +549,8 @@ final class AdminCourseCategories
 
         $map = [
             'title_ar'       => 'title_ar',
-            'title_en'       => 'title_en',
             'slug'           => 'slug',
             'description_ar' => 'description_ar',
-            'description_en' => 'description_en',
             'icon'           => 'icon',
         ];
 
@@ -614,7 +579,7 @@ final class AdminCourseCategories
     {
         $fields = [];
 
-        foreach (['title_ar', 'title_en', 'slug', 'description_ar', 'description_en', 'icon'] as $field) {
+        foreach (['title_ar', 'slug', 'description_ar', 'icon'] as $field) {
             if ((string) $values[$field] !== '') {
                 $fields[] = $field;
             }

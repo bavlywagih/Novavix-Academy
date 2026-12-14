@@ -130,7 +130,7 @@ final class AdminLearningPaths
         $path = (array) $found['path'];
 
         $linkedRows = Database::fetchAll(
-            'SELECT c.id, c.title_ar, c.title_en, c.slug, c.level, c.status,
+            'SELECT c.id, c.title_ar, c.slug, c.level, c.status,
                     c.image_path, pc.sort_order
              FROM nv_learning_path_courses pc
              INNER JOIN nv_courses c ON c.id = pc.course_id
@@ -145,14 +145,13 @@ final class AdminLearningPaths
 
         if ($search !== '') {
             $like = '%' . self::escapeLike($search) . '%';
-            $where[] = '(c.title_ar LIKE ? OR c.title_en LIKE ? OR c.slug LIKE ?)';
-            $params[] = $like;
+            $where[] = '(c.title_ar LIKE ? OR c.slug LIKE ?)';
             $params[] = $like;
             $params[] = $like;
         }
 
         $availableRows = Database::fetchAll(
-            'SELECT c.id, c.title_ar, c.title_en, c.slug, c.level, c.status,
+            'SELECT c.id, c.title_ar, c.slug, c.level, c.status,
                     c.image_path
              FROM nv_courses c
              WHERE ' . implode(' AND ', $where) . '
@@ -203,19 +202,16 @@ final class AdminLearningPaths
             try {
                 $affected = Database::execute(
                     'INSERT INTO nv_learning_paths
-                        (title_ar, title_en, slug, summary_ar, summary_en,
-                         description_ar, description_en, image_path, level,
+                        (title_ar, slug, summary_ar,
+                         description_ar, image_path, level,
                          estimated_duration, category_id, status, sort_order,
                          created_by, updated_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     [
                         $values['title_ar'],
-                        $values['title_en'],
                         $values['slug'],
                         $values['summary_ar'],
-                        $values['summary_en'],
                         $values['description_ar'],
-                        $values['description_en'],
                         $values['image_path'],
                         $values['level'],
                         $values['estimated_duration'],
@@ -301,19 +297,16 @@ final class AdminLearningPaths
 
             $affected = Database::execute(
                 'UPDATE nv_learning_paths
-                 SET title_ar = ?, title_en = ?, slug = ?, summary_ar = ?,
-                     summary_en = ?, description_ar = ?, description_en = ?,
+                 SET title_ar = ?, slug = ?, summary_ar = ?,
+                     description_ar = ?,
                      image_path = ?, level = ?, estimated_duration = ?,
                      category_id = ?, status = ?, sort_order = ?, updated_by = ?
                  WHERE id = ?',
                 [
                     $values['title_ar'],
-                    $values['title_en'],
                     $values['slug'],
                     $values['summary_ar'],
-                    $values['summary_en'],
                     $values['description_ar'],
-                    $values['description_en'],
                     $values['image_path'],
                     $values['level'],
                     $values['estimated_duration'],
@@ -659,7 +652,6 @@ final class AdminLearningPaths
         'SELECT p.*,
                 cat.slug AS category_slug,
                 cat.title_ar AS category_title_ar,
-                cat.title_en AS category_title_en,
                 (SELECT COUNT(*) FROM nv_learning_path_courses pc
                  WHERE pc.path_id = p.id) AS courses_count,
                 (SELECT COUNT(*) FROM nv_learning_path_courses pc
@@ -688,15 +680,12 @@ final class AdminLearningPaths
 
         return [
             'id'                    => $id,
-            'title'                 => self::localized($row, 'title_ar', 'title_en'),
+            'title'                 => (string) ($row['title_ar'] ?? ''),
             'title_ar'              => (string) ($row['title_ar'] ?? ''),
-            'title_en'              => (string) ($row['title_en'] ?? ''),
             'slug'                  => (string) ($row['slug'] ?? ''),
-            'summary'               => self::localized($row, 'summary_ar', 'summary_en'),
+            'summary'               => (string) ($row['summary_ar'] ?? ''),
             'summary_ar'            => (string) ($row['summary_ar'] ?? ''),
-            'summary_en'            => (string) ($row['summary_en'] ?? ''),
             'description_ar'        => (string) ($row['description_ar'] ?? ''),
-            'description_en'        => (string) ($row['description_en'] ?? ''),
             'image_path'            => (string) ($row['image_path'] ?? ''),
             'image_url'             => CourseMedia::pathCoverUrl($id, self::nullable($row['image_path'] ?? null)),
             'level'                 => $level,
@@ -705,7 +694,7 @@ final class AdminLearningPaths
             'category_id'           => (int) ($row['category_id'] ?? 0),
             'category_title'        => (string) ($row['category_slug'] ?? '') === ''
                 ? ''
-                : self::localized($row, 'category_title_ar', 'category_title_en'),
+                : (string) ($row['category_title_ar'] ?? ''),
             'status'                => $status,
             'status_label'          => (string) __('admin.courses.status.' . $status),
             'status_tone'           => $tones[$status] ?? '',
@@ -733,7 +722,7 @@ final class AdminLearningPaths
 
         return [
             'id'          => $id,
-            'title'       => self::localized($row, 'title_ar', 'title_en'),
+            'title'       => (string) ($row['title_ar'] ?? ''),
             'slug'        => (string) ($row['slug'] ?? ''),
             'level_label' => $level === '' ? '' : (string) __('admin.courses.levels.' . $level),
             'status'      => $status,
@@ -767,8 +756,7 @@ final class AdminLearningPaths
 
         if ($search !== '') {
             $like = '%' . self::escapeLike($search) . '%';
-            $where[] = '(p.title_ar LIKE ? OR p.title_en LIKE ? OR p.slug LIKE ?)';
-            $params[] = $like;
+            $where[] = '(p.title_ar LIKE ? OR p.slug LIKE ?)';
             $params[] = $like;
             $params[] = $like;
         }
@@ -803,12 +791,9 @@ final class AdminLearningPaths
         $errors = [];
 
         $titleAr = self::scalar($input['title_ar'] ?? '');
-        $titleEn = self::scalar($input['title_en'] ?? '');
         $slug    = strtolower(self::scalar($input['slug'] ?? ''));
         $sumAr   = self::scalar($input['summary_ar'] ?? '');
-        $sumEn   = self::scalar($input['summary_en'] ?? '');
         $descAr  = self::scalar($input['description_ar'] ?? '');
-        $descEn  = self::scalar($input['description_en'] ?? '');
         $level   = strtolower(self::scalar($input['level'] ?? ''));
         $estimate = self::scalar($input['estimated_duration'] ?? '');
         $status  = strtolower(self::scalar($input['status'] ?? ''));
@@ -820,10 +805,6 @@ final class AdminLearningPaths
             $errors['title_ar'] = 'required';
         } elseif (mb_strlen($titleAr) > 160) {
             $errors['title_ar'] = 'too_long';
-        }
-
-        if (mb_strlen($titleEn) > 160) {
-            $errors['title_en'] = 'too_long';
         }
 
         if ($slug === '') {
@@ -838,16 +819,8 @@ final class AdminLearningPaths
             $errors['summary_ar'] = 'too_long';
         }
 
-        if (mb_strlen($sumEn) > 300) {
-            $errors['summary_en'] = 'too_long';
-        }
-
         if (mb_strlen($descAr) > 5000) {
             $errors['description_ar'] = 'too_long';
-        }
-
-        if (mb_strlen($descEn) > 5000) {
-            $errors['description_en'] = 'too_long';
         }
 
         if ($level === '') {
@@ -892,12 +865,9 @@ final class AdminLearningPaths
             'ok'     => true,
             'values' => [
                 'title_ar'           => $titleAr,
-                'title_en'           => $titleEn,
                 'slug'               => $slug,
                 'summary_ar'         => $sumAr,
-                'summary_en'         => $sumEn,
                 'description_ar'     => $descAr === '' ? null : $descAr,
-                'description_en'     => $descEn === '' ? null : $descEn,
                 'image_path'         => $image === '' ? null : $image,
                 'level'              => $level,
                 'estimated_duration' => $estimate,
@@ -916,12 +886,9 @@ final class AdminLearningPaths
     {
         $fields = [
             'title_ar',
-            'title_en',
             'slug',
             'summary_ar',
-            'summary_en',
             'description_ar',
-            'description_en',
             'level',
             'estimated_duration',
             'category',
@@ -946,12 +913,9 @@ final class AdminLearningPaths
         $changes = [];
         $map = [
             'title_ar'           => 'title_ar',
-            'title_en'           => 'title_en',
             'slug'               => 'slug',
             'summary_ar'         => 'summary_ar',
-            'summary_en'         => 'summary_en',
             'description_ar'     => 'description_ar',
-            'description_en'     => 'description_en',
             'image_path'         => 'image',
             'level'              => 'level',
             'estimated_duration' => 'estimated_duration',
@@ -1218,17 +1182,6 @@ final class AdminLearningPaths
     private static function escapeLike(string $value): string
     {
         return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
-    }
-
-    /**
-     * @param array<string, mixed> $row
-     */
-    private static function localized(array $row, string $arKey, string $enKey): string
-    {
-        $ar = (string) ($row[$arKey] ?? '');
-        $en = (string) ($row[$enKey] ?? '');
-
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
     }
 
     private static function nullable($value): ?string

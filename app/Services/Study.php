@@ -38,8 +38,8 @@ final class Study
         try {
             return Database::fetchAll(
                 'SELECT p.lesson_id, p.course_id, p.position_seconds, p.completed_at, p.updated_at,
-                        l.title_ar, l.title_en, l.duration_seconds,
-                        c.slug, c.title_ar AS course_title_ar, c.title_en AS course_title_en,
+                        l.title_ar, l.duration_seconds,
+                        c.slug, c.title_ar AS course_title_ar,
                         c.is_free AS course_is_free, l.is_free AS lesson_is_free
                  FROM nv_lesson_progress p
                  INNER JOIN nv_course_lessons l ON l.id = p.lesson_id AND l.is_visible = 1
@@ -65,8 +65,8 @@ final class Study
 
         try {
             return Database::fetchAll(
-                'SELECT n.*, l.title_ar, l.title_en, c.slug,
-                        c.title_ar AS course_title_ar, c.title_en AS course_title_en
+                'SELECT n.*, l.title_ar, c.slug,
+                        c.title_ar AS course_title_ar
                  FROM nv_lesson_notes n
                  INNER JOIN nv_course_lessons l ON l.id = n.lesson_id
                  INNER JOIN nv_courses c ON c.id = l.course_id
@@ -136,8 +136,8 @@ final class Study
 
         try {
             return Database::fetchAll(
-                'SELECT b.lesson_id, b.created_at, l.title_ar, l.title_en, l.duration_seconds,
-                        c.slug, c.title_ar AS course_title_ar, c.title_en AS course_title_en
+                'SELECT b.lesson_id, b.created_at, l.title_ar, l.duration_seconds,
+                        c.slug, c.title_ar AS course_title_ar
                  FROM nv_lesson_bookmarks b
                  INNER JOIN nv_course_lessons l ON l.id = b.lesson_id AND l.is_visible = 1
                  INNER JOIN nv_courses c ON c.id = l.course_id AND c.status = "published"
@@ -220,7 +220,7 @@ final class Study
         try {
             return Database::fetchAll(
                 'SELECT f.id, f.original_name, f.mime, f.kind, f.size_bytes, f.created_at,
-                        l.title_ar, l.title_en, c.slug
+                        l.title_ar, c.slug
                  FROM nv_course_lesson_files f
                  INNER JOIN nv_course_lessons l ON l.id = f.lesson_id
                  INNER JOIN nv_courses c ON c.id = f.course_id
@@ -249,8 +249,8 @@ final class Study
 
         try {
             return Database::fetchAll(
-                'SELECT l.id, l.title_ar, l.title_en, c.slug,
-                        c.title_ar AS course_title_ar, c.title_en AS course_title_en
+                'SELECT l.id, l.title_ar, c.slug,
+                        c.title_ar AS course_title_ar
                  FROM nv_course_lessons l
                  INNER JOIN nv_courses c ON c.id = l.course_id AND c.status = "published"
                  INNER JOIN nv_course_enrollments e

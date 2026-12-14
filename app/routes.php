@@ -11,6 +11,7 @@ declare(strict_types=1);
 use App\Core\Router;
 use App\Http\Middleware\AdminApiGate;
 use App\Http\Middleware\AdminApiWriteGate;
+use App\Http\Middleware\ApiRoleGate;
 use App\Http\Middleware\Authenticate;
 use App\Http\Middleware\Guest;
 use App\Http\Middleware\Permission;
@@ -70,11 +71,19 @@ $router->post('/student/enroll', 'StudentController@enroll', [$auth, $csrf]);
 $router->get('/student/checkout/{slug}', 'StudentController@checkout', [$auth]);
 $router->get('/student/orders', 'StudentController@orders', [$auth]);
 $router->post('/student/orders', 'StudentController@createOrder', [$auth, $csrf]);
+$router->post('/student/purchase-requests', 'StudentController@requestPurchase', [$auth, $csrf]);
+$router->post('/student/orders/coupon', 'StudentController@previewCoupon', [$auth, $csrf]);
 $router->get('/student/orders/{id}', 'StudentController@orderShow', [$auth]);
 $router->post('/student/orders/{id}/proof', 'StudentController@submitProof', [$auth, $csrf]);
 $router->post('/student/orders/{id}/cancel', 'StudentController@cancelOrder', [$auth, $csrf]);
+$router->post('/student/orders/{id}/mock-pay', 'StudentController@mockPay', [$auth, $csrf]);
 $router->post('/student/lessons/{id}/complete', 'StudentController@completeLesson', [$auth, $csrf]);
 $router->post('/student/lessons/{id}/position', 'StudentController@savePosition', [$auth, $csrf]);
+
+// Provider callbacks. Outside the session on purpose; security is the
+// adapter's signature verification plus idempotent event ids, and no request
+// field can choose the order amount or activate a course by itself.
+$router->post('/payments/{provider}/callback', 'PaymentCallbackController@handle');
 
 // Phase 14 growth area. Every read resolves the student from the session.
 $router->get('/student/workspace', 'GrowthController@workspace', [$auth]);
@@ -96,6 +105,16 @@ $router->get('/student/assignments', 'StudentAssignmentsController@index', [$aut
 $router->post('/student/assignments/{id}/submit', 'StudentAssignmentsController@submit', [$auth, $csrf]);
 $router->get('/student/submissions/{fileId}', 'StudentAssignmentsController@file', [$auth]);
 
+// Phase 23 quizzes. Students only see published quizzes in published courses
+// where they have an active enrollment; every attempt is owned by the session
+// user and graded on the server.
+$router->get('/student/quizzes', 'StudentQuizzesController@index', [$auth]);
+$router->get('/student/quizzes/{id}', 'StudentQuizzesController@show', [$auth]);
+$router->post('/student/quizzes/{id}/start', 'StudentQuizzesController@start', [$auth, $csrf]);
+$router->get('/student/quizzes/{id}/attempts/{attemptId}', 'StudentQuizzesController@attempt', [$auth]);
+$router->post('/student/quizzes/{id}/attempts/{attemptId}/submit', 'StudentQuizzesController@submit', [$auth, $csrf]);
+$router->get('/student/quizzes/{id}/attempts/{attemptId}/result', 'StudentQuizzesController@result', [$auth]);
+
 // Global search. Public; the JSON feed returns a server-rendered fragment.
 $router->get('/search', 'SearchController@index');
 $router->get('/search/data', 'SearchController@data');
@@ -110,8 +129,24 @@ $router->post('/courses/{slug}/questions', 'EngagementController@askQuestion', [
 $router->post('/questions/{id}/answer', 'EngagementController@answerQuestion', [$auth, $csrf]);
 $router->post('/questions/{id}/delete', 'EngagementController@deleteQuestion', [$auth, $csrf]);
 
+// Official reply to a review (Phase 21). The coarse role gate keeps students
+// out of the endpoint; the service still verifies that this exact actor owns
+// the course, so a stale instructor_id can never answer another teacher's
+// reviews. One answer per review, edited in place.
+$router->post('/reviews/{id}/reply', 'EngagementController@replyReview', [
+    $auth,
+    new Role(['super_admin', 'admin', 'instructor']),
+    $csrf,
+]);
+$router->post('/reviews/{id}/reply/delete', 'EngagementController@deleteReply', [
+    $auth,
+    new Role(['super_admin', 'admin', 'instructor']),
+    $csrf,
+]);
+
 // Instructor area. Announcement rights are checked per course in the service.
 $router->get('/instructors/{id}', 'InstructorController@show');
+$router->post('/instructors/{id}/rating', 'InstructorController@rate', [$auth, $csrf]);
 $router->get('/instructor', 'InstructorController@dashboard', [
     $auth,
     new Role(['instructor', 'admin', 'super_admin']),
@@ -149,6 +184,79 @@ $router->post('/instructor/announcements/{id}/delete', 'EngagementController@del
     $csrf,
 ]);
 
+// Phase 23 instructor quizzes. Ownership is enforced inside Quizzes; admins
+// keep access through their course permissions. Role gate also stops students.
+$router->get('/instructor/quizzes', 'InstructorQuizzesController@index', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->post('/instructor/quizzes', 'InstructorQuizzesController@create', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->get('/instructor/quizzes/{id}', 'InstructorQuizzesController@show', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->post('/instructor/quizzes/{id}', 'InstructorQuizzesController@update', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/quizzes/{id}/status', 'InstructorQuizzesController@status', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/quizzes/{id}/delete', 'InstructorQuizzesController@delete', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/quizzes/{id}/questions', 'InstructorQuizzesController@addQuestion', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/quizzes/{id}/questions/{questionId}', 'InstructorQuizzesController@updateQuestion', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/quizzes/{id}/questions/{questionId}/delete', 'InstructorQuizzesController@deleteQuestion', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->get('/instructor/quizzes/{id}/results', 'InstructorQuizzesController@results', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+
+// Phase 22 course student management. Pages are role-gated here; the
+// controller and service re-check ownership/permissions per course so these
+// URLs never expose another course's students. JSON endpoints answer with
+// machine-readable 401/403 instead of an HTML error page.
+$router->get('/instructor/courses/{id}/students', 'CourseStudentsController@index', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->get('/instructor/courses/{id}/students/data', 'CourseStudentsController@data', [
+    new ApiRoleGate(['instructor', 'admin', 'super_admin']),
+]);
+$router->get('/instructor/courses/{id}/students/export', 'CourseStudentsController@export', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->get('/instructor/courses/{id}/students/{studentId}/data', 'CourseStudentsController@detailData', [
+    new ApiRoleGate(['instructor', 'admin', 'super_admin']),
+]);
+$router->get('/instructor/courses/{id}/students/{studentId}', 'CourseStudentsController@show', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+
 // Code Lab. The preview shell is a bare document assembled from the URL
 // fragment inside the browser; student code is stored as data only. Every
 // write is CSRF protected and every read resolves the user from the session.
@@ -158,6 +266,7 @@ $router->get('/code-lab/data', 'CodeLabController@data', [$auth]);
 $router->get('/code-lab/projects/{id}', 'CodeLabController@project', [$auth]);
 $router->post('/code-lab/projects', 'CodeLabController@createProject', [$auth, $csrf]);
 $router->post('/code-lab/projects/{id}/rename', 'CodeLabController@renameProject', [$auth, $csrf]);
+$router->post('/code-lab/projects/{id}/duplicate', 'CodeLabController@duplicateProject', [$auth, $csrf]);
 $router->post('/code-lab/projects/{id}/delete', 'CodeLabController@deleteProject', [$auth, $csrf]);
 $router->post('/code-lab/projects/{id}/files', 'CodeLabController@createFile', [$auth, $csrf]);
 $router->post('/code-lab/files/{id}', 'CodeLabController@saveFile', [$auth, $csrf]);
@@ -165,6 +274,7 @@ $router->post('/code-lab/files/{id}/delete', 'CodeLabController@deleteFile', [$a
 $router->get('/code-lab/sql/tables', 'CodeLabController@sqlTables', [$auth]);
 $router->get('/code-lab/sql/table/{name}', 'CodeLabController@sqlTable', [$auth]);
 $router->post('/code-lab/sql/execute', 'CodeLabController@sqlExecute', [$auth, $csrf]);
+$router->post('/code-lab/sql/reset', 'CodeLabController@sqlReset', [$auth, $csrf]);
 
 // Admin area
 $router->get('/admin', 'AdminController@index', [
@@ -290,6 +400,32 @@ $router->get('/admin/courses/{id}/content/data', 'AdminCourseContentController@d
     new AdminApiGate(['admin.access', 'courses.view']),
 ]);
 
+// Phase 22 student management inside the admin course workspace.
+$router->get('/admin/courses/{id}/students', 'CourseStudentsController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+$router->get('/admin/courses/{id}/students/data', 'CourseStudentsController@data', [
+    new AdminApiGate(['admin.access', 'courses.view']),
+]);
+$router->get('/admin/courses/{id}/students/export', 'CourseStudentsController@export', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+$router->get('/admin/courses/{id}/students/{studentId}/data', 'CourseStudentsController@detailData', [
+    new AdminApiGate(['admin.access', 'courses.view']),
+]);
+$router->get('/admin/courses/{id}/students/{studentId}', 'CourseStudentsController@show', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+
 $router->post('/admin/courses/{id}/sections', 'AdminCourseContentController@createSection', [
     new AdminApiWriteGate(['admin.access', 'courses.manage']),
 ]);
@@ -323,6 +459,20 @@ $router->post('/admin/courses/{id}/lessons/{lessonId}/move', 'AdminCourseContent
 ]);
 
 $router->post('/admin/courses/{id}/lessons/{lessonId}/files', 'AdminCourseContentController@uploadFiles', [
+    new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+// Resumable chunked uploads for large lesson videos. The token is bound to the
+// actor/course/lesson; the assembled file still passes the normal media checks.
+$router->post('/admin/courses/{id}/lessons/{lessonId}/uploads/init', 'AdminCourseContentController@uploadChunkInit', [
+    new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+$router->post('/admin/courses/{id}/lessons/{lessonId}/uploads/chunk', 'AdminCourseContentController@uploadChunk', [
+    new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+$router->post('/admin/courses/{id}/lessons/{lessonId}/uploads/complete', 'AdminCourseContentController@uploadChunkComplete', [
     new AdminApiWriteGate(['admin.access', 'courses.manage']),
 ]);
 
@@ -404,6 +554,76 @@ $router->post('/admin/assignments/{id}/submissions/{submissionId}/grade', 'Admin
     $csrf,
 ]);
 
+// Phase 23 admin quizzes (migration 025). Same permission split as
+// assignments: reads need admin.access + courses.view, writes courses.manage.
+$router->get('/admin/quizzes', 'AdminQuizzesController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+$router->post('/admin/quizzes', 'AdminQuizzesController@create', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->get('/admin/quizzes/{id}', 'AdminQuizzesController@show', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+$router->post('/admin/quizzes/{id}', 'AdminQuizzesController@update', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->post('/admin/quizzes/{id}/status', 'AdminQuizzesController@status', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->post('/admin/quizzes/{id}/delete', 'AdminQuizzesController@delete', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->post('/admin/quizzes/{id}/questions', 'AdminQuizzesController@addQuestion', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->post('/admin/quizzes/{id}/questions/{questionId}', 'AdminQuizzesController@updateQuestion', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->post('/admin/quizzes/{id}/questions/{questionId}/delete', 'AdminQuizzesController@deleteQuestion', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->get('/admin/quizzes/{id}/results', 'AdminQuizzesController@results', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+
 // Ordered content blocks inside a lesson (migration 013). The service answers
 // "unavailable" while the runtime database is still at migration 011.
 $router->post('/admin/courses/{id}/lessons/{lessonId}/blocks', 'AdminCourseContentController@createBlock', [
@@ -444,6 +664,25 @@ $router->post('/admin/certificates/{id}/revoke', 'AdminCertificatesController@re
     new AdminApiWriteGate(['admin.access', 'courses.manage']),
 ]);
 
+// Certificate eligibility policy and manual exceptions. Both are form posts
+// (redirect back with a flash) requiring courses.manage and a valid CSRF token;
+// the service re-authorizes and validates every value server-side.
+$router->post('/admin/certificates/policy', 'AdminCertificatesController@savePolicyAction', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+
+$router->post('/admin/certificates/exceptions', 'AdminCertificatesController@grantExceptionAction', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+
 // Order review. Reads need admin.access + orders.review; approve/reject/cancel
 // repeat that permission at the transport layer, require CSRF and are
 // re-authorized under row locks in OrderService. Prices are never editable.
@@ -471,6 +710,58 @@ $router->post('/admin/orders/{id}/reject', 'AdminOrdersController@rejectAction',
 ]);
 
 $router->post('/admin/orders/{id}/cancel', 'AdminOrdersController@cancelAction', [
+    new AdminApiWriteGate(['admin.access', 'orders.review']),
+]);
+
+// Commerce overview and coupons (migration 018). Reads/writes require
+// admin.access + orders.review; coupon writes are re-authorized under locks
+// and all discount math stays server-side. The pages answer 404 until the
+// coupon schema is migrated, so the runtime stays usable before approval.
+$router->get('/admin/commerce', 'AdminCommerceController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('orders.review'),
+]);
+
+$router->get('/admin/coupons', 'AdminCouponsController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('orders.review'),
+]);
+
+$router->get('/admin/coupons/data', 'AdminCouponsController@data', [
+    new AdminApiGate(['admin.access', 'orders.review']),
+]);
+
+$router->get('/admin/coupons/{id}/data', 'AdminCouponsController@detail', [
+    new AdminApiGate(['admin.access', 'orders.review']),
+]);
+
+$router->post('/admin/coupons', 'AdminCouponsController@createAction', [
+    new AdminApiWriteGate(['admin.access', 'orders.review']),
+]);
+
+$router->post('/admin/coupons/{id}', 'AdminCouponsController@updateAction', [
+    new AdminApiWriteGate(['admin.access', 'orders.review']),
+]);
+
+$router->post('/admin/coupons/{id}/toggle', 'AdminCouponsController@toggleAction', [
+    new AdminApiWriteGate(['admin.access', 'orders.review']),
+]);
+
+// Purchase enquiries (lead flow) when no payment method is active. Reads and
+// writes reuse admin.access + orders.review; the page answers 404 until the
+// enquiry schema is migrated, so the runtime stays usable before approval.
+$router->get('/admin/purchase-requests', 'AdminPurchaseRequestsController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('orders.review'),
+]);
+
+$router->post('/admin/purchase-requests/{id}/status', 'AdminPurchaseRequestsController@setStatus', [
     new AdminApiWriteGate(['admin.access', 'orders.review']),
 ]);
 
@@ -578,6 +869,21 @@ $router->post('/admin/reviews/{id}/status', 'AdminGrowthController@setReviewStat
     $csrf,
 ]);
 
+// Instructor ratings are moderated by staff only: instructors never see the
+// student names, and the public page hides rows staff have hidden.
+$router->get('/admin/instructor-ratings', 'AdminGrowthController@instructorRatings', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+]);
+
+$router->post('/admin/instructor-ratings/{id}/status', 'AdminGrowthController@setInstructorRatingStatus', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    $csrf,
+]);
+
 $router->get('/admin/questions', 'AdminGrowthController@questions', [
     $auth,
     new Role(['super_admin', 'admin']),
@@ -605,7 +911,9 @@ $router->get('/paths/data', 'PathsController@data');
 $router->get('/paths/{slug}', 'PathsController@show');
 
 // Public certificate verification by random code. No login; the controller
-// never accepts a certificate id or an e-mail address.
+// never accepts a certificate id or an e-mail address. The printable sheet is
+// addressed by the same random code, never by a sequential certificate id.
+$router->get('/verify/{code}/print', 'CertificateController@printable');
 $router->get('/verify/{code}', 'CertificateController@verify');
 
 // Crawler endpoints. They live outside the locale prefix so search engines can

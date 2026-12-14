@@ -42,17 +42,6 @@ $printMode = (bool) ($printMode ?? false);
             <?php endif; ?>
 
             <div class="certificate-toolbar-actions">
-                <div class="certificate-locale" role="group" aria-label="<?= e(__('common.language')) ?>">
-                    <?php foreach (App\Core\Locale::supported() as $code => $info): ?>
-                        <a class="certificate-lang<?= $code === locale() ? ' is-active' : '' ?>"
-                           href="<?= e(switch_locale_url((string) $code)) ?>"
-                           hreflang="<?= e((string) $code) ?>"
-                           lang="<?= e((string) $code) ?>">
-                            <?= e((string) $info['short']) ?>
-                        </a>
-                    <?php endforeach; ?>
-                </div>
-
                 <button class="certificate-print" type="button" data-certificate-print>
                     <?= e(__('certificate.view.print')) ?>
                 </button>
@@ -66,6 +55,7 @@ $printMode = (bool) ($printMode ?? false);
 
     <p class="certificate-hint"><?= e(__('certificate.view.print_hint')) ?></p>
 
+    <script src="<?= e(asset('assets/js/vendor/qrcode.min.js')) ?>"></script>
     <script src="<?= e(asset('assets/js/certificates.js')) ?>"></script>
 </body>
 </html>

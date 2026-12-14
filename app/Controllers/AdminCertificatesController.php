@@ -9,6 +9,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Services\Auth;
 use App\Services\CertificateService;
+use App\Services\LearningRules;
 use Throwable;
 
 /**
@@ -47,6 +48,7 @@ final class AdminCertificatesController extends Controller
 
         $pagination = $this->pagination($result);
         $query      = $this->queryState($filters, $pagination['page']);
+        $canManage  = Auth::check() && Auth::can('courses.manage');
 
         return $this->privateResponse($this->view('admin.certificates.index', [
             'seo'        => $this->seo(__('admin.certificates.title'), __('admin.certificates.lead')),
@@ -55,7 +57,12 @@ final class AdminCertificatesController extends Controller
             'query'      => $query,
             'summary'    => $this->summary($pagination),
             'statuses'   => $this->statusOptions(),
-            'canRevoke'  => Auth::check() && Auth::can('courses.manage'),
+            'canRevoke'  => $canManage,
+            'canManage'  => $canManage,
+            'policy'     => CertificateService::policy(),
+            'autoCompletePercent' => LearningRules::autoCompletePercent(),
+            'courses'    => $canManage ? CertificateService::adminCourseOptions($actorId) : [],
+            'flash'      => flash_get(),
             'bodyClass'  => 'page-admin page-admin-certificates',
         ]));
     }
@@ -205,6 +212,93 @@ final class AdminCertificatesController extends Controller
                 'status' => (string) ($result['status'] ?? CertificateService::STATUS_REVOKED),
             ],
         ]);
+    }
+
+    public function savePolicyAction(): Response
+    {
+        $actorId = Auth::id();
+
+        if ($actorId === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $result = CertificateService::savePolicy($actorId, [
+            'progress_threshold'   => Request::post('progress_threshold', ''),
+            'assignment_threshold' => Request::post('assignment_threshold', ''),
+        ]);
+
+        /*
+         * One form, two settings domains: the watch threshold lives with the
+         * learning rules, but it belongs beside the eligibility numbers an
+         * administrator reasons about together. A bad value here must not let the
+         * policy save look successful.
+         */
+        $learning = $result['ok'] === true
+            ? LearningRules::saveAutoCompletePercent($actorId, Request::post('auto_complete_percent', ''))
+            : ['ok' => true];
+
+        if (($result['ok'] ?? false) !== true || ($learning['ok'] ?? false) !== true) {
+            $error = ($result['ok'] ?? false) !== true
+                ? (string) ($result['error'] ?? 'server')
+                : (string) ($learning['error'] ?? 'server');
+            $key   = in_array($error, ['forbidden', 'threshold'], true)
+                ? 'admin.certificates.eligibility.errors.' . $error
+                : 'admin.certificates.eligibility.errors.server';
+
+            flash_set('error', $key);
+        } else {
+            flash_set('success', 'admin.certificates.eligibility.saved');
+        }
+
+        return $this->redirect(url('admin/certificates') . '#eligibility');
+    }
+
+    public function grantExceptionAction(): Response
+    {
+        $actorId = Auth::id();
+
+        if ($actorId === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $student = CertificateService::findStudentByEmail((string) Request::post('student_email', ''));
+
+        if ($student === null) {
+            flash_set('error', 'admin.certificates.eligibility.errors.student');
+
+            return $this->redirect(url('admin/certificates') . '#eligibility');
+        }
+
+        $courseId = filter_var(Request::post('course_id', 0), FILTER_VALIDATE_INT);
+
+        $result = CertificateService::grantManualException(
+            $actorId,
+            $student['id'],
+            is_int($courseId) ? $courseId : 0,
+            (string) Request::post('reason', '')
+        );
+
+        if (($result['ok'] ?? false) !== true) {
+            $reason = (string) ($result['reason'] ?? 'server');
+            $allowed = ['forbidden', 'invalid', 'reason', 'not_enrolled', 'not_published', 'not_found', 'incomplete'];
+            $key = in_array($reason, $allowed, true)
+                ? 'admin.certificates.eligibility.errors.' . $reason
+                : 'admin.certificates.eligibility.errors.server';
+
+            flash_set('error', $key);
+
+            return $this->redirect(url('admin/certificates') . '#eligibility');
+        }
+
+        flash_set(
+            'success',
+            ($result['already'] ?? false) === true
+                ? 'admin.certificates.eligibility.already'
+                : 'admin.certificates.eligibility.granted',
+            ['student' => $student['name']]
+        );
+
+        return $this->redirect(url('admin/certificates') . '#eligibility');
     }
 
     /**

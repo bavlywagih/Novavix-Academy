@@ -14,8 +14,8 @@ $filtered = $query['q'] !== ''
     || $query['price'] !== ''
     || $query['duration'] !== ''
     || $query['sort'] !== '';
-$prevIcon = is_rtl() ? 'chevron-right' : 'chevron-left';
-$nextIcon = is_rtl() ? 'chevron-left' : 'chevron-right';
+$prevIcon = 'chevron-right';
+$nextIcon = 'chevron-left';
 
 $pageUrl = static function (int $page) use ($query): string {
     $params = [];

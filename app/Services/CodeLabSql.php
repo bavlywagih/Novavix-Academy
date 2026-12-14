@@ -152,6 +152,52 @@ final class CodeLabSql
     }
 
     /**
+     * Remove every training table owned by this user. Only tables in the
+     * isolated lab database whose name starts with "u{userId}_" are touched;
+     * academy tables and other students' tables can never match. Returns the
+     * number of dropped tables.
+     */
+    public static function reset(int $userId): int
+    {
+        if ($userId <= 0) {
+            throw new CodeLabSqlException('not_allowed');
+        }
+
+        $pdo    = self::connection();
+        $prefix = 'u' . $userId . '_';
+        $dropped = 0;
+
+        try {
+            $names = $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+        } catch (PDOException $exception) {
+            throw new CodeLabSqlException('db_error', self::cleanError($exception->getMessage(), $prefix));
+        }
+
+        foreach ($names as $name) {
+            $name = (string) $name;
+
+            if (strpos($name, $prefix) !== 0) {
+                continue;
+            }
+
+            $visible = substr($name, strlen($prefix));
+
+            if (preg_match('/^[a-z0-9_]{1,48}$/', $visible) !== 1) {
+                continue;
+            }
+
+            try {
+                $pdo->exec('DROP TABLE IF EXISTS `' . $name . '`');
+                $dropped++;
+            } catch (PDOException $exception) {
+                throw new CodeLabSqlException('db_error', self::cleanError($exception->getMessage(), $prefix));
+            }
+        }
+
+        return $dropped;
+    }
+
+    /**
      * @return array{name: string, columns: array<int, array<string, mixed>>, rows: array<int, array<string, mixed>>, truncated: bool}
      */
     public static function tableDetails(int $userId, string $table): array

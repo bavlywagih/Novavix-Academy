@@ -22,11 +22,11 @@ final class Diagnostics
     public static function run(): array
     {
         return [
-            'runtime'  => ['title' => 'Runtime & extensions', 'items' => self::runtime()],
-            'database' => ['title' => 'Database', 'items' => self::database()],
-            'i18n'     => ['title' => 'Locales & routing', 'items' => self::i18n()],
-            'security' => ['title' => 'Security', 'items' => self::security()],
-            'app'      => ['title' => 'Application', 'items' => self::application()],
+            'runtime'  => ['title' => 'بيئة التشغيل والإضافات', 'items' => self::runtime()],
+            'database' => ['title' => 'قاعدة البيانات', 'items' => self::database()],
+            'i18n'     => ['title' => 'اللغات والمسارات', 'items' => self::i18n()],
+            'security' => ['title' => 'الأمان', 'items' => self::security()],
+            'app'      => ['title' => 'التطبيق', 'items' => self::application()],
         ];
     }
 
@@ -38,53 +38,53 @@ final class Diagnostics
         $items = [];
 
         $items[] = self::item(
-            'PHP version',
+            'إصدار PHP',
             PHP_VERSION,
             version_compare(PHP_VERSION, '8.0.0', '>=') ? 'ok' : 'fail',
-            'Target: PHP 8.0+ (compatible with 8.1/8.2 hosts)'
+            'المستهدف: PHP 8.0 أو أحدث (متوافق مع استضافات 8.1 و8.2)'
         );
 
         $required = ['pdo_mysql', 'mbstring', 'openssl', 'json', 'session', 'fileinfo'];
         foreach ($required as $extension) {
             $loaded = extension_loaded($extension);
-            $items[] = self::item('Extension: ' . $extension, $loaded ? 'loaded' : 'missing', $loaded ? 'ok' : 'fail');
+            $items[] = self::item('الإضافة: ' . $extension, $loaded ? 'مفعّلة' : 'غير مفعّلة', $loaded ? 'ok' : 'fail');
         }
 
         $optional = ['gd', 'curl', 'zip', 'intl'];
         foreach ($optional as $extension) {
             $loaded = extension_loaded($extension);
             $items[] = self::item(
-                'Extension: ' . $extension,
-                $loaded ? 'loaded' : 'missing',
+                'الإضافة: ' . $extension,
+                $loaded ? 'مفعّلة' : 'غير مفعّلة',
                 $loaded ? 'ok' : 'warn',
-                $extension === 'intl' ? 'Not required: Arabic dates are formatted internally' : 'Recommended'
+                $extension === 'intl' ? 'غير مطلوبة: تُنسّق التواريخ العربية داخليًا' : 'موصى بها'
             );
         }
 
         if (function_exists('gd_info')) {
             $gd  = gd_info();
             $webp = !empty($gd['WebP Support']);
-            $items[] = self::item('GD WebP support', $webp ? 'enabled' : 'disabled', $webp ? 'ok' : 'warn', 'Needed for image conversion in Phase 3');
+            $items[] = self::item('دعم GD لصيغة WebP', $webp ? 'مفعّل' : 'معطّل', $webp ? 'ok' : 'warn', 'مطلوبة لتحويل الصور');
         }
 
         $upload = (string) ini_get('upload_max_filesize');
         $post   = (string) ini_get('post_max_size');
         $items[] = self::item('upload_max_filesize', $upload, 'ok');
-        $items[] = self::item('post_max_size', $post, 'ok', 'Videos are limited by these values');
+        $items[] = self::item('post_max_size', $post, 'ok', 'حجم الفيديوهات محدود بهذه القيم');
         $items[] = self::item('memory_limit', (string) ini_get('memory_limit'), 'ok');
         $items[] = self::item('max_execution_time', (string) ini_get('max_execution_time'), 'ok');
 
         $ffmpeg = MediaTool::ffmpeg();
         $version = $ffmpeg !== null ? MediaTool::version() : null;
         $items[] = self::item(
-            'ffmpeg (optional)',
-            $ffmpeg ?? 'not found',
+            'ffmpeg (اختياري)',
+            $ffmpeg ?? 'غير موجود',
             $ffmpeg !== null ? 'ok' : 'warn',
-            $version ?? 'WebM conversion and video posters disabled; MP4 and YouTube still work'
+            $version ?? 'تحويل WebM وصور الفيديو معطّل؛ MP4 وYouTube يعملان'
         );
 
-        $items[] = self::item('Server', (string) ($_SERVER['SERVER_SOFTWARE'] ?? 'CLI'), 'ok');
-        $items[] = self::item('Timezone', date_default_timezone_get(), 'ok');
+        $items[] = self::item('الخادم', (string) ($_SERVER['SERVER_SOFTWARE'] ?? 'CLI'), 'ok');
+        $items[] = self::item('المنطقة الزمنية', date_default_timezone_get(), 'ok');
 
         return $items;
     }
@@ -98,34 +98,34 @@ final class Diagnostics
 
         try {
             $version = Database::serverVersion();
-            $items[] = self::item('Connection', 'connected', 'ok');
-            $items[] = self::item('Server version', (string) $version, 'ok');
-            $items[] = self::item('Database', (string) Database::databaseName(), 'ok');
+            $items[] = self::item('الاتصال', 'متصل', 'ok');
+            $items[] = self::item('إصدار الخادم', (string) $version, 'ok');
+            $items[] = self::item('قاعدة البيانات', (string) Database::databaseName(), 'ok');
 
             $charsetRow = Database::fetch("SHOW VARIABLES LIKE 'character_set_database'");
             $charsetValue = is_array($charsetRow) ? (string) ($charsetRow['Value'] ?? '') : '';
             $items[] = self::item(
-                'Database charset',
-                $charsetValue !== '' ? $charsetValue : 'unknown',
+                'ترميز قاعدة البيانات',
+                $charsetValue !== '' ? $charsetValue : 'غير معروف',
                 $charsetValue === 'utf8mb4' ? 'ok' : 'warn'
             );
 
             $migrations = (int) Database::scalar('SELECT COUNT(*) FROM nv_schema_migrations');
             $latest     = Database::fetch('SELECT migration, ran_at FROM nv_schema_migrations ORDER BY id DESC LIMIT 1');
             $items[] = self::item(
-                'Applied migrations',
+                'الترحيلات المطبقة',
                 (string) $migrations,
                 $migrations > 0 ? 'ok' : 'fail',
                 $latest !== null ? (string) $latest['migration'] . ' @ ' . (string) $latest['ran_at'] : ''
             );
 
             $settings = (int) Database::scalar('SELECT COUNT(*) FROM nv_settings');
-            $items[] = self::item('Settings rows', (string) $settings, $settings > 0 ? 'ok' : 'warn');
+            $items[] = self::item('صفوف الإعدادات', (string) $settings, $settings > 0 ? 'ok' : 'warn');
 
             $sqlMode = Database::scalar('SELECT @@sql_mode');
-            $items[] = self::item('SQL mode', (string) $sqlMode, 'ok');
+            $items[] = self::item('وضع SQL', (string) $sqlMode, 'ok');
         } catch (Throwable $exception) {
-            $items[] = self::item('Connection', $exception->getMessage(), 'fail', 'Check config/config.local.php and MySQL');
+            $items[] = self::item('الاتصال', $exception->getMessage(), 'fail', 'تحقق من config/config.local.php وخادم MySQL');
         }
 
         return $items;
@@ -139,22 +139,20 @@ final class Diagnostics
         $items = [];
 
         $current = Locale::current();
-        $items[] = self::item('Current locale', $current, 'ok');
-        $items[] = self::item('Text direction', Locale::dir($current), 'ok');
-        $items[] = self::item('Supported locales', implode(', ', array_keys(Locale::supported())), 'ok');
+        $items[] = self::item('اللغة الحالية', $current, 'ok');
+        $items[] = self::item('اتجاه النص', Locale::dir(), 'ok');
+        $items[] = self::item('اللغات المدعومة', 'العربية فقط', 'ok');
 
-        foreach (array_keys(Locale::supported()) as $code) {
-            $sample = (string) \App\Core\Lang::get('footer.tagline', $code);
-            $items[] = self::item(
-                'Translation file: ' . $code,
-                $sample !== '' ? $sample : 'missing',
-                $sample !== '' ? 'ok' : 'fail',
-                'lang/' . $code . '.php'
-            );
-        }
+        $sample = (string) \App\Core\Lang::get('footer.tagline');
+        $items[] = self::item(
+            'ملف الترجمة: ar',
+            $sample !== '' ? $sample : 'مفقودة',
+            $sample !== '' ? 'ok' : 'fail',
+            'lang/ar.php'
+        );
 
-        $items[] = self::item('Locale split test', '/en/courses → [en, /courses]', Locale::split('/en/courses') === ['en', '/courses'] ? 'ok' : 'fail');
-        $items[] = self::item('Default locale redirect', '/' . Locale::preferred(), 'ok');
+        $items[] = self::item('اختبار فصل اللغة', '/en/courses → مرفوض (الإنجليزية غير مدعومة)', Locale::split('/en/courses') === [null, '/en/courses'] ? 'ok' : 'fail');
+        $items[] = self::item('تحويل اللغة الافتراضية', '/' . Locale::default(), 'ok');
 
         return $items;
     }
@@ -167,34 +165,34 @@ final class Diagnostics
         $items = [];
 
         $token = \App\Core\Csrf::token();
-        $items[] = self::item('CSRF token', strlen($token) . ' chars', strlen($token) === 64 ? 'ok' : 'fail', '64 hex characters (256 bits)');
-        $items[] = self::item('CSRF round-trip', \App\Core\Csrf::validate($token) ? 'valid' : 'invalid', \App\Core\Csrf::validate($token) ? 'ok' : 'fail');
+        $items[] = self::item('رمز CSRF', strlen($token) . ' حرفًا', strlen($token) === 64 ? 'ok' : 'fail', '64 حرفًا ست عشريًا (256 بت)');
+        $items[] = self::item('دورة التحقق من CSRF', \App\Core\Csrf::validate($token) ? 'صالح' : 'غير صالح', \App\Core\Csrf::validate($token) ? 'ok' : 'fail');
 
         if (PHP_SAPI !== 'cli') {
             $params = session_get_cookie_params();
-            $items[] = self::item('Session cookie HttpOnly', !empty($params['httponly']) ? 'yes' : 'no', !empty($params['httponly']) ? 'ok' : 'fail');
-            $items[] = self::item('Session cookie SameSite', (string) ($params['samesite'] ?? 'unset'), ($params['samesite'] ?? '') === 'Lax' ? 'ok' : 'warn');
-            $items[] = self::item('HTTPS', \App\Core\Request::isHttps() ? 'enabled' : 'disabled', \App\Core\Request::isHttps() ? 'ok' : 'warn', 'Local development is HTTP; production must be HTTPS');
+            $items[] = self::item('كوكي الجلسة HttpOnly', !empty($params['httponly']) ? 'نعم' : 'لا', !empty($params['httponly']) ? 'ok' : 'fail');
+            $items[] = self::item('كوكي الجلسة SameSite', (string) ($params['samesite'] ?? 'غير محدد'), ($params['samesite'] ?? '') === 'Lax' ? 'ok' : 'warn');
+            $items[] = self::item('HTTPS', \App\Core\Request::isHttps() ? 'مفعّل' : 'معطّل', \App\Core\Request::isHttps() ? 'ok' : 'warn', 'التطوير المحلي عبر HTTP؛ يجب استخدام HTTPS في الإنتاج');
 
             $headers = implode("\n", headers_list());
-            $items[] = self::item('CSP header', stripos($headers, 'Content-Security-Policy:') !== false ? 'sent' : 'missing', stripos($headers, 'Content-Security-Policy:') !== false ? 'ok' : 'fail');
-            $items[] = self::item('X-Frame-Options', stripos($headers, 'X-Frame-Options:') !== false ? 'sent' : 'missing', stripos($headers, 'X-Frame-Options:') !== false ? 'ok' : 'fail');
-            $items[] = self::item('nosniff header', stripos($headers, 'X-Content-Type-Options:') !== false ? 'sent' : 'missing', stripos($headers, 'X-Content-Type-Options:') !== false ? 'ok' : 'fail');
+            $items[] = self::item('ترويسة CSP', stripos($headers, 'Content-Security-Policy:') !== false ? 'مُرسَلة' : 'مفقودة', stripos($headers, 'Content-Security-Policy:') !== false ? 'ok' : 'fail');
+            $items[] = self::item('ترويسة X-Frame-Options', stripos($headers, 'X-Frame-Options:') !== false ? 'مُرسَلة' : 'مفقودة', stripos($headers, 'X-Frame-Options:') !== false ? 'ok' : 'fail');
+            $items[] = self::item('ترويسة nosniff', stripos($headers, 'X-Content-Type-Options:') !== false ? 'مُرسَلة' : 'مفقودة', stripos($headers, 'X-Content-Type-Options:') !== false ? 'ok' : 'fail');
         }
 
         if (defined('PASSWORD_ARGON2ID')) {
-            $items[] = self::item('Argon2id available', 'yes', 'ok', 'Preferred password hashing algorithm');
+            $items[] = self::item('توفر Argon2id', 'نعم', 'ok', 'خوارزمية تجزئة كلمات المرور المفضلة');
         } elseif (defined('PASSWORD_BCRYPT')) {
-            $items[] = self::item('Password hashing', 'bcrypt', 'ok');
+            $items[] = self::item('تجزئة كلمات المرور', 'bcrypt', 'ok');
         } else {
-            $items[] = self::item('Password hashing', 'unavailable', 'fail');
+            $items[] = self::item('تجزئة كلمات المرور', 'غير متاحة', 'fail');
         }
 
         $appKey = (string) Config::get('app.key', '');
-        $items[] = self::item('Application key', $appKey === '' ? 'missing' : strlen($appKey) . ' chars', strlen($appKey) >= 32 ? 'ok' : 'warn', 'Generated by the installer; stored in config.local.php');
+        $items[] = self::item('مفتاح التطبيق', $appKey === '' ? 'مفقودة' : strlen($appKey) . ' حرفًا', strlen($appKey) >= 32 ? 'ok' : 'warn', 'يُنشئه المثبّت ويُخزَّن في config.local.php');
 
-        $items[] = self::item('Install lock', is_file(NV_BASE_PATH . '/install.lock') ? 'present' : 'missing', is_file(NV_BASE_PATH . '/install.lock') ? 'ok' : 'warn');
-        $items[] = self::item('Installer file', is_file(NV_BASE_PATH . '/install.php') ? 'present' : 'removed', is_file(NV_BASE_PATH . '/install.php') ? 'warn' : 'ok', 'Delete install.php after setup for a production site');
+        $items[] = self::item('قفل التثبيت', is_file(NV_BASE_PATH . '/install.lock') ? 'موجود' : 'مفقودة', is_file(NV_BASE_PATH . '/install.lock') ? 'ok' : 'warn');
+        $items[] = self::item('ملف المثبّت', is_file(NV_BASE_PATH . '/install.php') ? 'موجود' : 'محذوف', is_file(NV_BASE_PATH . '/install.php') ? 'warn' : 'ok', 'احذف install.php بعد التثبيت في موقع الإنتاج');
 
         return $items;
     }
@@ -206,14 +204,14 @@ final class Diagnostics
     {
         $items = [];
 
-        $items[] = self::item('Environment', (string) Config::get('app.env'), Config::get('app.env') === 'local' ? 'warn' : 'ok');
-        $items[] = self::item('Debug mode', Config::get('app.debug') ? 'on' : 'off', Config::get('app.debug') ? 'warn' : 'ok', 'Set debug=false in production');
-        $items[] = self::item('Version', version(), 'ok');
-        $items[] = self::item('Base URL', base_url(), 'ok');
-        $items[] = self::item('Configured site URL', (string) (Config::get('app.url') ?: 'auto-detected'), 'ok');
-        $items[] = self::item('Payments', Config::get('features.payments') ? 'enabled' : 'disabled', 'ok', 'Manual payments can be enabled from settings');
-        $items[] = self::item('Guest enrollment requests', Config::get('features.guest_enrollment_requests') ? 'enabled' : 'disabled', 'ok');
-        $items[] = self::item('Settings cached rows', (string) count(Settings::all()), 'ok');
+        $items[] = self::item('البيئة', (string) Config::get('app.env'), Config::get('app.env') === 'local' ? 'warn' : 'ok');
+        $items[] = self::item('وضع التصحيح', Config::get('app.debug') ? 'مفعّل' : 'متوقف', Config::get('app.debug') ? 'warn' : 'ok', 'اضبط debug=false في الإنتاج');
+        $items[] = self::item('الإصدار', version(), 'ok');
+        $items[] = self::item('الرابط الأساسي', base_url(), 'ok');
+        $items[] = self::item('رابط الموقع المضبوط', (string) (Config::get('app.url') ?: 'يُكتشف تلقائيًا'), 'ok');
+        $items[] = self::item('المدفوعات', Config::get('features.payments') ? 'مفعّل' : 'معطّل', 'ok', 'يمكن تفعيل الدفع اليدوي من الإعدادات');
+        $items[] = self::item('طلبات تسجيل الزوار', Config::get('features.guest_enrollment_requests') ? 'مفعّل' : 'معطّل', 'ok');
+        $items[] = self::item('صفوف الإعدادات المخزنة', (string) count(Settings::all()), 'ok');
 
         $paths = [
             'storage/logs'     => NV_BASE_PATH . '/storage/logs',
@@ -230,8 +228,8 @@ final class Diagnostics
             $exists   = is_dir($path);
             $writable = $exists && is_writable($path);
             $items[] = self::item(
-                'Writable: ' . $label,
-                !$exists ? 'missing' : ($writable ? 'ok' : 'not writable'),
+                'قابل للكتابة: ' . $label,
+                !$exists ? 'مفقودة' : ($writable ? 'ok' : 'غير قابل للكتابة'),
                 $writable ? 'ok' : 'fail'
             );
         }

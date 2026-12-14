@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /** @var array<string, mixed> $item */
 
-$arrow = is_rtl() ? 'arrow-left' : 'arrow-up-right';
+$arrow = 'arrow-left';
 ?>
 <article class="path-card">
     <a class="path-card-cover" href="<?= e($item['url']) ?>" tabindex="-1" aria-hidden="true">

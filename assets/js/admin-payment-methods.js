@@ -115,12 +115,6 @@
         nameCell.setAttribute('data-label', String(root.getAttribute('data-label-name') || ''));
         nameCell.appendChild(element('strong', '', String(item.name || '')));
 
-        if (item.name_en && item.name_en !== item.name) {
-            var alt = element('small', 'admin-payment-method-alt', String(item.name_en));
-            alt.setAttribute('dir', 'ltr');
-            nameCell.appendChild(alt);
-        }
-
         tr.appendChild(nameCell);
 
         var slugCell = element('td');
@@ -129,6 +123,20 @@
         slug.setAttribute('dir', 'ltr');
         slugCell.appendChild(slug);
         tr.appendChild(slugCell);
+
+        var providerCell = element('td');
+        providerCell.setAttribute('data-label', String(root.getAttribute('data-label-provider') || ''));
+        var providerLabel = element('span', '', String(item.provider_label || item.provider || ''));
+        providerLabel.setAttribute('dir', 'ltr');
+        providerCell.appendChild(providerLabel);
+
+        if (item.provider_available !== true) {
+            var unavailable = element('small', 'field-error',
+                String(root.getAttribute('data-label-unavailable') || ''));
+            providerCell.appendChild(unavailable);
+        }
+
+        tr.appendChild(providerCell);
 
         var statusCell = element('td');
         statusCell.setAttribute('data-label', String(root.getAttribute('data-label-status') || ''));
@@ -285,6 +293,7 @@
         setField('id', '0');
         setField('is_active', true);
         setField('sort_order', '0');
+        setField('provider', 'manual');
         setFeedback(feedback, '');
         editingId = 0;
 
@@ -352,14 +361,12 @@
             var method = payload.data.method || {};
 
             setField('name_ar', method.name_ar);
-            setField('name_en', method.name_en);
             setField('slug', method.slug);
             setField('instructions_ar', method.instructions_ar);
-            setField('instructions_en', method.instructions_en);
             setField('details_ar', method.details_ar);
-            setField('details_en', method.details_en);
             setField('sort_order', method.sort_order);
             setField('is_active', method.is_active === true);
+            setField('provider', method.provider || 'manual');
         };
 
         xhr.send();

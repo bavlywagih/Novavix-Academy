@@ -309,6 +309,116 @@ final class CodeLab
         );
     }
 
+    /**
+     * Copy a project and all of its files. The copy gets a unique name derived
+     * from the original ("name - نسخة", then "name - نسخة 2", ...), stays owned
+     * by the same user and counts against the per-user project limit.
+     *
+     * @return array{id: int, name: string}
+     */
+    public static function duplicateProject(int $userId, int $projectId): array
+    {
+        if (!self::isInstalled()) {
+            throw new RuntimeException('unavailable');
+        }
+
+        $source = self::projectFor($userId, $projectId, true);
+
+        if ($source === null) {
+            throw new RuntimeException('not_found');
+        }
+
+        $count = (int) Database::scalar('SELECT COUNT(*) FROM nv_lab_projects WHERE user_id = ?', [$userId]);
+        if ($count >= self::MAX_PROJECTS) {
+            throw new RuntimeException('project_limit');
+        }
+
+        if (count($source['files']) > self::MAX_FILES) {
+            throw new RuntimeException('file_limit');
+        }
+
+        $totalBytes = 0;
+        foreach ($source['files'] as $file) {
+            $content = (string) ($file['content'] ?? '');
+            $totalBytes += strlen($content);
+        }
+
+        if ($totalBytes > self::MAX_PROJECT_BYTES) {
+            throw new RuntimeException('project_too_large');
+        }
+
+        $base = (string) $source['name'];
+        $suffix = ' - نسخة';
+        $maxBase = self::MAX_NAME_LENGTH - mb_strlen($suffix . ' 99');
+        if (mb_strlen($base) > $maxBase) {
+            $base = rtrim(mb_substr($base, 0, $maxBase));
+        }
+
+        $name = null;
+        for ($i = 1; $i <= 99; $i++) {
+            $candidate = self::cleanName($base . $suffix . ($i === 1 ? '' : ' ' . $i));
+
+            if ($candidate === null) {
+                throw new RuntimeException('invalid_name');
+            }
+
+            $exists = Database::fetch(
+                'SELECT id FROM nv_lab_projects WHERE user_id = ? AND name = ?',
+                [$userId, $candidate]
+            );
+
+            if ($exists === null) {
+                $name = $candidate;
+                break;
+            }
+        }
+
+        if ($name === null) {
+            throw new RuntimeException('duplicate_name');
+        }
+
+        $files = [];
+        foreach ($source['files'] as $file) {
+            $files[] = [
+                'path'     => (string) $file['path'],
+                'language' => (string) $file['language'],
+                'content'  => (string) ($file['content'] ?? ''),
+            ];
+        }
+
+        try {
+            $result = Database::transaction(static function () use ($userId, $name, $source, $files): array {
+                Database::execute(
+                    'INSERT INTO nv_lab_projects (user_id, name, language) VALUES (?, ?, ?)',
+                    [$userId, $name, (string) $source['language']]
+                );
+                $newId = Database::lastInsertId();
+
+                foreach ($files as $file) {
+                    Database::execute(
+                        'INSERT INTO nv_lab_files (project_id, path, language, content, size_bytes) VALUES (?, ?, ?, ?, ?)',
+                        [$newId, $file['path'], $file['language'], $file['content'], strlen($file['content'])]
+                    );
+                }
+
+                return ['id' => $newId, 'name' => $name];
+            });
+        } catch (PDOException $exception) {
+            if ((string) $exception->getCode() === '23000') {
+                throw new RuntimeException('duplicate_name');
+            }
+            throw $exception;
+        }
+
+        try {
+            Achievements::evaluate($userId);
+        } catch (\Throwable $exception) {
+            // Badge evaluation must never fail project duplication.
+        }
+
+        return $result;
+    }
+
     public static function deleteProject(int $userId, int $projectId): void
     {
         if (!self::isInstalled()) {

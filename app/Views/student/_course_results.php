@@ -53,8 +53,8 @@ $filterUrl = static function (string $filter) use ($query): string {
 
 $isFiltered = $query['q'] !== '' || $query['filter'] !== 'all';
 
-$prevIcon = is_rtl() ? 'chevron-right' : 'chevron-left';
-$nextIcon = is_rtl() ? 'chevron-left' : 'chevron-right';
+$prevIcon = 'chevron-right';
+$nextIcon = 'chevron-left';
 ?>
 <div class="student-filters" role="group" aria-label="<?= e(__('student.courses.filters_label')) ?>" data-course-filters>
     <?php foreach ($filters as $filter): ?>

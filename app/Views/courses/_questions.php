@@ -69,11 +69,7 @@ $pageUrl = static function (int $page) use ($course, $questionQuery): string {
                 <?php foreach ($questions as $question): ?>
                     <?php
                     $asker = trim((string) ($question['first_name'] ?? '') . ' ' . (string) ($question['last_name'] ?? ''));
-                    $lesson = locale() === 'ar'
-                        ? (string) ($question['lesson_title_ar'] ?? '')
-                        : ((string) ($question['lesson_title_en'] ?? '') !== ''
-                            ? (string) $question['lesson_title_en']
-                            : (string) ($question['lesson_title_ar'] ?? ''));
+                    $lesson = (string) ($question['lesson_title_ar'] ?? '');
                     $answered = (string) $question['status'] === 'answered';
                     ?>
                     <article class="question-card<?= $answered ? ' is-answered' : '' ?>">

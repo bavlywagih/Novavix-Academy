@@ -23,13 +23,12 @@ final class PathCatalog
     public const MAX_SEARCH_LENGTH = 100;
 
     private const PATH_SELECT =
-        'SELECT p.id, p.title_ar, p.title_en, p.slug, p.summary_ar, p.summary_en,
-                p.description_ar, p.description_en, p.image_path, p.level,
+        'SELECT p.id, p.title_ar, p.slug, p.summary_ar,
+                p.description_ar, p.image_path, p.level,
                 p.estimated_duration, p.category_id, p.status, p.sort_order,
                 p.created_at, p.updated_at,
                 cat.slug AS category_slug,
                 cat.title_ar AS category_title_ar,
-                cat.title_en AS category_title_en,
                 cat.icon AS category_icon,
                 (SELECT COUNT(*) FROM nv_learning_path_courses pc
                  INNER JOIN nv_courses c ON c.id = pc.course_id
@@ -132,7 +131,7 @@ final class PathCatalog
     {
         $status = AdminCourses::STATUS_PUBLISHED;
         $rows   = Database::fetchAll(
-            'SELECT cat.id, cat.slug, cat.title_ar, cat.title_en, cat.icon,
+            'SELECT cat.id, cat.slug, cat.title_ar, cat.icon,
                     (SELECT COUNT(*) FROM nv_learning_paths p
                      WHERE p.category_id = cat.id AND ' . self::VISIBLE . ') AS paths_count
              FROM nv_course_categories cat
@@ -144,7 +143,7 @@ final class PathCatalog
         return array_values(array_filter(array_map(static function (array $row): array {
             return [
                 'slug'        => (string) $row['slug'],
-                'title'       => self::localized($row, 'title_ar', 'title_en'),
+                'title'       => (string) ($row['title_ar'] ?? ''),
                 'icon'        => (string) ($row['icon'] ?? 'spark'),
                 'paths_count' => (int) ($row['paths_count'] ?? 0),
             ];
@@ -173,7 +172,7 @@ final class PathCatalog
         }
 
         $courseRows = Database::fetchAll(
-            'SELECT c.id, c.title_ar, c.title_en, c.slug, c.summary_ar, c.summary_en,
+            'SELECT c.id, c.title_ar, c.slug, c.summary_ar,
                     c.level, c.duration, c.price, c.discount_price, c.image_path,
                     c.status, c.is_free, c.is_featured, c.views_count,
                     c.sort_order, c.instructor_id, c.created_at, c.updated_at,
@@ -215,7 +214,7 @@ final class PathCatalog
         if ((string) ($row['category_slug'] ?? '') !== '') {
             $category = [
                 'slug'  => (string) $row['category_slug'],
-                'title' => self::localized($row, 'category_title_ar', 'category_title_en'),
+                'title' => (string) ($row['category_title_ar'] ?? ''),
                 'icon'  => (string) ($row['category_icon'] ?? 'spark'),
                 'url'   => url('courses') . '?category=' . rawurlencode((string) $row['category_slug']),
             ];
@@ -225,9 +224,9 @@ final class PathCatalog
             'id'                 => $id,
             'slug'               => (string) ($row['slug'] ?? ''),
             'url'                => url('paths/' . (string) ($row['slug'] ?? '')),
-            'title'              => self::localized($row, 'title_ar', 'title_en'),
-            'summary'            => self::localized($row, 'summary_ar', 'summary_en'),
-            'description'        => self::localized($row, 'description_ar', 'description_en'),
+            'title'              => (string) ($row['title_ar'] ?? ''),
+            'summary'            => (string) ($row['summary_ar'] ?? ''),
+            'description'        => (string) ($row['description_ar'] ?? ''),
             'image_url'          => CourseMedia::pathCoverUrl($id, self::nullable($row['image_path'] ?? null)),
             'level'              => $level,
             'level_label'        => $level === '' ? '' : (string) __('admin.courses.levels.' . $level),
@@ -310,11 +309,11 @@ final class PathCatalog
 
         if ($search !== '') {
             $like = '%' . self::escapeLike($search) . '%';
-            $where[] = '(p.title_ar LIKE ? OR p.title_en LIKE ? OR p.slug LIKE ?
-                OR p.summary_ar LIKE ? OR p.summary_en LIKE ?
-                OR p.description_ar LIKE ? OR p.description_en LIKE ?)';
+            $where[] = '(p.title_ar LIKE ? OR p.slug LIKE ?
+                OR p.summary_ar LIKE ?
+                OR p.description_ar LIKE ?)';
 
-            for ($index = 0; $index < 7; $index++) {
+            for ($index = 0; $index < 4; $index++) {
                 $params[] = $like;
             }
         }
@@ -375,11 +374,4 @@ final class PathCatalog
     /**
      * @param array<string, mixed> $row
      */
-    private static function localized(array $row, string $arKey, string $enKey): string
-    {
-        $ar = (string) ($row[$arKey] ?? '');
-        $en = (string) ($row[$enKey] ?? '');
-
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-    }
 }

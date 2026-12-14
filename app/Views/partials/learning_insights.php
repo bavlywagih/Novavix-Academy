@@ -15,10 +15,7 @@ $metrics = (array) ($insights['metrics'] ?? []);
 $assignmentsAvailable = (bool) ($insights['assignments'] ?? false);
 $na = (string) __('phase14.common.not_available');
 $localized = static function (array $row, string $field): string {
-    $ar = (string) ($row[$field . '_ar'] ?? '');
-    $en = (string) ($row[$field . '_en'] ?? '');
-
-    return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
+    return (string) ($row[$field . '_ar'] ?? '');
 };
 $fmtDate = static function ($value): string {
     if ($value === null || $value === '') {

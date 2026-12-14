@@ -31,6 +31,28 @@ final class CoursePricing
     }
 
     /**
+     * Commerce availability flags arrived with migration 018. Until the
+     * runtime database is migrated they do not exist, and the historical
+     * behaviour (course is sellable and open for enrollment) must be kept.
+     */
+    public static function supportsAvailabilityFlags(): bool
+    {
+        return Schema::hasColumn('nv_courses', 'price_visible')
+            && Schema::hasColumn('nv_courses', 'sales_enabled')
+            && Schema::hasColumn('nv_courses', 'enrollment_open');
+    }
+
+    /**
+     * SELECT list for the optional availability columns.
+     */
+    public static function availabilitySelect(string $alias = 'c'): string
+    {
+        return self::supportsAvailabilityFlags()
+            ? $alias . '.price_visible, ' . $alias . '.sales_enabled, ' . $alias . '.enrollment_open'
+            : '1 AS price_visible, 1 AS sales_enabled, 1 AS enrollment_open';
+    }
+
+    /**
      * SELECT list for the optional discount window columns.
      */
     public static function dateSelect(string $alias = 'c'): string
@@ -38,6 +60,52 @@ final class CoursePricing
         return self::supportsDiscountDates()
             ? $alias . '.discount_starts_at, ' . $alias . '.discount_ends_at'
             : 'NULL AS discount_starts_at, NULL AS discount_ends_at';
+    }
+
+    /** @param array<string, mixed> $course */
+    public static function priceVisible(array $course): bool
+    {
+        return (int) ($course['price_visible'] ?? 1) === 1;
+    }
+
+    /** @param array<string, mixed> $course */
+    public static function salesEnabled(array $course): bool
+    {
+        return (int) ($course['sales_enabled'] ?? 1) === 1;
+    }
+
+    /** @param array<string, mixed> $course */
+    public static function enrollmentOpen(array $course): bool
+    {
+        return (int) ($course['enrollment_open'] ?? 1) === 1;
+    }
+
+    /**
+     * Why a visitor cannot start a new enrollment for this course, or null
+     * when enrollment is open. "free_course" is not a reason here: the caller
+     * decides whether it is purchasing or joining.
+     *
+     * @param array<string, mixed> $course
+     */
+    public static function checkoutBlockReason(array $course, bool $paid): ?string
+    {
+        if (!self::salesEnabled($course)) {
+            return 'sales_paused';
+        }
+
+        if (!self::enrollmentOpen($course)) {
+            return 'enrollment_closed';
+        }
+
+        if ($paid) {
+            $effective = self::effective($course);
+
+            if ($effective['amount'] === null || (float) $effective['amount'] <= 0) {
+                return 'price_missing';
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -235,7 +303,8 @@ final class CoursePricing
 
         $course = Database::fetch(
             'SELECT id, status, is_free, price, discount_price, '
-            . self::dateSelect('nv_courses') . '
+            . self::dateSelect('nv_courses') . ', '
+            . self::availabilitySelect('nv_courses') . '
              FROM nv_courses WHERE id = ? LIMIT 1',
             [$courseId]
         );
@@ -250,6 +319,12 @@ final class CoursePricing
 
         if ((int) $course['is_free'] === 1) {
             return ['ok' => false, 'reason' => 'free_course'];
+        }
+
+        $blocked = self::checkoutBlockReason($course, true);
+
+        if ($blocked !== null) {
+            return ['ok' => false, 'reason' => $blocked];
         }
 
         $effective = self::effective($course);

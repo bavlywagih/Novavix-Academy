@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
+use App\Services\Payments\PaymentProviderRegistry;
 use PDOException;
 use RuntimeException;
 
@@ -36,11 +37,9 @@ final class PaymentMethodsService
     private const FIELDS = [
         'slug',
         'name_ar',
-        'name_en',
         'instructions_ar',
-        'instructions_en',
         'details_ar',
-        'details_en',
+        'provider',
         'is_active',
         'sort_order',
     ];
@@ -58,10 +57,15 @@ final class PaymentMethodsService
         }
 
         $rows = Database::fetchAll(
-            "SELECT * FROM nv_payment_methods
-             WHERE is_active = 1 AND provider = 'manual'
-             ORDER BY sort_order ASC, id ASC"
+            'SELECT * FROM nv_payment_methods
+             WHERE is_active = 1
+             ORDER BY sort_order ASC, id ASC'
         );
+
+        $rows = array_values(array_filter(
+            $rows,
+            static fn (array $row): bool => PaymentProviderRegistry::isAvailable((string) $row['provider'])
+        ));
 
         return array_map([self::class, 'publicMethod'], $rows);
     }
@@ -88,6 +92,7 @@ final class PaymentMethodsService
         return [
             'ok'    => true,
             'items' => array_map([self::class, 'publicMethod'], $rows),
+            'providers' => PaymentProviderRegistry::options(),
         ];
     }
 
@@ -150,19 +155,18 @@ final class PaymentMethodsService
 
             try {
                 Database::execute(
-                    "INSERT INTO nv_payment_methods
-                        (slug, name_ar, name_en, instructions_ar, instructions_en,
-                         details_ar, details_en, provider, is_active, sort_order,
+                    'INSERT INTO nv_payment_methods
+                        (slug, name_ar, name_en, instructions_ar,
+                         details_ar, provider, is_active, sort_order,
                          created_by, updated_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?, ?)",
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     [
                         $values['slug'],
                         $values['name_ar'],
-                        $values['name_en'],
+                        '',
                         $values['instructions_ar'],
-                        $values['instructions_en'],
                         $values['details_ar'],
-                        $values['details_en'],
+                        $values['provider'],
                         $values['is_active'] ? 1 : 0,
                         $values['sort_order'],
                         $actorUserId,
@@ -236,10 +240,6 @@ final class PaymentMethodsService
                 return self::failure('not_found');
             }
 
-            if ((string) $current['provider'] !== self::PROVIDER_MANUAL) {
-                return self::failure('invalid_state');
-            }
-
             if (self::slugExists($values['slug'], $id)) {
                 return self::validation(['slug' => 'slug_taken']);
             }
@@ -265,18 +265,16 @@ final class PaymentMethodsService
 
             Database::execute(
                 'UPDATE nv_payment_methods
-                 SET slug = ?, name_ar = ?, name_en = ?, instructions_ar = ?,
-                     instructions_en = ?, details_ar = ?, details_en = ?,
-                     is_active = ?, sort_order = ?, updated_by = ?
+                 SET slug = ?, name_ar = ?, instructions_ar = ?,
+                     details_ar = ?,
+                     provider = ?, is_active = ?, sort_order = ?, updated_by = ?
                  WHERE id = ?',
                 [
                     $values['slug'],
                     $values['name_ar'],
-                    $values['name_en'],
                     $values['instructions_ar'],
-                    $values['instructions_en'],
                     $values['details_ar'],
-                    $values['details_en'],
+                    $values['provider'],
                     $values['is_active'] ? 1 : 0,
                     $values['sort_order'],
                     $actorUserId,
@@ -363,7 +361,6 @@ final class PaymentMethodsService
         }
 
         $nameAr = self::scalar($input['name_ar'] ?? '');
-        $nameEn = self::scalar($input['name_en'] ?? '');
 
         if ($nameAr === '') {
             $errors['name_ar'] = 'required';
@@ -371,24 +368,12 @@ final class PaymentMethodsService
             $errors['name_ar'] = 'too_long';
         }
 
-        if ($nameEn === '') {
-            $nameEn = $nameAr;
-        }
-
-        if (mb_strlen($nameEn) > 120) {
-            $errors['name_en'] = 'too_long';
-        }
-
         $instructionsAr = self::text($input['instructions_ar'] ?? '');
-        $instructionsEn = self::text($input['instructions_en'] ?? '');
         $detailsAr      = self::text($input['details_ar'] ?? '');
-        $detailsEn      = self::text($input['details_en'] ?? '');
 
         foreach ([
             'instructions_ar' => $instructionsAr,
-            'instructions_en' => $instructionsEn,
             'details_ar'      => $detailsAr,
-            'details_en'      => $detailsEn,
         ] as $field => $value) {
             if (mb_strlen($value) > 2000) {
                 $errors[$field] = 'too_long';
@@ -413,6 +398,18 @@ final class PaymentMethodsService
             $active = (bool) $active;
         }
 
+        $provider = strtolower(self::scalar($input['provider'] ?? self::PROVIDER_MANUAL));
+
+        if (!in_array($provider, PaymentProviderRegistry::names(), true)) {
+            $errors['provider'] = 'invalid_option';
+        } else {
+            // An unavailable adapter can be prepared here but can never be
+            // offered to students until it is genuinely configured.
+            if (!PaymentProviderRegistry::isAvailable($provider)) {
+                $active = false;
+            }
+        }
+
         if ($errors !== []) {
             return self::validation($errors);
         }
@@ -422,11 +419,9 @@ final class PaymentMethodsService
             'values' => [
                 'slug'           => $slug,
                 'name_ar'        => $nameAr,
-                'name_en'        => $nameEn,
                 'instructions_ar' => $instructionsAr === '' ? null : $instructionsAr,
-                'instructions_en' => $instructionsEn === '' ? null : $instructionsEn,
                 'details_ar'      => $detailsAr === '' ? null : $detailsAr,
-                'details_en'      => $detailsEn === '' ? null : $detailsEn,
+                'provider'        => $provider,
                 'is_active'       => $active,
                 'sort_order'      => (int) $sort,
             ],
@@ -442,16 +437,15 @@ final class PaymentMethodsService
         $method = [
             'id'             => (int) $row['id'],
             'slug'           => (string) $row['slug'],
-            'name'           => self::localized($row, 'name_ar', 'name_en'),
+            'name'           => (string) $row['name_ar'],
             'name_ar'        => (string) $row['name_ar'],
-            'name_en'        => (string) $row['name_en'],
-            'instructions'   => self::localized($row, 'instructions_ar', 'instructions_en'),
+            'instructions'   => (string) ($row['instructions_ar'] ?? ''),
             'instructions_ar' => (string) ($row['instructions_ar'] ?? ''),
-            'instructions_en' => (string) ($row['instructions_en'] ?? ''),
-            'details'        => self::localized($row, 'details_ar', 'details_en'),
+            'details'        => (string) ($row['details_ar'] ?? ''),
             'details_ar'     => (string) ($row['details_ar'] ?? ''),
-            'details_en'     => (string) ($row['details_en'] ?? ''),
             'provider'       => (string) $row['provider'],
+            'provider_label' => (string) __('admin.payment_methods.providers.' . (string) $row['provider']),
+            'provider_available' => PaymentProviderRegistry::isAvailable((string) $row['provider']),
             'is_active'      => (int) $row['is_active'] === 1,
             'sort_order'     => (int) $row['sort_order'],
             'created_at'     => (string) $row['created_at'],
@@ -474,9 +468,9 @@ final class PaymentMethodsService
      */
     private static function auditFields(array $values): array
     {
-        $fields = ['slug', 'name_ar', 'name_en'];
+        $fields = ['slug', 'name_ar', 'provider'];
 
-        foreach (['instructions_ar', 'instructions_en', 'details_ar', 'details_en'] as $field) {
+        foreach (['instructions_ar', 'details_ar'] as $field) {
             if ($values[$field] !== null) {
                 $fields[] = $field;
             }
@@ -599,16 +593,6 @@ final class PaymentMethodsService
         return trim((string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $value));
     }
 
-    /**
-     * @param array<string, mixed> $row
-     */
-    private static function localized(array $row, string $arKey, string $enKey): string
-    {
-        $ar = (string) ($row[$arKey] ?? '');
-        $en = (string) ($row[$enKey] ?? '');
-
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-    }
 
     /**
      * @param array<string, string> $errors

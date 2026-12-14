@@ -14,11 +14,7 @@ if ($announcements === [] && !$canManageCourse) {
     return;
 }
 
-$localized = static function (array $row, string $field): string {
-    return (string) (locale() === 'ar'
-        ? ($row[$field . '_ar'] ?? '')
-        : (($row[$field . '_en'] ?? '') !== '' ? $row[$field . '_en'] : ($row[$field . '_ar'] ?? '')));
-};
+$localized = static fn (array $row, string $field): string => (string) ($row[$field . '_ar'] ?? '');
 $fmt = static fn ($date): string => $date !== null && $date !== ''
     ? date('d/m/Y', strtotime((string) $date))
     : '';

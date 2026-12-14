@@ -197,7 +197,11 @@
     border: 0;
     border-radius: 999px;
     padding: 0.35rem 0.8rem;
-    background: var(--nv-grad);
+    /* 0.82rem/600 label on the brand gradient: the ink veil is what lifts the
+       cyan end from 1.81:1 to AA, as measured on the order filter chip. */
+    background:
+        linear-gradient(120deg, rgba(6, 10, 24, 0.42), rgba(6, 10, 24, 0.42)),
+        var(--nv-grad);
     color: #fff;
     font-size: 0.82rem;
     font-weight: 600;
@@ -449,7 +453,7 @@
 .search-result-rating {
     margin: 0;
     font-size: 0.78rem;
-    color: #f5b301;
+    color: var(--nv-star, #f5b301);
 }
 
 .search-result-rating small {
@@ -757,15 +761,17 @@
 
 .notification-item {
     display: flex;
-    gap: 0.8rem;
-    padding: 0.9rem 1rem;
+    gap: 0.85rem;
+    padding: 1rem 1.05rem;
     border: 1px solid var(--nv-border);
     border-radius: var(--nv-radius);
     background: var(--nv-surface);
+    min-width: 0;
 }
 
 .notification-item.is-unread {
     border-color: var(--nv-border-strong);
+    background: var(--nv-surface-2);
     box-shadow: inset 3px 0 0 var(--nv-violet);
 }
 
@@ -785,6 +791,11 @@
     color: var(--nv-chip-text);
 }
 
+.notification-item.is-unread .notification-icon {
+    background: var(--nv-violet);
+    color: #fff;
+}
+
 .notification-body {
     flex: 1;
     min-width: 0;
@@ -798,27 +809,176 @@
     flex-wrap: wrap;
 }
 
+.notification-head strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .notification-head time {
     font-size: 0.74rem;
     color: var(--nv-faint);
+    white-space: nowrap;
+}
+
+.notification-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    background: var(--nv-chip-bg);
+    color: var(--nv-chip-text);
+}
+
+.notification-item.is-unread .notification-state {
+    background: color-mix(in srgb, var(--nv-violet) 16%, transparent);
+    /* --nv-violet as ink measured 3.92:1 on its own 16% tint; the accent-contrast
+       token is the text-safe variant of the same hue in both palettes. */
+    color: var(--nv-accent-contrast, var(--nv-violet));
 }
 
 .notification-body p {
     margin: 0.25rem 0;
     font-size: 0.88rem;
     color: var(--nv-muted);
+    overflow-wrap: anywhere;
 }
 
 .notification-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.7rem;
-    margin-top: 0.35rem;
+    gap: 0.45rem;
+    margin-top: 0.65rem;
 }
 
 .notification-actions form {
     margin: 0;
+    display: inline-flex;
+}
+
+.notification-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-height: 36px;
+    padding: 0.35rem 0.8rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 999px;
+    background: var(--nv-surface-2);
+    color: var(--nv-text);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.notification-action:hover,
+.notification-action:focus-visible {
+    border-color: var(--nv-border-strong);
+    background: var(--nv-chip-bg);
+    color: var(--nv-heading);
+}
+
+.notification-action .nv-icon {
+    width: 16px;
+    height: 16px;
+}
+
+.notification-action.is-primary {
+    border-color: transparent;
+    /* White on --nv-violet measured 4.35:1, and these chips carry 12px/600 labels
+       («تعليم الكل كمقروء», الحذف) — below AA for text that small. The deep tier of
+       the same hue is 6.3:1, so the action keeps its accent identity and the words
+       become readable. */
+    background: var(--nv-violet-deep);
+    color: #fff;
+}
+
+.notification-action.is-primary:hover,
+.notification-action.is-primary:focus-visible {
+    background: var(--nv-violet-strong, var(--nv-violet-deep));
+    color: #fff;
+}
+
+/* The delete action used a fixed rose (#fb7185) that only cleared 2.4:1 on the
+   light notification card. --nv-danger is theme-scoped: deep red in light,
+   salmon in dark, so the same token reads correctly in both palettes. */
+.notification-action.is-danger {
+    color: var(--nv-danger, #fb7185);
+    border-color: color-mix(in srgb, var(--nv-danger, #fb7185) 35%, var(--nv-border));
+}
+
+.notification-action.is-danger:hover,
+.notification-action.is-danger:focus-visible {
+    background: color-mix(in srgb, var(--nv-danger, #fb7185) 12%, transparent);
+    color: var(--nv-danger, #f43f5e);
+}
+
+.notification-action[disabled],
+.notification-action[aria-busy="true"] {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.notification-action .notification-spinner {
+    display: none;
+    width: 14px;
+    height: 14px;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+    animation: notification-spin 0.7s linear infinite;
+}
+
+.notification-action[aria-busy="true"] .notification-spinner {
+    display: inline-block;
+}
+
+.notification-action[aria-busy="true"] .notification-action-icon {
+    display: none;
+}
+
+@keyframes notification-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .notification-action .notification-spinner {
+        animation: none;
+    }
+}
+
+@media (max-width: 640px) {
+    .notification-item {
+        gap: 0.65rem;
+        padding: 0.85rem 0.8rem;
+    }
+
+    .notification-icon {
+        width: 32px;
+        height: 32px;
+    }
+
+    .notification-actions {
+        gap: 0.35rem;
+    }
+
+    .notification-action {
+        min-height: 44px;
+        flex: 1 1 auto;
+        padding: 0.45rem 0.7rem;
+    }
+
+    .notification-head time {
+        white-space: normal;
+    }
 }
 
 .link-btn-danger {
@@ -1012,7 +1172,8 @@
 }
 
 .review-stars {
-    color: #f5b301;
+    /* Gold on a light surface only reached 1.7:1; --nv-star is theme-scoped. */
+    color: var(--nv-star, #f5b301);
     letter-spacing: 1px;
 }
 
@@ -1042,14 +1203,18 @@
     margin-bottom: 0.9rem;
 }
 
-.review-item {
+/* The public course page renders each review as <article class="review-card">;
+   both class names are styled so the list keeps its shape in either markup. */
+.review-item,
+.review-card {
     border: 1px solid var(--nv-border);
     border-radius: var(--nv-radius);
     background: var(--nv-surface);
     padding: 0.9rem 1rem;
 }
 
-.review-item-head {
+.review-item-head,
+.review-card > header {
     display: flex;
     align-items: center;
     gap: 0.6rem;
@@ -1069,15 +1234,19 @@
     flex: none;
 }
 
-.review-item-head time {
+.review-item-head time,
+.review-card > header time {
     margin-inline-start: auto;
     font-size: 0.74rem;
     color: var(--nv-faint);
 }
 
-.review-item-body {
+.review-item-body,
+.review-card > p {
     margin: 0.45rem 0 0;
     font-size: 0.9rem;
+    overflow-wrap: anywhere;
+    min-width: 0;
 }
 
 .review-item-actions {
@@ -1091,6 +1260,116 @@
 .review-form,
 .question-form {
     margin-top: 0.8rem;
+}
+
+/* ---------- Official reply to a review (Phase 21) ---------- */
+.review-reply {
+    margin-top: 0.7rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 12px;
+    border: 1px solid var(--nv-border);
+    border-inline-start: 3px solid var(--nv-accent);
+    background: var(--nv-grad-soft);
+}
+
+.review-reply header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.25rem;
+}
+
+.review-reply-badge {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--nv-accent);
+}
+
+.review-reply time {
+    margin-inline-start: auto;
+    font-size: 0.7rem;
+    color: var(--nv-faint);
+}
+
+.review-reply p {
+    margin: 0;
+    font-size: 0.86rem;
+    color: var(--nv-text);
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.review-reply-form,
+.review-reply-delete {
+    margin-top: 0.6rem;
+    display: grid;
+    gap: 0.4rem;
+}
+
+.review-reply-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.review-report {
+    margin-top: 0.55rem;
+    font-size: 0.8rem;
+}
+
+.review-report summary {
+    cursor: pointer;
+    color: var(--nv-faint);
+    padding: 0.35rem 0;
+}
+
+.review-report form {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 0.35rem;
+}
+
+.admin-review-reply {
+    min-width: 200px;
+    max-width: 320px;
+}
+
+.admin-reply-text {
+    margin: 0 0 0.3rem;
+    font-size: 0.8rem;
+    color: var(--nv-muted);
+    overflow-wrap: anywhere;
+}
+
+.admin-reply-editor summary {
+    cursor: pointer;
+    font-size: 0.78rem;
+    color: var(--nv-accent);
+    padding: 0.3rem 0;
+}
+
+.admin-reply-editor form {
+    display: grid;
+    gap: 0.4rem;
+    margin-top: 0.35rem;
+}
+
+.admin-reply-actions {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+    .review-reply-actions .btn,
+    .admin-reply-actions .btn,
+    .review-report form .btn {
+        min-height: 44px;
+    }
 }
 
 .feedback-form {
@@ -1149,7 +1428,7 @@
 .star-input input:checked ~ label,
 .star-input label:hover,
 .star-input label:hover ~ label {
-    color: #f5b301;
+    color: var(--nv-star, #f5b301);
 }
 
 .star-input input:focus-visible + label {
@@ -1457,6 +1736,143 @@
     color: var(--nv-muted);
 }
 
+.admin-filter-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    height: 1.5rem;
+    margin-inline-start: 0.35rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    background: var(--nv-surface-2, rgba(0, 0, 0, 0.06));
+    font-size: 0.78rem;
+}
+
+.admin-table-sub {
+    display: block;
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+    direction: ltr;
+    text-align: start;
+    /* A full email is one unbreakable word. Without this it becomes the
+       min-content width of the cell, and the card row then grows past the phone
+       — measured 326px inside a 290px card, which pushed the whole document to
+       357px on a 320px viewport. */
+    overflow-wrap: anywhere;
+    max-width: 100%;
+}
+
+.admin-purchase-note {
+    max-width: 280px;
+    color: var(--nv-muted);
+    overflow-wrap: anywhere;
+}
+
+.admin-purchase-form {
+    display: grid;
+    gap: 0.4rem;
+    min-width: 220px;
+}
+
+.admin-purchase-form .btn {
+    justify-self: start;
+}
+
+/* Unread leads have to be visible from anywhere in the admin shell. */
+.admin-subnav-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    margin-inline-start: auto;
+    padding: 0 0.34rem;
+    border-radius: 999px;
+    background: var(--nv-accent, #6c5ce7);
+    color: #fff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.admin-purchase-row:target {
+    background: var(--nv-surface-2, rgba(108, 92, 231, 0.1));
+}
+
+.admin-purchase-row:target td {
+    box-shadow: inset 0 0 0 1px var(--nv-accent, #6c5ce7);
+}
+
+/* Same enquiry, seen from the student side: the stage has to read differently. */
+.checkout-request-pending {
+    flex-wrap: wrap;
+}
+
+.checkout-request-pending.is-contacted {
+    border-color: var(--nv-accent, #b08d57);
+    background: var(--nv-surface-2, rgba(176, 141, 87, 0.1));
+}
+
+.checkout-request-date {
+    margin-inline-start: auto;
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+    white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+    .checkout-request-date {
+        margin-inline-start: 0;
+        width: 100%;
+    }
+}
+
+@media (max-width: 640px) {
+    .admin-purchase-form .btn,
+    .admin-purchase-form select,
+    .admin-purchase-form input,
+    /* Bootstrap's .form-control is 38px tall, which is too small for a thumb
+       on the enquiry form; the lead is the one thing a phone student must
+       be able to fill without missing the field. */
+    .checkout-request-form input.form-control,
+    .checkout-request-form select.form-control,
+    .checkout-request-form .btn {
+        min-height: 44px;
+    }
+
+    .checkout-request-form textarea.form-control {
+        min-height: 88px;
+    }
+
+    /*
+     * The enquiry table renders as labelled cards here (admin-table). Two of its
+     * cells were built for a wide horizontal row, so they have to relax:
+     *  - the note column had a 280px cap that squeezed the card,
+     *  - the actions column holds a whole status form, which needs the card width
+     *    instead of the shared label/value two-column grid.
+     */
+    .admin-purchase-table .admin-purchase-note {
+        max-width: none;
+    }
+
+    .admin-purchase-table .admin-purchase-form {
+        min-width: 0;
+        width: 100%;
+    }
+
+    .admin-purchase-table td:last-child {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5rem;
+    }
+
+    .admin-purchase-table td:first-child {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.2rem;
+    }
+}
+
 .analytics-chart {
     min-height: 190px;
 }
@@ -1668,4 +2084,83 @@
 .lesson-bookmark-btn:disabled {
     opacity: 0.65;
     cursor: wait;
+}
+
+/* Periodic rating prompt (Phase 21). */
+.review-prompt {
+    width: min(520px, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+    padding: 0;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius-lg);
+    background: var(--nv-surface-solid, #ffffff);
+    color: var(--nv-text);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
+    overflow: auto;
+}
+
+.review-prompt::backdrop {
+    background: rgba(10, 13, 28, 0.55);
+}
+
+.review-prompt form {
+    display: grid;
+    gap: 0.85rem;
+    padding: 1.4rem;
+}
+
+.review-prompt-head h2 {
+    margin: 0 0 0.35rem;
+    font-size: 1.25rem;
+}
+
+.review-prompt-head p {
+    margin: 0;
+    color: var(--nv-muted);
+}
+
+.review-prompt-head .eyebrow {
+    display: block;
+    margin-bottom: 0.35rem;
+}
+
+.review-prompt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    align-items: center;
+}
+
+.instructor-ratings .review-summary {
+    flex: none;
+}
+
+/* Phase 21 — the student is told when staff hid their instructor rating. */
+.instructor-rating-hidden-note {
+    color: var(--nv-warn, #d9822b);
+    font-weight: 600;
+}
+
+/* Phase 21 SP2 — instructor rating moderation table. */
+.admin-ratings-table td {
+    vertical-align: top;
+}
+
+.admin-ratings-form {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.admin-ratings-page .admin-review-body {
+    max-width: 320px;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+@media (max-width: 640px) {
+    .admin-ratings-form .btn {
+        min-height: 44px;
+    }
 }

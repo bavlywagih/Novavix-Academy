@@ -7,9 +7,7 @@ declare(strict_types=1);
 /** @var int $unread */
 
 $localized = static function (array $row, string $field): string {
-    return (string) (locale() === 'ar'
-        ? ($row[$field . '_ar'] ?? '')
-        : (($row[$field . '_en'] ?? '') !== '' ? $row[$field . '_en'] : ($row[$field . '_ar'] ?? '')));
+    return (string) ($row[$field . '_ar'] ?? '');
 };
 $fmtDate = static fn ($date): string => $date !== null && $date !== '' ? date('d/m/Y H:i', strtotime((string) $date)) : '';
 $pageUrl = static fn (int $page): string => url('student/notifications') . ($page > 1 ? '?page=' . $page : '');
@@ -23,6 +21,9 @@ $typeIcon = static function (string $type): string {
         'assignment'      => 'receipt',
         'grade'           => 'award',
         'path'            => 'route',
+        'review_reply'    => 'message',
+        'purchase_request' => 'receipt',
+        'purchase_update' => 'message',
         default           => 'spark',
     };
 };
@@ -38,9 +39,13 @@ $typeIcon = static function (string $type): string {
                 <p class="section-lead"><?= e(__('phase14.notifications.lead')) ?></p>
             </div>
             <?php if ($unread > 0): ?>
-                <form method="post" action="<?= e(url('student/notifications/read-all')) ?>">
+                <form method="post" action="<?= e(url('student/notifications/read-all')) ?>" data-notification-action>
                     <?= csrf_field() ?>
-                    <button class="btn btn-ghost btn-sm" type="submit"><?= icon('check', 'btn-icon') ?><?= e(__('phase14.notifications.mark_all')) ?></button>
+                    <button class="notification-action is-primary" type="submit">
+                        <span class="notification-action-icon"><?= icon('check') ?></span>
+                        <span class="notification-spinner" aria-hidden="true"></span>
+                        <span><?= e(__('phase14.notifications.mark_all')) ?></span>
+                    </button>
                 </form>
             <?php endif; ?>
         </header>
@@ -62,6 +67,12 @@ $typeIcon = static function (string $type): string {
                         <div class="notification-body">
                             <div class="notification-head">
                                 <strong><?= e($localized($item, 'title')) ?></strong>
+                                <span class="notification-state">
+                                    <?= icon($item['read_at'] === null ? 'bell' : 'check') ?>
+                                    <?= e(__($item['read_at'] === null
+                                        ? 'phase14.notifications.state_unread'
+                                        : 'phase14.notifications.state_read')) ?>
+                                </span>
                                 <time datetime="<?= e((string) $item['created_at']) ?>"><?= e($fmtDate($item['created_at'])) ?></time>
                             </div>
                             <?php if ($localized($item, 'body') !== ''): ?>
@@ -85,19 +96,28 @@ $typeIcon = static function (string $type): string {
                                         }
                                     }
                                     ?>
-                                    <a class="link-btn" href="<?= e($noticeHref) ?>">
-                                        <?= e(__('phase14.notifications.open')) ?>
+                                    <a class="notification-action is-primary" href="<?= e($noticeHref) ?>">
+                                        <span class="notification-action-icon"><?= icon('arrow-up-right') ?></span>
+                                        <span><?= e(__('phase14.notifications.open')) ?></span>
                                     </a>
                                 <?php endif; ?>
                                 <?php if ($item['read_at'] === null): ?>
-                                    <form method="post" action="<?= e(url('student/notifications/' . (int) $item['id'] . '/read')) ?>">
+                                    <form method="post" action="<?= e(url('student/notifications/' . (int) $item['id'] . '/read')) ?>" data-notification-action>
                                         <?= csrf_field() ?>
-                                        <button class="link-btn" type="submit"><?= e(__('phase14.notifications.mark_read')) ?></button>
+                                        <button class="notification-action" type="submit">
+                                            <span class="notification-action-icon"><?= icon('check') ?></span>
+                                            <span class="notification-spinner" aria-hidden="true"></span>
+                                            <span><?= e(__('phase14.notifications.mark_read')) ?></span>
+                                        </button>
                                     </form>
                                 <?php endif; ?>
-                                <form method="post" action="<?= e(url('student/notifications/' . (int) $item['id'] . '/delete')) ?>" data-confirm="<?= e(__('phase14.notifications.delete_confirm')) ?>">
+                                <form method="post" action="<?= e(url('student/notifications/' . (int) $item['id'] . '/delete')) ?>" data-notification-action data-confirm="<?= e(__('phase14.notifications.delete_confirm')) ?>">
                                     <?= csrf_field() ?>
-                                    <button class="link-btn link-btn-danger" type="submit"><?= e(__('phase14.notifications.delete')) ?></button>
+                                    <button class="notification-action is-danger" type="submit">
+                                        <span class="notification-action-icon"><?= icon('trash') ?></span>
+                                        <span class="notification-spinner" aria-hidden="true"></span>
+                                        <span><?= e(__('phase14.notifications.delete')) ?></span>
+                                    </button>
                                 </form>
                             </div>
                         </div>

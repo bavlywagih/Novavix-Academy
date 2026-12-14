@@ -201,8 +201,8 @@ final class Search
         $items      = [];
 
         foreach ($rows as $row) {
-            $title = self::localized($row, 'title_ar', 'title_en');
-            $summary = self::localized($row, 'summary_ar', 'summary_en');
+            $title = (string) ($row['title_ar'] ?? '');
+            $summary = (string) ($row['summary_ar'] ?? '');
             $rating = $ratings[(int) $row['id']] ?? null;
             $meta   = [];
 
@@ -314,8 +314,8 @@ final class Search
         $params = [];
 
         if ($query !== '') {
-            $where .= ' AND (p.title_ar LIKE ? OR p.title_en LIKE ? OR p.summary_ar LIKE ? OR p.summary_en LIKE ?)';
-            $params = [$like, $like, $like, $like];
+            $where .= ' AND (p.title_ar LIKE ? OR p.summary_ar LIKE ?)';
+            $params = [$like, $like];
         }
 
         try {
@@ -338,13 +338,13 @@ final class Search
         $items = [];
 
         foreach ($rows as $row) {
-            $title = self::localized($row, 'title_ar', 'title_en');
+            $title = (string) ($row['title_ar'] ?? '');
             $items[] = [
                 'type'    => 'path',
                 'id'      => (int) $row['id'],
                 'title'   => $title,
                 'url'     => url('paths/' . (string) $row['slug']),
-                'excerpt' => self::localized($row, 'summary_ar', 'summary_en'),
+                'excerpt' => (string) ($row['summary_ar'] ?? ''),
                 'meta'    => (string) __('phase14.search.course_count', ['count' => (int) $row['course_count']]),
                 'image'   => CourseMedia::pathCoverUrl((int) $row['id'], $row['image_path'] ?? null),
                 'badge'   => (string) __('phase14.search.types.paths'),
@@ -368,8 +368,8 @@ final class Search
         $params = [];
 
         if ($query !== '') {
-            $where .= ' AND (cat.title_ar LIKE ? OR cat.title_en LIKE ?)';
-            $params = [$like, $like];
+            $where .= ' AND (cat.title_ar LIKE ?)';
+            $params = [$like];
         }
 
         try {
@@ -398,9 +398,9 @@ final class Search
             $items[] = [
                 'type'    => 'category',
                 'id'      => (int) $row['id'],
-                'title'   => self::localized($row, 'title_ar', 'title_en'),
+                'title'   => (string) ($row['title_ar'] ?? ''),
                 'url'     => url('courses') . '?category=' . rawurlencode((string) $row['slug']),
-                'excerpt' => self::localized($row, 'description_ar', 'description_en'),
+                'excerpt' => (string) ($row['description_ar'] ?? ''),
                 'meta'    => (string) __('phase14.search.course_count', ['count' => (int) $row['course_count']]),
                 'image'   => '',
                 'icon'    => (string) ($row['icon'] ?? 'spark'),
@@ -427,8 +427,8 @@ final class Search
         $params = [];
 
         if ($query !== '') {
-            $where .= ' AND (l.title_ar LIKE ? OR l.title_en LIKE ? OR l.description_ar LIKE ? OR l.description_en LIKE ?)';
-            $params = [$like, $like, $like, $like];
+            $where .= ' AND (l.title_ar LIKE ? OR l.description_ar LIKE ?)';
+            $params = [$like, $like];
         }
 
         try {
@@ -442,8 +442,8 @@ final class Search
             $offset = ($page - 1) * $perPage;
 
             $rows = Database::fetchAll(
-                'SELECT l.id, l.title_ar, l.title_en, l.description_ar, l.description_en,
-                        l.duration_seconds, c.slug, c.title_ar AS course_title_ar, c.title_en AS course_title_en
+                'SELECT l.id, l.title_ar, l.description_ar,
+                        l.duration_seconds, c.slug, c.title_ar AS course_title_ar
                  FROM nv_course_lessons l
                  INNER JOIN nv_courses c ON c.id = l.course_id ' . $where . '
                  ORDER BY l.id DESC
@@ -457,13 +457,13 @@ final class Search
         $items = [];
 
         foreach ($rows as $row) {
-            $courseTitle = self::localized($row, 'course_title_ar', 'course_title_en');
+            $courseTitle = (string) ($row['course_title_ar'] ?? '');
             $items[] = [
                 'type'    => 'lesson',
                 'id'      => (int) $row['id'],
-                'title'   => self::localized($row, 'title_ar', 'title_en'),
+                'title'   => (string) ($row['title_ar'] ?? ''),
                 'url'     => url('courses/' . (string) $row['slug'] . '/lesson/' . (int) $row['id']),
-                'excerpt' => self::localized($row, 'description_ar', 'description_en'),
+                'excerpt' => (string) ($row['description_ar'] ?? ''),
                 'meta'    => $courseTitle,
                 'image'   => '',
                 'badge'   => (string) __('phase14.search.types.lessons'),
@@ -520,16 +520,6 @@ final class Search
         return ['items' => [], 'total' => 0, 'pagination' => null];
     }
 
-    /**
-     * @param array<string, mixed> $row
-     */
-    private static function localized(array $row, string $arKey, string $enKey): string
-    {
-        $ar = (string) ($row[$arKey] ?? '');
-        $en = (string) ($row[$enKey] ?? '');
-
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-    }
 
     private static function initials(string $name): string
     {

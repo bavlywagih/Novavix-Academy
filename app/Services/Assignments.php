@@ -36,7 +36,7 @@ final class Assignments
         }
 
         $rows = Database::fetchAll(
-            'SELECT a.*, c.title_ar AS course_title_ar, c.title_en AS course_title_en,
+            'SELECT a.*, c.title_ar AS course_title_ar,
                     c.slug AS course_slug, c.status AS course_status,
                     (SELECT COUNT(*) FROM nv_assignment_submissions s WHERE s.assignment_id = a.id) AS submission_count,
                     (SELECT COUNT(DISTINCT s.user_id) FROM nv_assignment_submissions s WHERE s.assignment_id = a.id) AS student_count,
@@ -66,7 +66,7 @@ final class Assignments
         return [
             'ok'    => true,
             'items' => Database::fetchAll(
-                'SELECT id, title_ar, title_en, status FROM nv_courses
+                'SELECT id, title_ar, status FROM nv_courses
                  ORDER BY (status = ?) DESC, title_ar ASC',
                 ['published']
             ),
@@ -107,15 +107,13 @@ final class Assignments
 
             $affected = Database::execute(
                 'INSERT INTO nv_assignments
-                    (course_id, title_ar, title_en, instructions_ar, instructions_en,
+                    (course_id, title_ar, instructions_ar,
                      max_score, due_at, is_published, created_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                 VALUES (?, ?, ?, ?, ?, ?, ?)',
                 [
                     $values['course_id'],
                     $values['title_ar'],
-                    $values['title_en'],
                     $values['instructions_ar'],
-                    $values['instructions_en'],
                     $values['max_score'],
                     $values['due_at'],
                     $values['is_published'],
@@ -140,8 +138,8 @@ final class Assignments
 
         if (($result['ok'] ?? false) === true && (int) ($result['id'] ?? 0) > 0) {
             $assignment = Database::fetch(
-                'SELECT a.id, a.course_id, a.title_ar, a.title_en, a.is_published,
-                        c.slug, c.title_ar AS course_title_ar, c.title_en AS course_title_en
+                'SELECT a.id, a.course_id, a.title_ar, a.is_published,
+                        c.slug, c.title_ar AS course_title_ar
                  FROM nv_assignments a
                  INNER JOIN nv_courses c ON c.id = a.course_id
                  WHERE a.id = ? LIMIT 1',
@@ -150,18 +148,8 @@ final class Assignments
 
             if ($assignment !== null && (int) $assignment['is_published'] === 1) {
                 $assignmentId = (int) $assignment['id'];
-                $courseTitle = [
-                    'ar' => (string) $assignment['course_title_ar'],
-                    'en' => (string) ($assignment['course_title_en'] !== ''
-                        ? $assignment['course_title_en']
-                        : $assignment['course_title_ar']),
-                ];
-                $assignmentTitle = [
-                    'ar' => (string) $assignment['title_ar'],
-                    'en' => (string) ($assignment['title_en'] !== ''
-                        ? $assignment['title_en']
-                        : $assignment['title_ar']),
-                ];
+                $courseTitle = (string) $assignment['course_title_ar'];
+                $assignmentTitle = (string) $assignment['title_ar'];
 
                 Notifications::notifyCourse(
                     (int) $assignment['course_id'],
@@ -260,7 +248,7 @@ final class Assignments
         }
 
         $row = Database::fetch(
-            'SELECT a.*, c.title_ar AS course_title_ar, c.title_en AS course_title_en,
+            'SELECT a.*, c.title_ar AS course_title_ar,
                     c.slug AS course_slug, c.status AS course_status
              FROM nv_assignments a
              INNER JOIN nv_courses c ON c.id = a.course_id
@@ -329,8 +317,8 @@ final class Assignments
 
             $submission = Database::fetch(
                 'SELECT s.id, s.user_id, s.assignment_id, a.max_score, a.course_id,
-                        a.title_ar, a.title_en,
-                        c.title_ar AS course_title_ar, c.title_en AS course_title_en
+                        a.title_ar,
+                        c.title_ar AS course_title_ar
                  FROM nv_assignment_submissions s
                  INNER JOIN nv_assignments a ON a.id = s.assignment_id
                  INNER JOIN nv_courses c ON c.id = a.course_id
@@ -381,9 +369,7 @@ final class Assignments
                 'assignment_id' => (int) $submission['assignment_id'],
                 'course_id'     => (int) $submission['course_id'],
                 'title_ar'      => (string) $submission['title_ar'],
-                'title_en'      => (string) $submission['title_en'],
                 'course_ar'     => (string) $submission['course_title_ar'],
-                'course_en'     => (string) $submission['course_title_en'],
                 'score'         => (float) $score,
                 'max_score'     => (float) $submission['max_score'],
                 'feedback'      => $feedback,
@@ -393,14 +379,8 @@ final class Assignments
         });
 
         if (($result['ok'] ?? false) === true && is_array($graded)) {
-            $courseTitle = [
-                'ar' => (string) $graded['course_ar'],
-                'en' => (string) ($graded['course_en'] !== '' ? $graded['course_en'] : $graded['course_ar']),
-            ];
-            $assignmentTitle = [
-                'ar' => (string) $graded['title_ar'],
-                'en' => (string) ($graded['title_en'] !== '' ? $graded['title_en'] : $graded['title_ar']),
-            ];
+            $courseTitle = (string) $graded['course_ar'];
+            $assignmentTitle = (string) $graded['title_ar'];
             $scoreText = rtrim(rtrim(number_format((float) $graded['score'], 2, '.', ''), '0'), '.');
             $maxText   = rtrim(rtrim(number_format((float) $graded['max_score'], 2, '.', ''), '0'), '.');
             $bodyKey   = $graded['feedback'] !== ''
@@ -454,8 +434,8 @@ final class Assignments
 
         try {
             $upcoming = Database::fetchAll(
-                'SELECT a.id, a.title_ar, a.title_en, a.due_at, a.max_score,
-                        c.slug, c.title_ar AS course_title_ar, c.title_en AS course_title_en
+                'SELECT a.id, a.title_ar, a.due_at, a.max_score,
+                        c.slug, c.title_ar AS course_title_ar
                  FROM nv_assignments a
                  INNER JOIN nv_courses c ON c.id = a.course_id
                  INNER JOIN nv_course_enrollments e
@@ -477,8 +457,8 @@ final class Assignments
         try {
             $grades = Database::fetchAll(
                 'SELECT s.id, s.assignment_id, s.attempt_no, s.score, s.feedback, s.graded_at,
-                        a.title_ar, a.title_en, a.max_score,
-                        c.slug, c.title_ar AS course_title_ar, c.title_en AS course_title_en
+                        a.title_ar, a.max_score,
+                        c.slug, c.title_ar AS course_title_ar
                  FROM nv_assignment_submissions s
                  INNER JOIN nv_assignments a ON a.id = s.assignment_id
                  INNER JOIN nv_courses c ON c.id = a.course_id
@@ -527,7 +507,7 @@ final class Assignments
         }
 
         $rows = Database::fetchAll(
-            'SELECT a.*, c.title_ar AS course_title_ar, c.title_en AS course_title_en,
+            'SELECT a.*, c.title_ar AS course_title_ar,
                     c.slug AS course_slug
              FROM nv_assignments a
              INNER JOIN nv_courses c ON c.id = a.course_id
@@ -810,13 +790,10 @@ final class Assignments
             'id'               => $id,
             'course_id'        => (int) ($row['course_id'] ?? 0),
             'course_title_ar'  => (string) ($row['course_title_ar'] ?? ''),
-            'course_title_en'  => (string) ($row['course_title_en'] ?? ''),
             'course_slug'      => (string) ($row['course_slug'] ?? ''),
             'course_status'    => (string) ($row['course_status'] ?? ''),
             'title_ar'         => (string) ($row['title_ar'] ?? ''),
-            'title_en'         => (string) ($row['title_en'] ?? ''),
             'instructions_ar'  => (string) ($row['instructions_ar'] ?? ''),
-            'instructions_en'  => (string) ($row['instructions_en'] ?? ''),
             'max_score'        => (float) ($row['max_score'] ?? 0),
             'due_at'           => $due,
             'is_published'     => (int) ($row['is_published'] ?? 0),
@@ -834,9 +811,7 @@ final class Assignments
         $errors = [];
         $courseId = (int) ($input['course_id'] ?? 0);
         $titleAr = trim((string) ($input['title_ar'] ?? ''));
-        $titleEn = trim((string) ($input['title_en'] ?? ''));
         $instructionsAr = trim((string) ($input['instructions_ar'] ?? ''));
-        $instructionsEn = trim((string) ($input['instructions_en'] ?? ''));
         $maxScore = self::normalizeScore($input['max_score'] ?? '100', 1000.0);
         $due = self::normalizeDue($input['due_at'] ?? '');
 
@@ -850,13 +825,7 @@ final class Assignments
             $errors['title_ar'] = 'too_long';
         }
 
-        if (mb_strlen($titleEn) > 160) {
-            $errors['title_en'] = 'too_long';
-        }
-
-        if (mb_strlen($instructionsAr) > self::MAX_INSTRUCTIONS
-            || mb_strlen($instructionsEn) > self::MAX_INSTRUCTIONS
-        ) {
+        if (mb_strlen($instructionsAr) > self::MAX_INSTRUCTIONS) {
             $errors['instructions_ar'] = 'too_long';
         }
 
@@ -877,9 +846,7 @@ final class Assignments
             'values' => [
                 'course_id'       => $courseId,
                 'title_ar'        => $titleAr,
-                'title_en'        => $titleEn,
                 'instructions_ar' => $instructionsAr,
-                'instructions_en' => $instructionsEn,
                 'max_score'       => $maxScore,
                 'due_at'          => $due,
                 'is_published'    => self::truthy($input['is_published'] ?? true) ? 1 : 0,

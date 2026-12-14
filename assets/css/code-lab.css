@@ -74,12 +74,12 @@
 }
 
 .code-lab-badge.is-off {
-    color: #f0b34b;
-    border-color: rgba(240, 179, 75, 0.4);
+    color: var(--nv-warn, #f0b34b);
+    border-color: color-mix(in srgb, var(--nv-warn, #f0b34b) 40%, transparent);
 }
 
 .code-lab-badge.is-off > span[aria-hidden] {
-    background: #f0b34b;
+    background: var(--nv-warn, #f0b34b);
 }
 
 .code-lab-workspace {
@@ -415,6 +415,11 @@
     font-size: 12px;
 }
 
+.code-lab-actions .btn.is-armed {
+    border-color: #f0b34b;
+    color: #f0b34b;
+}
+
 .code-lab-actions .badge {
     font-size: 11px;
 }
@@ -516,6 +521,161 @@
 }
 
 .code-lab-preview-empty[hidden] {
+    display: none;
+}
+
+.code-lab-preview-sizes {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--nv-border);
+    border-radius: 8px;
+    background: var(--nv-surface-solid);
+}
+
+.code-lab-size-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--nv-muted);
+    cursor: pointer;
+}
+
+.code-lab-size-btn .nv-icon {
+    width: 15px;
+    height: 15px;
+}
+
+.code-lab-size-btn:hover {
+    color: var(--nv-text);
+}
+
+.code-lab-size-btn.is-active {
+    background: var(--nv-surface-2);
+    color: var(--nv-text);
+}
+
+.code-lab-preview[data-preview-size="tablet"] .code-lab-frame {
+    width: min(768px, 100%);
+    max-width: 100%;
+    align-self: center;
+    border-inline: 1px solid var(--nv-border);
+}
+
+.code-lab-preview[data-preview-size="mobile"] .code-lab-frame {
+    width: min(375px, 100%);
+    max-width: 100%;
+    align-self: center;
+    border-inline: 1px solid var(--nv-border);
+}
+
+.code-lab-sql-reset {
+    margin-top: 8px;
+    width: 100%;
+    justify-content: center;
+}
+
+.code-lab-console {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    max-height: 170px;
+    min-height: 96px;
+    border-top: 1px solid var(--nv-border);
+    background: var(--nv-surface-2);
+    overflow: hidden;
+}
+
+.code-lab-console[hidden] {
+    display: none;
+}
+
+.code-lab-console-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--nv-border);
+    color: var(--nv-faint);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.code-lab-console-clear {
+    border: 1px solid var(--nv-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--nv-muted);
+    font-size: 11px;
+    padding: 3px 10px;
+    cursor: pointer;
+}
+
+.code-lab-console-clear:hover,
+.code-lab-console-clear:focus-visible {
+    color: var(--nv-text);
+    border-color: var(--nv-violet);
+}
+
+.code-lab-console-output {
+    list-style: none;
+    margin: 0;
+    padding: 6px 10px;
+    overflow: auto;
+    min-height: 0;
+    flex: 1;
+    font-family: var(--nv-mono);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.code-lab-console-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 2px 0;
+    border-bottom: 1px solid transparent;
+    color: var(--nv-muted);
+    overflow-wrap: anywhere;
+}
+
+.code-lab-console-level {
+    flex: 0 0 14px;
+    text-align: center;
+    color: var(--nv-faint);
+}
+
+.code-lab-console-text {
+    min-width: 0;
+    white-space: pre-wrap;
+}
+
+.code-lab-console-line.is-warn {
+    color: #f0b34b;
+}
+
+.code-lab-console-line.is-error {
+    color: #f87171;
+}
+
+.code-lab-console-empty {
+    margin: 0;
+    padding: 8px 12px 10px;
+    color: var(--nv-faint);
+    font-size: 12px;
+}
+
+.code-lab-console-empty[hidden] {
     display: none;
 }
 
@@ -884,7 +1044,7 @@
 }
 
 .cm-s-nv-lab span.cm-comment {
-    color: #7c86a2;
+    color: var(--nv-faint, #7c86a2);
 }
 
 .cm-s-nv-lab span.cm-tag {
@@ -1096,10 +1256,31 @@
     .code-lab-file-del {
         display: inline-flex;
     }
+}
 
-    .code-lab-project-tools .code-lab-icon-btn {
-        width: 28px;
-        height: 28px;
+@media (max-width: 575px), (hover: none) {
+    .code-lab-project-open {
+        min-height: 44px;
+        padding: 10px 8px;
+    }
+
+    .code-lab-file-open {
+        min-height: 44px;
+        padding: 10px 8px;
+    }
+
+    .code-lab-sidebar .code-lab-icon-btn {
+        width: 44px;
+        height: 44px;
+    }
+
+    .code-lab-project-tools {
+        flex: none;
+        padding-inline-end: 2px;
+    }
+
+    .code-lab-file-del {
+        flex: none;
     }
 }
 

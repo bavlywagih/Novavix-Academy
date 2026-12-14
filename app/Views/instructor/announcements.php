@@ -35,16 +35,8 @@ $fmtDate = static fn ($date): string => $date !== null && $date !== '' ? date('d
                             <input class="form-control" id="ann-title-ar" type="text" name="title_ar" maxlength="160" required>
                         </div>
                         <div>
-                            <label class="form-label" for="ann-title-en"><?= e(__('phase14.announcements.fields.title_en')) ?></label>
-                            <input class="form-control" id="ann-title-en" type="text" name="title_en" maxlength="160">
-                        </div>
-                        <div>
                             <label class="form-label" for="ann-body-ar"><?= e(__('phase14.announcements.fields.body_ar')) ?></label>
                             <textarea class="form-control" id="ann-body-ar" name="body_ar" rows="4" maxlength="2000" required></textarea>
-                        </div>
-                        <div>
-                            <label class="form-label" for="ann-body-en"><?= e(__('phase14.announcements.fields.body_en')) ?></label>
-                            <textarea class="form-control" id="ann-body-en" name="body_en" rows="4" maxlength="2000"></textarea>
                         </div>
                     </div>
                     <label class="form-check">
@@ -86,16 +78,8 @@ $fmtDate = static fn ($date): string => $date !== null && $date !== '' ? date('d
                                     <input class="form-control" id="ann-<?= (int) $item['id'] ?>-title-ar" type="text" name="title_ar" maxlength="160" required value="<?= e((string) $item['title_ar']) ?>">
                                 </div>
                                 <div>
-                                    <label class="form-label" for="ann-<?= (int) $item['id'] ?>-title-en"><?= e(__('phase14.announcements.fields.title_en')) ?></label>
-                                    <input class="form-control" id="ann-<?= (int) $item['id'] ?>-title-en" type="text" name="title_en" maxlength="160" value="<?= e((string) $item['title_en']) ?>">
-                                </div>
-                                <div>
                                     <label class="form-label" for="ann-<?= (int) $item['id'] ?>-body-ar"><?= e(__('phase14.announcements.fields.body_ar')) ?></label>
                                     <textarea class="form-control" id="ann-<?= (int) $item['id'] ?>-body-ar" name="body_ar" rows="4" maxlength="2000" required><?= e((string) $item['body_ar']) ?></textarea>
-                                </div>
-                                <div>
-                                    <label class="form-label" for="ann-<?= (int) $item['id'] ?>-body-en"><?= e(__('phase14.announcements.fields.body_en')) ?></label>
-                                    <textarea class="form-control" id="ann-<?= (int) $item['id'] ?>-body-en" name="body_en" rows="4" maxlength="2000"><?= e((string) $item['body_en']) ?></textarea>
                                 </div>
                             </div>
                             <label class="form-check">

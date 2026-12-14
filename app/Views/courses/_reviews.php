@@ -15,6 +15,7 @@ $reviewSummary   = $reviewSummary ?? ['average' => 0.0, 'count' => 0, 'distribut
 $reviewPagination = $reviewPagination ?? ['page' => 1, 'pages' => 0, 'total' => 0];
 $ownReview       = $ownReview ?? null;
 $canReview       = (bool) ($canReview ?? false);
+$canReplyReviews = (bool) ($canReplyReviews ?? false);
 $available       = \App\Services\Reviews::available();
 $fmt = static fn ($date): string => $date !== null && $date !== ''
     ? date('d/m/Y', strtotime((string) $date))
@@ -83,6 +84,52 @@ $total = (int) ($reviewPagination['total'] ?? 0);
                         </header>
                         <?php if (trim((string) $review['body']) !== ''): ?>
                             <p><?= nl2br(e((string) $review['body'])) ?></p>
+                        <?php endif; ?>
+                        <?php
+                        $reply = is_array($review['reply'] ?? null) ? $review['reply'] : null;
+                        ?>
+                        <?php if ($reply !== null): ?>
+                            <div class="review-reply">
+                                <header>
+                                    <span class="review-reply-badge"><?= e((string) ($reply['author_role'] ?? '') === 'admin'
+                                        ? __('phase21.reviews.reply_admin')
+                                        : __('phase21.reviews.reply_instructor')) ?></span>
+                                    <time datetime="<?= e((string) $reply['created_at']) ?>"><?= e($fmt($reply['created_at'])) ?></time>
+                                </header>
+                                <p><?= nl2br(e((string) $reply['body'])) ?></p>
+                            </div>
+                        <?php endif; ?>
+                        <?php if ($canReplyReviews): ?>
+                            <form class="review-reply-form" method="post"
+                                  action="<?= e(url('reviews/' . (int) $review['id'] . '/reply')) ?>"
+                                  data-guard-submit>
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="slug" value="<?= e((string) $course['slug']) ?>">
+                                <label class="form-label" for="reply-<?= (int) $review['id'] ?>">
+                                    <?= e($reply !== null ? __('phase21.reviews.reply_edit') : __('phase21.reviews.reply_write')) ?>
+                                </label>
+                                <textarea class="form-control form-control-sm" id="reply-<?= (int) $review['id'] ?>"
+                                          name="body" rows="2" maxlength="1000" required
+                                          placeholder="<?= e(__('phase21.reviews.reply_placeholder')) ?>"><?= e((string) ($reply['body'] ?? '')) ?></textarea>
+                                <div class="review-reply-actions">
+                                    <button class="btn btn-ghost btn-sm" type="submit">
+                                        <?= e($reply !== null ? __('phase21.reviews.reply_update') : __('phase21.reviews.reply_save')) ?>
+                                    </button>
+                                    <?php if ($reply !== null): ?>
+                                        <button class="btn btn-ghost btn-sm is-danger" type="submit" form="review-reply-delete-<?= (int) $review['id'] ?>">
+                                            <?= e(__('phase21.reviews.reply_delete')) ?>
+                                        </button>
+                                    <?php endif; ?>
+                                </div>
+                            </form>
+                            <?php if ($reply !== null): ?>
+                                <form id="review-reply-delete-<?= (int) $review['id'] ?>" method="post" class="review-reply-delete"
+                                      action="<?= e(url('reviews/' . (int) $review['id'] . '/reply/delete')) ?>"
+                                      data-confirm="<?= e(__('phase21.reviews.reply_delete_confirm')) ?>">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="slug" value="<?= e((string) $course['slug']) ?>">
+                                </form>
+                            <?php endif; ?>
                         <?php endif; ?>
                         <?php if (!$isOwn && (bool) ($student['authenticated'] ?? false)): ?>
                             <details class="review-report">

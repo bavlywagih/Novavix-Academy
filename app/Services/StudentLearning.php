@@ -29,6 +29,15 @@ final class StudentLearning
     /** Hard ceiling so a malicious client cannot store absurd positions. */
     private const MAX_POSITION_SECONDS = 86400;
 
+    /** Largest watch credit accepted in a single heartbeat. */
+    private const MAX_WATCH_STEP = 30;
+
+    /** Seconds of tolerance added to the real elapsed time between heartbeats. */
+    private const WATCH_GRACE = 5;
+
+    /** First heartbeat has no previous timestamp; allow a short initial credit. */
+    private const FIRST_WATCH_ALLOWANCE = 15;
+
     private const CONTINUE_LIMIT = 3;
     private const COURSE_LIMIT   = 200;
     private const MY_COURSES_PER_PAGE = 9;
@@ -52,7 +61,9 @@ final class StudentLearning
         }
 
         $course = Database::fetch(
-            'SELECT id, slug, status, is_free FROM nv_courses WHERE slug = ? LIMIT 1',
+            'SELECT id, slug, status, is_free, '
+            . CoursePricing::availabilitySelect('nv_courses') . '
+             FROM nv_courses WHERE slug = ? LIMIT 1',
             [$slug]
         );
 
@@ -66,6 +77,12 @@ final class StudentLearning
 
         if ((int) $course['is_free'] !== 1) {
             return self::failure('payment_required');
+        }
+
+        $blocked = CoursePricing::checkoutBlockReason($course, false);
+
+        if ($blocked !== null) {
+            return self::failure($blocked);
         }
 
         $courseId = (int) $course['id'];
@@ -225,7 +242,7 @@ final class StudentLearning
         }
 
         $rows = Database::fetchAll(
-            'SELECT c.id, c.slug, c.title_ar, c.title_en, c.summary_ar, c.summary_en,
+            'SELECT c.id, c.slug, c.title_ar, c.summary_ar,
                     c.level, c.duration, c.image_path, c.is_free,
                     i.first_name AS instructor_first_name,
                     i.last_name AS instructor_last_name,
@@ -478,30 +495,176 @@ final class StudentLearning
     }
 
     /**
-     * @return array{completed: bool, position: int}
+     * @return array{completed: bool, position: int, resume: int, media_key: string, watch_percent: int, watched_seconds: int, watch_duration: int}
      */
     public static function lessonState(int $userId, int $lessonId): array
     {
+        $blank = [
+            'completed'       => false,
+            'position'        => 0,
+            'resume'          => 0,
+            'media_key'       => '',
+            'watch_percent'   => 0,
+            'watched_seconds' => 0,
+            'watch_duration'  => 0,
+        ];
+
         if ($userId <= 0 || $lessonId <= 0) {
-            return ['completed' => false, 'position' => 0];
+            return $blank;
         }
 
+        $tracksMedia = Schema::hasColumn('nv_lesson_progress', 'media_key');
+
         $row = Database::fetch(
-            'SELECT completed_at, position_seconds
-             FROM nv_lesson_progress
-             WHERE user_id = ? AND lesson_id = ?
-             LIMIT 1',
+            $tracksMedia
+                ? 'SELECT completed_at, position_seconds, media_key
+                   FROM nv_lesson_progress
+                   WHERE user_id = ? AND lesson_id = ?
+                   LIMIT 1'
+                : 'SELECT completed_at, position_seconds
+                   FROM nv_lesson_progress
+                   WHERE user_id = ? AND lesson_id = ?
+                   LIMIT 1',
             [$userId, $lessonId]
         );
 
+        /*
+         * Measured watching stands on its own: a lesson can hold watch seconds
+         * without a progress row (a reset, or a heartbeat that never stored a
+         * position), and the player must still show what was actually watched.
+         * A missing row therefore only means "not completed, no resume point".
+         */
+        $watch = self::watchRow($userId, $lessonId);
+
         if ($row === null) {
-            return ['completed' => false, 'position' => 0];
+            return [
+                'completed'       => false,
+                'position'        => 0,
+                'resume'          => 0,
+                'media_key'       => '',
+                'watch_percent'   => $watch['percent'],
+                'watched_seconds' => $watch['watched'],
+                'watch_duration'  => $watch['duration'],
+            ];
+        }
+
+        $completed = $row['completed_at'] !== null;
+        $position  = max(0, (int) ($row['position_seconds'] ?? 0));
+
+        /*
+         * Refresh resumes where the measured percentage points to, never at a
+         * skipped-to timestamp. Free seeking still works inside the session and
+         * playback after a seek is banked, but the saved jump does not become a
+         * permanent skip: the playhead is capped at percent × duration. Positions
+         * with no measured watching keep their raw value so a paused resume
+         * point is not thrown away.
+         */
+        $resume = $position;
+
+        if ($watch['duration'] > 0 && $watch['percent'] > 0) {
+            $point  = (int) floor($watch['duration'] * $watch['percent'] / 100);
+            $resume = min($position, $point);
         }
 
         return [
-            'completed' => $row['completed_at'] !== null,
-            'position'  => max(0, (int) ($row['position_seconds'] ?? 0)),
+            'completed'       => $completed,
+            'position'        => $position,
+            'resume'          => $resume,
+            'media_key'       => (string) ($row['media_key'] ?? ''),
+            'watch_percent'   => $watch['percent'],
+            'watched_seconds' => $watch['watched'],
+            'watch_duration'  => $watch['duration'],
         ];
+    }
+
+    /**
+     * Server-measured watching for one lesson. The duration is the longest media
+     * length the client ever reported, so a lesson is never shown as 100% only
+     * because a shorter clip was played.
+     *
+     * @return array{watched: int, duration: int, percent: int}
+     */
+    public static function watchRow(int $userId, int $lessonId): array
+    {
+        if ($userId <= 0 || $lessonId <= 0) {
+            return ['watched' => 0, 'duration' => 0, 'percent' => 0];
+        }
+
+        try {
+            $row = Database::fetch(
+                'SELECT watched_seconds, duration_seconds
+                 FROM nv_lesson_watch
+                 WHERE user_id = ? AND lesson_id = ?
+                 LIMIT 1',
+                [$userId, $lessonId]
+            );
+        } catch (Throwable $exception) {
+            Logger::warning('student.watch_read_failed', ['lesson_id' => $lessonId]);
+
+            return ['watched' => 0, 'duration' => 0, 'percent' => 0];
+        }
+
+        $watched  = max(0, (int) ($row['watched_seconds'] ?? 0));
+        $duration = max(0, (int) ($row['duration_seconds'] ?? 0));
+
+        return [
+            'watched'  => $watched,
+            'duration' => $duration,
+            'percent'  => self::watchPercent($watched, $duration),
+        ];
+    }
+
+    /**
+     * Whole percentages, floored: 89.9% of a video has not been finished.
+     */
+    public static function watchPercent(int $watched, int $duration): int
+    {
+        if ($duration <= 0) {
+            return 0;
+        }
+
+        return max(0, min(100, (int) floor(($watched / $duration) * 100)));
+    }
+
+    /**
+     * Watch percentage for every lesson of a course in one query, for the
+     * player sidebar. Lessons nobody watched are simply absent.
+     *
+     * @return array<int, int> lesson id => watched percent
+     */
+    public static function watchMap(int $userId, int $courseId): array
+    {
+        if ($userId <= 0 || $courseId <= 0) {
+            return [];
+        }
+
+        try {
+            $rows = Database::fetchAll(
+                'SELECT lesson_id, watched_seconds, duration_seconds
+                 FROM nv_lesson_watch
+                 WHERE user_id = ? AND course_id = ?',
+                [$userId, $courseId]
+            );
+        } catch (Throwable $exception) {
+            Logger::warning('student.watch_map_failed', ['course_id' => $courseId]);
+
+            return [];
+        }
+
+        $map = [];
+
+        foreach ($rows as $row) {
+            $percent = self::watchPercent(
+                max(0, (int) ($row['watched_seconds'] ?? 0)),
+                max(0, (int) ($row['duration_seconds'] ?? 0))
+            );
+
+            if ($percent > 0) {
+                $map[(int) $row['lesson_id']] = $percent;
+            }
+        }
+
+        return $map;
     }
 
     /**
@@ -543,12 +706,19 @@ final class StudentLearning
     }
 
     /**
-     * Save a playback position for the session's student.
+     * Save a playback position and the seconds actually watched since the
+     * previous heartbeat for the session's student.
+     *
+     * Watch credit is clamped against the real elapsed time between heartbeats
+     * so a seek or a tampered request cannot credit a whole video at once.
      *
      * @param mixed $position raw client value (numeric string or number)
-     * @return array{ok: bool, position?: int, error?: string}
+     * @param mixed $watched  seconds played since the previous heartbeat
+     * @param mixed $duration client-reported media duration in seconds
+     * @param mixed $mediaKey which media block the position belongs to
+     * @return array{ok: bool, position?: int, watched_seconds?: int, watch_percent?: int, duration?: int, error?: string}
      */
-    public static function savePosition(int $userId, int $lessonId, $position): array
+    public static function savePosition(int $userId, int $lessonId, $position, $watched = 0, $duration = 0, $mediaKey = ''): array
     {
         $lesson = self::lessonForUser($userId, $lessonId);
 
@@ -576,18 +746,74 @@ final class StudentLearning
             return self::failure('position');
         }
 
-        $duration = $lesson['duration_seconds'] === null ? null : (int) $lesson['duration_seconds'];
+        $clientDuration = is_numeric($duration) ? (int) floor((float) $duration) : 0;
+        $clientDuration = max(0, min(self::MAX_POSITION_SECONDS, $clientDuration));
 
-        if ($duration !== null && $duration > 0 && $seconds > $duration) {
-            $seconds = $duration;
+        $lessonDuration = $lesson['duration_seconds'] === null ? null : (int) $lesson['duration_seconds'];
+
+        if ($lessonDuration !== null && $lessonDuration > 0 && $seconds > $lessonDuration) {
+            $seconds = $lessonDuration;
         }
 
+        $watchedStep = is_numeric($watched) ? (int) floor((float) $watched) : 0;
+        $watchedStep = max(0, min(self::MAX_WATCH_STEP, $watchedStep));
+
+        $mediaDuration = max($clientDuration, $lessonDuration ?? 0);
+
+        // Only the block identifier is stored, and only safe characters survive.
+        $mediaKey = preg_replace('/[^A-Za-z0-9_.:\-]/', '', is_string($mediaKey) ? $mediaKey : '') ?? '';
+        $mediaKey = substr($mediaKey, 0, 64);
+        $tracksMedia = Schema::hasColumn('nv_lesson_progress', 'media_key');
+
         try {
+            $watch = Database::fetch(
+                'SELECT watched_seconds, duration_seconds,
+                        TIMESTAMPDIFF(SECOND, last_heartbeat_at, NOW()) AS gap
+                 FROM nv_lesson_watch
+                 WHERE user_id = ? AND lesson_id = ?
+                 LIMIT 1',
+                [$userId, $lessonId]
+            );
+
+            $allowed = $watch === null
+                ? self::FIRST_WATCH_ALLOWANCE
+                : max(0, (int) ($watch['gap'] ?? 0) + self::WATCH_GRACE);
+
+            $watchStep = min($watchedStep, $allowed);
+            $knownDuration = (int) ($watch['duration_seconds'] ?? 0);
+            $storedDuration = max($knownDuration, $mediaDuration);
+
             Database::execute(
-                'INSERT INTO nv_lesson_progress (user_id, course_id, lesson_id, position_seconds)
-                 VALUES (?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE position_seconds = VALUES(position_seconds)',
-                [$userId, (int) $lesson['course_id'], $lessonId, $seconds]
+                'INSERT INTO nv_lesson_watch
+                    (user_id, course_id, lesson_id, watched_seconds, duration_seconds, last_position, last_heartbeat_at)
+                 VALUES (?, ?, ?, ?, ?, ?, NOW())
+                 ON DUPLICATE KEY UPDATE
+                    watched_seconds = LEAST(86400, watched_seconds + VALUES(watched_seconds)),
+                    duration_seconds = GREATEST(COALESCE(duration_seconds, 0), COALESCE(VALUES(duration_seconds), 0)),
+                    last_position = VALUES(last_position),
+                    last_heartbeat_at = NOW()',
+                [
+                    $userId,
+                    (int) $lesson['course_id'],
+                    $lessonId,
+                    $watchStep,
+                    $storedDuration > 0 ? $storedDuration : null,
+                    $seconds,
+                ]
+            );
+
+            Database::execute(
+                $tracksMedia
+                    ? 'INSERT INTO nv_lesson_progress (user_id, course_id, lesson_id, position_seconds, media_key)
+                       VALUES (?, ?, ?, ?, ?)
+                       ON DUPLICATE KEY UPDATE position_seconds = VALUES(position_seconds),
+                                               media_key = VALUES(media_key)'
+                    : 'INSERT INTO nv_lesson_progress (user_id, course_id, lesson_id, position_seconds)
+                       VALUES (?, ?, ?, ?)
+                       ON DUPLICATE KEY UPDATE position_seconds = VALUES(position_seconds)',
+                $tracksMedia
+                    ? [$userId, (int) $lesson['course_id'], $lessonId, $seconds, $mediaKey]
+                    : [$userId, (int) $lesson['course_id'], $lessonId, $seconds]
             );
 
             Database::execute(
@@ -606,7 +832,63 @@ final class StudentLearning
             return self::failure('server');
         }
 
-        return ['ok' => true, 'position' => $seconds];
+        $watch         = self::watchRow($userId, $lessonId);
+        $totalWatched  = $watch['watched'];
+        $totalDuration = $watch['duration'];
+        $percent       = $watch['percent'];
+        $courseId      = (int) $lesson['course_id'];
+
+        /*
+         * Auto-completion is driven by measured watching, never by the playhead:
+         * a student who seeks to the last second of a video has still only banked
+         * the seconds they actually played. Text lessons (duration 0) and a
+         * threshold of 0 stay out of this path entirely.
+         */
+        $threshold   = LearningRules::autoCompletePercent();
+        $autoCompleted = false;
+        $completed     = self::isCompleted($userId, $lessonId);
+
+        if (!$completed && $threshold > 0 && $totalDuration > 0 && $percent >= $threshold) {
+            $flip = self::setCompleted($userId, $lessonId, true);
+
+            if (($flip['ok'] ?? false) === true) {
+                $autoCompleted = true;
+                $completed     = true;
+            }
+        }
+
+        return [
+            'ok'              => true,
+            'position'        => $seconds,
+            'watched_seconds' => $totalWatched,
+            'watch_percent'   => $percent,
+            'duration'        => $totalDuration,
+            'completed'       => $completed,
+            'auto_completed'  => $autoCompleted,
+            'progress'        => $autoCompleted ? self::courseProgress($userId, $courseId) : null,
+        ];
+    }
+
+    /**
+     * Whether this student already completed the lesson.
+     */
+    public static function isCompleted(int $userId, int $lessonId): bool
+    {
+        if ($userId <= 0 || $lessonId <= 0) {
+            return false;
+        }
+
+        try {
+            return (int) Database::scalar(
+                'SELECT COALESCE(completed_at IS NOT NULL, 0)
+                 FROM nv_lesson_progress
+                 WHERE user_id = ? AND lesson_id = ?
+                 LIMIT 1',
+                [$userId, $lessonId]
+            ) === 1;
+        } catch (Throwable $exception) {
+            return false;
+        }
     }
 
     /**
@@ -709,7 +991,7 @@ final class StudentLearning
         }
 
         return Database::fetch(
-            'SELECT l.id, l.course_id, l.title_ar, l.title_en, l.duration_seconds,
+            'SELECT l.id, l.course_id, l.title_ar, l.duration_seconds,
                     c.slug, c.is_free, c.status,
                     e.id AS enrollment_id
              FROM nv_course_lessons l
@@ -746,9 +1028,8 @@ final class StudentLearning
 
         $rows = Database::fetchAll(
             'SELECT p.lesson_id, p.completed_at, p.position_seconds, p.updated_at,
-                    l.title_ar AS lesson_title_ar, l.title_en AS lesson_title_en,
-                    c.slug AS course_slug, c.title_ar AS course_title_ar,
-                    c.title_en AS course_title_en
+                    l.title_ar AS lesson_title_ar,
+                    c.slug AS course_slug, c.title_ar AS course_title_ar
              FROM nv_lesson_progress p
              INNER JOIN nv_course_lessons l ON l.id = p.lesson_id AND l.is_visible = 1
              INNER JOIN nv_courses c ON c.id = p.course_id AND c.status = ?
@@ -770,8 +1051,8 @@ final class StudentLearning
                 'label'        => $completed
                     ? (string) __('student.activity.completed')
                     : (string) __('student.activity.watching'),
-                'title'        => self::localized($row, 'lesson_title_ar', 'lesson_title_en'),
-                'course_title' => self::localized($row, 'course_title_ar', 'course_title_en'),
+                'title'        => (string) $row['lesson_title_ar'],
+                'course_title' => (string) $row['course_title_ar'],
                 'url'          => url('courses/' . $slug . '/lesson/' . (int) $row['lesson_id']),
                 'course_url'   => url('courses/' . $slug),
                 'at'           => date('Y-m-d H:i', strtotime((string) $row['updated_at'])),
@@ -780,7 +1061,7 @@ final class StudentLearning
         }
 
         $enrollments = Database::fetchAll(
-            'SELECT e.created_at, c.slug, c.title_ar AS course_title_ar, c.title_en AS course_title_en
+            'SELECT e.created_at, c.slug, c.title_ar AS course_title_ar
              FROM nv_course_enrollments e
              INNER JOIN nv_courses c ON c.id = e.course_id AND c.status = ?
              WHERE e.user_id = ?
@@ -800,8 +1081,8 @@ final class StudentLearning
             $items[] = [
                 'type'         => 'started',
                 'label'        => (string) __('student.activity.started'),
-                'title'        => self::localized($row, 'course_title_ar', 'course_title_en'),
-                'course_title' => self::localized($row, 'course_title_ar', 'course_title_en'),
+                'title'        => (string) $row['course_title_ar'],
+                'course_title' => (string) $row['course_title_ar'],
                 'url'          => url('courses/' . $slug),
                 'course_url'   => url('courses/' . $slug),
                 'at'           => date('Y-m-d H:i', strtotime((string) $row['created_at'])),
@@ -857,17 +1138,15 @@ final class StudentLearning
 
         $searchText = mb_strtolower(implode(' ', [
             (string) ($row['title_ar'] ?? ''),
-            (string) ($row['title_en'] ?? ''),
             (string) ($row['summary_ar'] ?? ''),
-            (string) ($row['summary_en'] ?? ''),
             trim((string) ($row['instructor_first_name'] ?? '') . ' ' . (string) ($row['instructor_last_name'] ?? '')),
         ]));
 
         return [
             'id'                => $courseId,
             'slug'              => $slug,
-            'title'             => self::localized($row, 'title_ar', 'title_en'),
-            'summary'           => self::localized($row, 'summary_ar', 'summary_en'),
+            'title'             => (string) $row['title_ar'],
+            'summary'           => (string) $row['summary_ar'],
             'search_text'       => $searchText,
             'cover_url'         => CourseMedia::coverUrl(
                 $courseId,
@@ -1018,13 +1297,6 @@ final class StudentLearning
     /**
      * @param array<string, mixed> $row
      */
-    private static function localized(array $row, string $arKey, string $enKey): string
-    {
-        $ar = (string) ($row[$arKey] ?? '');
-        $en = (string) ($row[$enKey] ?? '');
-
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-    }
 
     /**
      * @return array{ok: false, error: string}
@@ -1045,7 +1317,7 @@ final class StudentLearning
         }
 
         try {
-            $course = Database::fetch('SELECT slug, title_ar, title_en FROM nv_courses WHERE id = ?', [$courseId]);
+            $course = Database::fetch('SELECT slug, title_ar FROM nv_courses WHERE id = ?', [$courseId]);
         } catch (Throwable $exception) {
             return;
         }
@@ -1054,9 +1326,7 @@ final class StudentLearning
             return;
         }
 
-        $ar    = (string) ($course['title_ar'] ?? '');
-        $en    = (string) ($course['title_en'] ?? '');
-        $title = locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
+        $title = (string) ($course['title_ar'] ?? '');
         $slug  = (string) ($course['slug'] ?? '');
 
         Notifications::notify(

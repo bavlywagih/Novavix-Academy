@@ -779,6 +779,80 @@
     }
 }
 
+/* --------------------------------------------------------------------------
+   Watch progress (Phase 21 SP6). Two separate readings are shown on purpose:
+   the sidebar meter answers "how far did I get in each lesson", the card line
+   answers "how much of this lesson did I actually watch". Both use logical
+   insets so the fill follows the reading direction in RTL and LTR.
+   -------------------------------------------------------------------------- */
+.player-curriculum-watch {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 5px;
+}
+
+.player-curriculum-watch-bar {
+    position: relative;
+    flex: 1 1 auto;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--nv-border);
+    overflow: hidden;
+}
+
+.player-curriculum-watch-bar::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: var(--watch, 0%);
+    background: var(--nv-grad);
+}
+
+.player-curriculum-watch-value {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--nv-muted);
+}
+
+.lesson-watch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0 0;
+    font-size: 13px;
+    color: var(--nv-muted);
+}
+
+.lesson-watch-bar {
+    position: relative;
+    display: block;
+    flex: 1 1 120px;
+    min-width: 90px;
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--nv-muted) 22%, transparent);
+    overflow: hidden;
+}
+
+.lesson-watch-bar::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: var(--watch, 0%);
+    background: var(--nv-grad);
+}
+
+.lesson-watch small {
+    flex: 1 1 100%;
+    font-size: 12px;
+    color: var(--nv-faint);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .player-curriculum,
     .player-toolbar,

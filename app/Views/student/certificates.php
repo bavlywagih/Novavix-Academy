@@ -59,7 +59,7 @@ $hasItems = $items !== [];
                         <dl class="student-certificate-meta">
                             <div>
                                 <dt><?= e(__('student.certificates.number')) ?></dt>
-                                <dd dir="ltr" lang="en"><?= e((string) $certificate['number']) ?></dd>
+                                <dd dir="ltr"><?= e((string) $certificate['number']) ?></dd>
                             </div>
                             <div>
                                 <dt><?= e(__('student.certificates.issued')) ?></dt>

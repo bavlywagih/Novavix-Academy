@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Core\Database;
 use App\Core\Logger;
+use App\Core\Settings;
 use PDOException;
 use Throwable;
 
@@ -41,6 +42,72 @@ final class CertificateService
 
     /** @var array<int, string> */
     public const STATUSES = [self::STATUS_VALID, self::STATUS_REVOKED];
+
+    public const DEFAULT_PROGRESS_THRESHOLD   = 60;
+    public const DEFAULT_ASSIGNMENT_THRESHOLD = 60;
+    public const MIN_POLICY_REASON_LENGTH     = 5;
+
+    /**
+     * Current eligibility policy. Thresholds are percentages from 0 to 100.
+     * A zero assignment threshold disables the assignment requirement.
+     *
+     * @return array{progress_threshold: int, assignment_threshold: int}
+     */
+    public static function policy(): array
+    {
+        $progress = (int) setting('certificates.progress_threshold', self::DEFAULT_PROGRESS_THRESHOLD);
+        $assignments = (int) setting('certificates.assignment_threshold', self::DEFAULT_ASSIGNMENT_THRESHOLD);
+
+        return [
+            'progress_threshold'   => max(0, min(100, $progress)),
+            'assignment_threshold' => max(0, min(100, $assignments)),
+        ];
+    }
+
+    /**
+     * Persist the eligibility policy for future checks. Requires admin.access +
+     * courses.manage (the same permission as granting exceptions).
+     *
+     * @param array<string, mixed> $input
+     * @return array{ok: bool, error?: string, policy?: array{progress_threshold: int, assignment_threshold: int}}
+     */
+    public static function savePolicy(int $actorUserId, array $input): array
+    {
+        $actor = AdminPolicy::actor($actorUserId);
+
+        if ($actor === null) {
+            return ['ok' => false, 'error' => 'forbidden'];
+        }
+
+        $permissions = AdminPolicy::permissions($actor);
+
+        if (!AdminPolicy::canAccessAdmin($actor, $permissions)
+            || !in_array(self::PERM_MANAGE, $permissions, true)
+        ) {
+            return ['ok' => false, 'error' => 'forbidden'];
+        }
+
+        $progress = filter_var($input['progress_threshold'] ?? null, FILTER_VALIDATE_INT);
+        $assignments = filter_var($input['assignment_threshold'] ?? null, FILTER_VALIDATE_INT);
+
+        if ($progress === false || $assignments === false
+            || $progress < 0 || $progress > 100
+            || $assignments < 0 || $assignments > 100
+        ) {
+            return ['ok' => false, 'error' => 'threshold'];
+        }
+
+        try {
+            Settings::set('certificates.progress_threshold', (string) $progress, 'int', 'certificates', 'Certificate progress threshold');
+            Settings::set('certificates.assignment_threshold', (string) $assignments, 'int', 'certificates', 'Certificate assignment threshold');
+        } catch (Throwable $exception) {
+            Logger::error('certificate.policy_save_failed', ['message' => $exception->getMessage()]);
+
+            return ['ok' => false, 'error' => 'server'];
+        }
+
+        return ['ok' => true, 'policy' => self::policy()];
+    }
 
     private const PERM_VIEW   = 'courses.view';
     private const PERM_MANAGE = 'courses.manage';
@@ -178,6 +245,25 @@ final class CertificateService
     }
 
     /**
+     * Student sheet addressed by the random verification code, so shared and
+     * printed links never contain a sequential certificate id.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function findForStudentByCode(int $userId, string $code): ?array
+    {
+        $code = strtolower(trim($code));
+
+        if ($userId <= 0 || preg_match(self::CODE_PATTERN, $code) !== 1) {
+            return null;
+        }
+
+        $row = self::studentRows($userId, null, $code)[0] ?? null;
+
+        return $row === null ? null : self::present($row);
+    }
+
+    /**
      * Public verification by random code. Unknown and revoked codes are
      * deliberately indistinguishable to the caller's rendered page; the status
      * distinguishes them only for tests and logging.
@@ -195,10 +281,12 @@ final class CertificateService
         $row = Database::fetch(
             'SELECT cert.id, cert.certificate_number, cert.status, cert.issued_at,
                     u.first_name AS student_first_name, u.last_name AS student_last_name,
-                    c.title_ar AS course_title_ar, c.title_en AS course_title_en
+                    c.title_ar AS course_title_ar,
+                    i.first_name AS instructor_first_name, i.last_name AS instructor_last_name
              FROM nv_certificates cert
              INNER JOIN nv_users u ON u.id = cert.user_id
              INNER JOIN nv_courses c ON c.id = cert.course_id
+             LEFT JOIN nv_users i ON i.id = c.instructor_id
              WHERE cert.verification_code = ?
              LIMIT 1',
             [$code]
@@ -217,10 +305,83 @@ final class CertificateService
             'status'             => self::STATUS_VALID,
             'certificate_number' => (string) $row['certificate_number'],
             'student_name'       => self::fullName($row, 'student_first_name', 'student_last_name'),
-            'course_title'       => self::localized($row, 'course_title_ar', 'course_title_en'),
+            'course_title'       => (string) $row['course_title_ar'],
+            'instructor'         => self::fullName($row, 'instructor_first_name', 'instructor_last_name'),
             'issued_at'          => (string) $row['issued_at'],
             'issued_label'       => self::dateLabel((string) $row['issued_at']),
             'academy'            => (string) setting('brand.name', 'Novavix Academy'),
+            'verification_url'   => url('verify/' . $code),
+            'print_url'          => url('verify/' . $code . '/print?auto=1'),
+        ];
+    }
+
+    /**
+     * Published courses for the manual-exception form. Requires admin.access +
+     * courses.manage, the same permission as granting an exception.
+     *
+     * @return array<int, array{id: int, title: string}>
+     */
+    public static function adminCourseOptions(int $actorUserId): array
+    {
+        $actor = AdminPolicy::actor($actorUserId);
+
+        if ($actor === null) {
+            return [];
+        }
+
+        $permissions = AdminPolicy::permissions($actor);
+
+        if (!AdminPolicy::canAccessAdmin($actor, $permissions)
+            || !in_array(self::PERM_MANAGE, $permissions, true)
+        ) {
+            return [];
+        }
+
+        $rows = Database::fetchAll(
+            'SELECT id, title_ar FROM nv_courses WHERE status = ? ORDER BY title_ar ASC',
+            [AdminCourses::STATUS_PUBLISHED]
+        );
+
+        return array_map(
+            static fn (array $row): array => [
+                'id'    => (int) $row['id'],
+                'title' => (string) $row['title_ar'],
+            ],
+            $rows
+        );
+    }
+
+    /**
+     * Resolve a student account by email for the manual-exception form.
+     * Returns null when the email is unknown, not a student or inactive.
+     *
+     * @return array{id: int, name: string, email: string}|null
+     */
+    public static function findStudentByEmail(string $email): ?array
+    {
+        $email = mb_strtolower(trim($email), 'UTF-8');
+
+        if ($email === '' || mb_strlen($email) > 191 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return null;
+        }
+
+        $row = Database::fetch(
+            'SELECT u.id, u.first_name, u.last_name, u.email
+             FROM nv_users u
+             INNER JOIN nv_roles r ON r.id = u.role_id
+             WHERE r.name = ? AND u.email = ? AND u.status = ?
+             LIMIT 1',
+            ['student', $email, 'active']
+        );
+
+        if ($row === null) {
+            return null;
+        }
+
+        return [
+            'id'    => (int) $row['id'],
+            'name'  => trim((string) $row['first_name'] . ' ' . (string) $row['last_name']),
+            'email' => (string) $row['email'],
         ];
     }
 
@@ -272,7 +433,6 @@ final class CertificateService
                         cert.revoked_at, cert.revoked_by, cert.revocation_reason,
                         u.first_name, u.last_name, u.email,
                         c.slug AS course_slug, c.title_ar AS course_title_ar,
-                        c.title_en AS course_title_en,
                         i.first_name AS instructor_first_name, i.last_name AS instructor_last_name,
                         rb.first_name AS revoked_by_first_name, rb.last_name AS revoked_by_last_name
                  FROM nv_certificates cert
@@ -318,7 +478,6 @@ final class CertificateService
                     cert.revoked_at, cert.revoked_by, cert.revocation_reason,
                     u.first_name, u.last_name, u.email,
                     c.slug AS course_slug, c.title_ar AS course_title_ar,
-                    c.title_en AS course_title_en,
                     i.first_name AS instructor_first_name, i.last_name AS instructor_last_name,
                     rb.first_name AS revoked_by_first_name, rb.last_name AS revoked_by_last_name
              FROM nv_certificates cert
@@ -435,6 +594,121 @@ final class CertificateService
     }
 
     /**
+     * Grant a manual eligibility exception and issue the certificate.
+     *
+     * Only an administrator with courses.manage may do this. The enrollment and
+     * published-course rules still apply; only the progress/assignment
+     * thresholds are waived. The reason and the actor are audited.
+     *
+     * @return array<string, mixed>
+     */
+    public static function grantManualException(int $actorUserId, int $studentUserId, int $courseId, string $reason): array
+    {
+        $actor = AdminPolicy::actor($actorUserId);
+
+        if ($actor === null) {
+            return self::failure('forbidden');
+        }
+
+        $permissions = AdminPolicy::permissions($actor);
+
+        if (!AdminPolicy::canAccessAdmin($actor, $permissions)
+            || !in_array(self::PERM_MANAGE, $permissions, true)
+        ) {
+            return self::failure('forbidden');
+        }
+
+        if ($studentUserId <= 0 || $courseId <= 0) {
+            return self::failure('invalid');
+        }
+
+        $reason = trim((string) preg_replace('/\s+/u', ' ', $reason));
+        $reason = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $reason);
+
+        if (mb_strlen($reason) < self::MIN_POLICY_REASON_LENGTH || mb_strlen($reason) > self::MAX_REASON_LENGTH) {
+            return self::failure('reason');
+        }
+
+        $enrollment = Database::fetch(
+            'SELECT id FROM nv_course_enrollments WHERE user_id = ? AND course_id = ? LIMIT 1',
+            [$studentUserId, $courseId]
+        );
+
+        if ($enrollment === null) {
+            return self::failure('not_enrolled');
+        }
+
+        $course = Database::fetch('SELECT status FROM nv_courses WHERE id = ? LIMIT 1', [$courseId]);
+
+        if ($course === null) {
+            return self::failure('not_found');
+        }
+
+        if ((string) $course['status'] !== AdminCourses::STATUS_PUBLISHED) {
+            return self::failure('not_published');
+        }
+
+        try {
+            Database::execute(
+                'INSERT INTO nv_certificate_exceptions (user_id, course_id, granted_by, reason)
+                 VALUES (?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE granted_by = VALUES(granted_by), reason = VALUES(reason), created_at = NOW()',
+                [$studentUserId, $courseId, $actorUserId, $reason]
+            );
+        } catch (Throwable $exception) {
+            Logger::error('certificate.exception_failed', [
+                'actor_id'   => $actorUserId,
+                'student_id' => $studentUserId,
+                'course_id'  => $courseId,
+                'message'    => $exception->getMessage(),
+            ]);
+
+            return self::failure('server');
+        }
+
+        $issued = self::issueIfEligible($studentUserId, $courseId);
+
+        if (($issued['ok'] ?? false) !== true) {
+            try {
+                Database::execute(
+                    'DELETE FROM nv_certificate_exceptions WHERE user_id = ? AND course_id = ?',
+                    [$studentUserId, $courseId]
+                );
+            } catch (Throwable $exception) {
+                Logger::warning('certificate.exception_rollback_failed', [
+                    'student_id' => $studentUserId,
+                    'course_id'  => $courseId,
+                ]);
+            }
+
+            return $issued;
+        }
+
+        $certificateId = (int) ($issued['id'] ?? 0);
+
+        if ($certificateId > 0 && ($issued['already'] ?? false) !== true) {
+            try {
+                Database::transaction(static function () use ($actorUserId, $certificateId, $courseId, $studentUserId, $reason): void {
+                    AdminAudit::record(
+                        $actorUserId,
+                        AdminAudit::CERTIFICATE_EXCEPTION,
+                        $certificateId,
+                        [
+                            'course_id'       => $courseId,
+                            'student_user_id' => $studentUserId,
+                            'reason'          => mb_substr($reason, 0, 200),
+                        ]
+                    );
+                });
+            } catch (Throwable $exception) {
+                Logger::warning('certificate.exception_audit_failed', ['certificate_id' => $certificateId]);
+            }
+        }
+
+        return $issued;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private static function issueLocked(int $userId, int $courseId): array
@@ -490,8 +764,43 @@ final class CertificateService
             return self::failure('incomplete');
         }
 
-        if ($done < $total) {
+        $exception = Database::fetch(
+            'SELECT id FROM nv_certificate_exceptions
+             WHERE user_id = ? AND course_id = ?
+             LIMIT 1',
+            [$userId, $courseId]
+        );
+
+        $policy = self::policy();
+        $percent = (int) floor(($done / $total) * 100);
+
+        if ($exception === null && $percent < $policy['progress_threshold']) {
             return self::failure('incomplete');
+        }
+
+        if ($exception === null && $policy['assignment_threshold'] > 0) {
+            $assignments = Database::fetchAll(
+                'SELECT a.id, a.max_score, MAX(s.score) AS best_score
+                 FROM nv_assignments a
+                 LEFT JOIN nv_assignment_submissions s
+                        ON s.assignment_id = a.id AND s.user_id = ? AND s.score IS NOT NULL
+                 WHERE a.course_id = ? AND a.is_published = 1
+                 GROUP BY a.id, a.max_score',
+                [$userId, $courseId]
+            );
+
+            foreach ($assignments as $assignment) {
+                $maxScore = (float) $assignment['max_score'];
+                $best     = $assignment['best_score'];
+
+                if ($best === null || $maxScore <= 0) {
+                    return self::failure('assignments');
+                }
+
+                if (((float) $best / $maxScore) * 100 < $policy['assignment_threshold']) {
+                    return self::failure('assignments');
+                }
+            }
         }
 
         for ($attempt = 0; $attempt < 3; $attempt++) {
@@ -548,13 +857,12 @@ final class CertificateService
     /**
      * @return array<int, array<string, mixed>>
      */
-    private static function studentRows(int $userId, ?int $certificateId = null): array
+    private static function studentRows(int $userId, ?int $certificateId = null, ?string $code = null): array
     {
         $sql = 'SELECT cert.id, cert.certificate_number, cert.verification_code,
                        cert.status, cert.issued_at, cert.revoked_at,
                        u.first_name AS student_first_name, u.last_name AS student_last_name,
                        c.slug AS course_slug, c.title_ar AS course_title_ar,
-                       c.title_en AS course_title_en,
                        i.first_name AS instructor_first_name, i.last_name AS instructor_last_name
                 FROM nv_certificates cert
                 INNER JOIN nv_users u ON u.id = cert.user_id
@@ -567,6 +875,9 @@ final class CertificateService
         if ($certificateId !== null) {
             $sql .= ' AND cert.id = ?';
             $params[] = $certificateId;
+        } elseif ($code !== null && $code !== '') {
+            $sql .= ' AND cert.verification_code = ?';
+            $params[] = $code;
         }
 
         $sql .= ' ORDER BY cert.issued_at DESC, cert.id DESC';
@@ -593,12 +904,12 @@ final class CertificateService
             'issued_label'       => self::dateLabel((string) $row['issued_at']),
             'revoked_at'         => $row['revoked_at'] === null ? null : (string) $row['revoked_at'],
             'student_name'       => self::fullName($row, 'student_first_name', 'student_last_name'),
-            'course_title'       => self::localized($row, 'course_title_ar', 'course_title_en'),
+            'course_title'       => (string) $row['course_title_ar'],
             'course_slug'        => $slug,
             'course_url'         => url('courses/' . $slug),
             'instructor'         => self::fullName($row, 'instructor_first_name', 'instructor_last_name'),
-            'view_url'           => url('student/certificates/' . $id),
-            'print_url'          => url('student/certificates/' . $id) . '?print=1',
+            'view_url'           => url('student/certificates/' . $code),
+            'print_url'          => url('verify/' . $code . '/print?auto=1'),
             'verification_url'   => url('verify/' . $code),
             'academy'            => (string) setting('brand.name', 'Novavix Academy'),
         ];
@@ -626,7 +937,7 @@ final class CertificateService
             'revoked_by'        => self::fullName($row, 'revoked_by_first_name', 'revoked_by_last_name'),
             'student_name'      => self::fullName($row, 'first_name', 'last_name'),
             'student_email'     => (string) ($row['email'] ?? ''),
-            'course_title'      => self::localized($row, 'course_title_ar', 'course_title_en'),
+            'course_title'      => (string) $row['course_title_ar'],
             'course_slug'       => (string) $row['course_slug'],
             'course_url'        => url('courses/' . (string) $row['course_slug']),
             'instructor'        => self::fullName($row, 'instructor_first_name', 'instructor_last_name'),
@@ -710,9 +1021,7 @@ final class CertificateService
                          OR u.last_name LIKE ?
                          OR u.email LIKE ?
                          OR CONCAT(u.first_name, \' \', u.last_name) LIKE ?
-                         OR c.title_ar LIKE ?
-                         OR c.title_en LIKE ?)';
-            $params[] = $like;
+                         OR c.title_ar LIKE ?)';
             $params[] = $like;
             $params[] = $like;
             $params[] = $like;
@@ -784,21 +1093,6 @@ final class CertificateService
         );
 
         return $name;
-    }
-
-    /**
-     * @param array<string, mixed> $row
-     */
-    private static function localized(array $row, string $arKey, string $enKey): string
-    {
-        $ar = trim((string) ($row[$arKey] ?? ''));
-        $en = trim((string) ($row[$enKey] ?? ''));
-
-        if (locale() === 'en') {
-            return $en !== '' ? $en : $ar;
-        }
-
-        return $ar !== '' ? $ar : $en;
     }
 
     private static function dateLabel(string $value): string

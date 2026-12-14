@@ -7,6 +7,10 @@
 :root {
     --nv-violet: #7c5cff;
     --nv-violet-deep: #5b3fea;
+    /* Hover/pressed tier of the same hue. --nv-violet only reaches 4.35:1 under white
+       text, which is why small labels on accent chips use --nv-violet-deep (6.3:1) and
+       now have a distinct, still-darker hover instead of an undefined token. */
+    --nv-violet-strong: #4a2fd0;
     --nv-cyan: #22d3ee;
     --nv-grad: linear-gradient(120deg, #8b5cf6 0%, #6366f1 48%, #22d3ee 100%);
     --nv-grad-soft: linear-gradient(120deg, rgba(139, 92, 246, 0.16), rgba(34, 211, 238, 0.1));
@@ -30,16 +34,26 @@
     --nv-text: #e9edf8;
     --nv-heading: #ffffff;
     --nv-muted: #97a3be;
-    --nv-faint: #66718d;
+    /* --nv-faint carries footer notes, table headers and chart labels at 10–14px.
+       #66718d measured 3.6–4.0:1, which fails AA for text that small, so the faint
+       tier now sits only one step below --nv-muted instead of three. */
+    --nv-faint: #8f9ab8;
     --nv-accent: #a493ff;
     --nv-accent-contrast: #cabfff;
     --nv-glow-1: rgba(124, 92, 255, 0.28);
     --nv-glow-2: rgba(34, 211, 238, 0.14);
     --nv-card-shadow: 0 30px 80px -48px rgba(0, 0, 0, 0.9);
     --nv-chip-bg: rgba(124, 92, 255, 0.12);
-    --nv-chip-text: #cdc2ff;
+    /* #cdc2ff measured 4.16:1 inside the 12% violet chip, just under AA for
+       11–12px labels; the lighter tint clears it without changing the hue. */
+    --nv-chip-text: #dcd4ff;
     --nv-header-bg: rgba(6, 9, 18, 0.82);
     --nv-success: #34d399;
+    /* State inks are theme-scoped: the sweep measured #b42318 danger text at
+       2.9:1 and gold stars at 1.7:1 when a single value served both palettes. */
+    --nv-danger: #f87171;
+    --nv-warn: #f0b34b;
+    --nv-star: #f5b301;
 }
 
 [data-bs-theme="light"] {
@@ -53,7 +67,9 @@
     --nv-text: #1a2138;
     --nv-heading: #0b1020;
     --nv-muted: #58627e;
-    --nv-faint: #7c86a2;
+    /* Light tier of the same fix: #7c86a2 was 3.2:1 on the tinted footer and
+       3.6:1 on white cards, so faint text now clears 4.7:1 everywhere. */
+    --nv-faint: #5f6a84;
     --nv-accent: #5b3fea;
     --nv-accent-contrast: #4630c9;
     --nv-glow-1: rgba(124, 92, 255, 0.18);
@@ -63,6 +79,11 @@
     --nv-chip-text: #4630c9;
     --nv-header-bg: rgba(246, 247, 252, 0.86);
     --nv-success: #047857;
+    --nv-danger: #b91c1c;
+    --nv-warn: #a15c00;
+    /* #a86b00 stars measured 4.12:1 on the #f6f7fc card, under AA for a 14px
+       rating glyph; the deeper amber keeps the gold read at 5:1. */
+    --nv-star: #995f00;
 }
 
 html {
@@ -260,34 +281,6 @@ a:hover {
     margin-inline-start: auto;
 }
 
-.lang-switch {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.1rem;
-    padding: 0.22rem;
-    border: 1px solid var(--nv-border);
-    border-radius: 999px;
-    background: var(--nv-surface);
-}
-
-.lang-option {
-    padding: 0.26rem 0.55rem;
-    border-radius: 999px;
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    color: var(--nv-muted);
-}
-
-.lang-option:hover {
-    color: var(--nv-heading);
-}
-
-.lang-option.is-active {
-    background: var(--nv-heading);
-    color: var(--nv-bg);
-}
-
 .icon-btn {
     width: 40px;
     height: 40px;
@@ -378,7 +371,10 @@ a:hover {
 }
 
 .btn-nv {
-    background: linear-gradient(135deg, #7c5cff, #5b4bff);
+    /* White label must clear WCAG AA (4.5:1) on BOTH gradient stops. The old
+       lighter stop #7c5cff measured 4.35:1; #6f4ff0 is 5.18:1 and the darker
+       stop stays at 5.39:1. Hover `brightness(1.07)` keeps 4.88:1. */
+    background: linear-gradient(135deg, #6f4ff0, #5b4bff);
     color: #ffffff;
     box-shadow: 0 12px 30px -14px rgba(97, 72, 255, 0.65);
 }
@@ -387,6 +383,17 @@ a:hover {
 .btn-nv:focus {
     color: #ffffff;
     filter: brightness(1.07);
+}
+
+/* Bootstrap's disabled state paints the label with --bs-btn-disabled-color, which
+   this build never defined. An undefined var() makes the declaration invalid, so the
+   label fell back to the inherited theme ink: the sweep measured "تشغيل" as #1a2138
+   on the violet gradient — 3.66:1 — on every disabled primary button. */
+.btn-nv:disabled,
+.btn-nv.disabled,
+fieldset:disabled .btn-nv {
+    --bs-btn-disabled-color: #ffffff;
+    --bs-btn-disabled-border-color: transparent;
 }
 
 .btn-ghost {
@@ -681,11 +688,6 @@ a:hover {
     color: var(--nv-accent);
 }
 
-html[dir="ltr"] .eyebrow {
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-}
-
 .eyebrow::before {
     content: "";
     width: 22px;
@@ -889,14 +891,14 @@ html[dir="ltr"] .eyebrow {
 }
 
 .footer-grid {
-    display: flex;
-    justify-content: space-between;
-    gap: 2rem;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(250px, 1.1fr) minmax(0, 2fr);
+    gap: clamp(1.6rem, 4vw, 3rem);
+    align-items: start;
 }
 
 .footer-brand {
-    max-width: 390px;
+    max-width: 400px;
 }
 
 .footer-tag {
@@ -915,35 +917,83 @@ html[dir="ltr"] .eyebrow {
     line-height: 1.7;
 }
 
-.footer-meta {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 0.35rem;
-    margin-inline-start: auto;
-    text-align: end;
+.footer-social {
+    margin-top: 1.1rem;
+    font-size: 0.82rem;
+    color: var(--nv-muted);
 }
 
-.phase-chip {
-    display: inline-block;
-    padding: 0.3rem 0.65rem;
-    border: 1px solid var(--nv-border-strong);
-    border-radius: 999px;
-    font-size: 0.68rem;
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+.footer-social ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.95rem;
+    margin: 0.45rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.footer-social a {
+    color: var(--nv-muted);
+    text-decoration: none;
+}
+
+.footer-social a:hover {
     color: var(--nv-accent);
 }
 
+.footer-nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 1.5rem 1.2rem;
+}
+
+.footer-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+}
+
+.footer-col h2 {
+    margin: 0 0 0.15rem;
+    color: var(--nv-heading);
+    font-size: 0.92rem;
+}
+
+.footer-col a {
+    color: var(--nv-muted);
+    font-size: 0.88rem;
+    line-height: 1.5;
+    text-decoration: none;
+}
+
+.footer-col a:hover {
+    color: var(--nv-accent);
+}
+
+.footer-contact a {
+    overflow-wrap: anywhere;
+}
+
+.footer-bottom {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.55rem 1.4rem;
+    margin-top: clamp(1.8rem, 4vw, 2.7rem);
+    padding-top: 1.1rem;
+    border-top: 1px solid var(--nv-border);
+}
+
 .footer-line {
+    margin: 0;
     font-size: 0.8rem;
     color: var(--nv-muted);
 }
 
 .footer-dev {
     font-size: 0.8rem;
-    margin-top: 0.3rem;
 }
 
 /* --------------------------------------------- Errors */
@@ -1285,10 +1335,6 @@ html[dir="ltr"] .eyebrow {
         padding: 0.5rem 0.32rem;
         font-size: 0.82rem;
     }
-
-    .lang-option {
-        padding: 0.24rem 0.42rem;
-    }
 }
 
 @media (max-width: 991.98px) {
@@ -1352,10 +1398,12 @@ html[dir="ltr"] .eyebrow {
         grid-column: 1 / -1;
     }
 
-    .footer-meta {
-        align-items: flex-start;
-        margin-inline-start: 0;
-        text-align: start;
+    .footer-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .footer-brand {
+        max-width: 520px;
     }
 }
 
@@ -1366,10 +1414,6 @@ html[dir="ltr"] .eyebrow {
 
     .brand-sub {
         display: none;
-    }
-
-    .lang-option {
-        padding: 0.24rem 0.45rem;
     }
 
     .icon-btn {
@@ -1416,10 +1460,6 @@ html[dir="ltr"] .eyebrow {
 
     .brand-word {
         font-size: 0.94rem;
-    }
-
-    .lang-option {
-        padding: 0.2rem 0.35rem;
     }
 
     .icon-btn {
@@ -2230,7 +2270,13 @@ html[dir="ltr"] .eyebrow {
     border: 1px solid var(--nv-border);
     border-radius: var(--nv-radius);
     background: var(--nv-surface);
-    overflow: hidden;
+    /* Tables keep their natural column width, so a narrow panel used to hide the
+       last columns (overflow:hidden) between 901px and ~1440px. Scrolling keeps
+       every column reachable and the rounded corners still clip. */
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
 }
 
 .admin-table {
@@ -2351,7 +2397,13 @@ a.admin-page-num:hover {
 }
 
 .admin-page-num.is-current {
-    background: var(--nv-grad);
+    /* Same treatment the student order filter already uses: white on the raw
+       brand gradient measured 4.35:1 on its violet stop and 1.81:1 on the cyan
+       one, which is under AA for a 14px page number. A 42% ink veil keeps the
+       brand hue and lifts every stop to 4.67:1–8.7:1. */
+    background:
+        linear-gradient(120deg, rgba(6, 10, 24, 0.42), rgba(6, 10, 24, 0.42)),
+        var(--nv-grad);
     border-color: transparent;
     color: #ffffff;
     font-weight: 600;
@@ -2415,6 +2467,11 @@ a.admin-page-num:hover {
         padding: 0;
         border: 0;
         font-size: 0.84rem;
+        /* A grid item's automatic minimum size is its min-content width, so one
+           long email (or any unbreakable token) widened the card past the phone
+           instead of wrapping. Cells now shrink to the card and break inside. */
+        min-width: 0;
+        overflow-wrap: anywhere;
     }
 
     .admin-table td::before {
@@ -3670,10 +3727,102 @@ a.admin-page-num:hover {
     background: var(--nv-surface);
     color: var(--nv-muted);
     line-height: 1.8;
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+
+.course-description > * {
+    max-width: 100%;
+    min-width: 0;
 }
 
 .course-description p {
-    margin: 0;
+    margin: 0 0 0.75rem;
+}
+
+.course-description p:last-child {
+    margin-bottom: 0;
+}
+
+.course-description ul,
+.course-description ol {
+    padding-inline-start: 1.5rem;
+    margin: 0.5rem 0 0.9rem;
+}
+
+.course-description h1,
+.course-description h2,
+.course-description h3,
+.course-description h4 {
+    margin: 1rem 0 0.5rem;
+    color: var(--nv-heading);
+    overflow-wrap: anywhere;
+}
+
+.course-description h1:first-child,
+.course-description h2:first-child,
+.course-description h3:first-child {
+    margin-top: 0;
+}
+
+.course-description a {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.course-description img,
+.course-description video,
+.course-description iframe,
+.course-description embed,
+.course-description object {
+    max-width: 100%;
+    height: auto;
+}
+
+.course-description iframe {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+}
+
+.course-description pre {
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 0.75rem 0.9rem;
+    border-radius: 10px;
+    background: var(--nv-surface-2);
+    direction: ltr;
+    text-align: left;
+    white-space: pre;
+}
+
+.course-description code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    direction: ltr;
+    unicode-bidi: embed;
+}
+
+.course-description pre code {
+    direction: ltr;
+    unicode-bidi: normal;
+    white-space: pre;
+}
+
+.course-description table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+}
+
+.course-description blockquote {
+    margin: 0.9rem 0;
+    padding-inline-start: 0.9rem;
+    border-inline-start: 3px solid var(--nv-border-strong);
+    color: var(--nv-muted);
 }
 
 .course-layout {
@@ -4267,6 +4416,12 @@ a.admin-page-num:hover {
     padding: 1.25rem;
     color: var(--nv-muted);
     text-align: center;
+}
+
+/* The media stage is a black letterbox in both themes, so themed grey measured
+   3.46:1 there in light mode. On that surface the message needs a light ink. */
+.course-player-stage:not(.is-text) .course-player-empty {
+    color: rgba(243, 246, 255, 0.86);
 }
 
 .course-player-link {
@@ -4910,6 +5065,20 @@ a.admin-page-num:hover {
 
 .paths-hero-copy .section-title {
     margin-bottom: 0.5rem;
+}
+
+/* The hero glows are the only saturated wash on this page, and the standard text
+   tiers were measured straight on top of them: the eyebrow reached 4.29:1 and the
+   lead 4.15:1 in light, while the filter card's translucent surface let the glow
+   through and left its labels at 4.13:1 in dark. Text over the glow now uses the
+   strong tiers (5.7:1–10.9:1 in both palettes) instead of dimming the brand glow. */
+.paths-hero-copy .eyebrow {
+    color: var(--nv-accent-contrast);
+}
+
+.paths-hero-copy .section-lead,
+.paths-filter-form .field-nv label {
+    color: var(--nv-text);
 }
 
 .paths-filter-form {
@@ -7389,6 +7558,76 @@ a.admin-page-num:hover {
     margin: 0;
 }
 
+.admin-eligibility {
+    display: grid;
+    gap: 0.9rem;
+    padding: 1.1rem;
+    border: 1px solid var(--nv-border, rgba(120, 120, 150, 0.22));
+    border-radius: 14px;
+    background: var(--nv-surface, #fff);
+    scroll-margin-top: 90px;
+}
+
+.admin-eligibility-head h2 {
+    margin: 0 0 0.25rem;
+    font-size: 1.05rem;
+}
+
+.admin-eligibility-head .section-lead {
+    margin: 0;
+}
+
+.admin-eligibility-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.admin-eligibility-card {
+    display: grid;
+    align-content: start;
+    gap: 0.65rem;
+    padding: 0.95rem;
+    border: 1px solid var(--nv-border, rgba(120, 120, 150, 0.2));
+    border-radius: 12px;
+    background: var(--nv-surface-muted, rgba(120, 120, 150, 0.05));
+    min-width: 0;
+}
+
+.admin-eligibility-card h3 {
+    margin: 0;
+    font-size: 0.95rem;
+    color: var(--nv-heading);
+}
+
+.admin-eligibility-card .field-nv {
+    min-width: 0;
+}
+
+.admin-eligibility-card input,
+.admin-eligibility-card select,
+.admin-eligibility-card textarea {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.admin-eligibility-actions {
+    display: flex;
+    justify-content: flex-start;
+    padding-top: 0.2rem;
+}
+
+@media (max-width: 767.98px) {
+    .admin-eligibility-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-eligibility {
+        padding: 0.9rem;
+    }
+}
+
 .admin-certificates-table td:nth-child(2) {
     min-width: 180px;
 }
@@ -7739,6 +7978,60 @@ a.admin-page-num:hover {
     font-size: 1.3rem;
 }
 
+.checkout-request {
+    display: grid;
+    gap: 1rem;
+}
+
+.checkout-request .checkout-unavailable {
+    margin: 0;
+}
+
+.checkout-request-form {
+    display: grid;
+    gap: 0.9rem;
+    padding: 1.4rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius-lg);
+    background: var(--nv-surface);
+}
+
+.checkout-request-form h3 {
+    margin: 0;
+    font-size: 1.15rem;
+}
+
+.checkout-request-form .form-hint {
+    margin: 0;
+}
+
+.checkout-request-form .btn {
+    justify-self: start;
+}
+
+.checkout-request-pending {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem 1.2rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius-lg);
+    background: var(--nv-surface);
+}
+
+.checkout-request-pending p {
+    margin: 0;
+}
+
+.checkout-request-icon {
+    color: var(--nv-accent, #b08d57);
+    flex: none;
+}
+
+.checkout-request-back {
+    margin: 0;
+}
+
 .checkout-form > .section-lead {
     margin: 0;
 }
@@ -7953,7 +8246,12 @@ a.admin-page-num:hover {
 .student-orders-filter.is-active,
 .student-orders-filter[aria-current="page"] {
     border-color: transparent;
-    background: var(--nv-grad);
+    /* White on the raw brand gradient measured 1.9:1 over its cyan stop, so the
+       chip keeps the gradient but sits on a 42% ink wash that lifts every stop
+       above 4.5:1. */
+    background:
+        linear-gradient(120deg, rgba(6, 10, 24, 0.42), rgba(6, 10, 24, 0.42)),
+        var(--nv-grad);
     color: #ffffff;
 }
 
@@ -9009,6 +9307,209 @@ a.insight-student-name:hover {
 
     .student-notice-list {
         flex-basis: auto;
+        width: 100%;
+    }
+}
+
+/* ============================================================
+   Phase 18 — Commerce, coupons, providers
+   ============================================================ */
+
+.checkout-coupon {
+    display: grid;
+    gap: 0.45rem;
+}
+
+.checkout-coupon-label {
+    color: var(--nv-faint);
+    font-size: 0.72rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.checkout-coupon-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
+}
+
+.checkout-coupon-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0.65rem 0.85rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 12px;
+    background: var(--nv-bg);
+    color: var(--nv-text);
+    font-family: inherit;
+    font-size: 0.92rem;
+    text-transform: uppercase;
+}
+
+.checkout-coupon-input:focus {
+    outline: none;
+    border-color: var(--nv-accent);
+    box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.18);
+}
+
+.checkout-coupon-status {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.6;
+    color: var(--nv-muted);
+    overflow-wrap: anywhere;
+}
+
+.checkout-coupon-status.is-success {
+    color: var(--nv-success);
+}
+
+.checkout-coupon-status.is-error {
+    color: #fca5a5;
+}
+
+[data-bs-theme="light"] .checkout-coupon-status.is-error {
+    color: #b91c1c;
+}
+
+.checkout-coupon-total dt {
+    color: var(--nv-success);
+}
+
+.checkout-coupon-total dd {
+    color: var(--nv-success);
+}
+
+.checkout-method-tag {
+    display: inline-block;
+    padding: 0.1rem 0.45rem;
+    border: 1px solid rgba(251, 191, 36, 0.42);
+    border-radius: 999px;
+    background: rgba(251, 191, 36, 0.12);
+    color: #fcd34d;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+[data-bs-theme="light"] .checkout-method-tag {
+    border-color: #fde68a;
+    background: #fffbeb;
+    color: #92400e;
+}
+
+.order-mock-panel {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.9rem 1rem;
+    border: 1px dashed rgba(251, 191, 36, 0.45);
+    border-radius: 12px;
+    background: rgba(251, 191, 36, 0.07);
+}
+
+.order-mock-panel strong {
+    color: #fcd34d;
+    font-size: 0.9rem;
+}
+
+.order-mock-panel p {
+    margin: 0;
+    color: var(--nv-muted);
+    font-size: 0.84rem;
+    line-height: 1.7;
+}
+
+[data-bs-theme="light"] .order-mock-panel strong {
+    color: #92400e;
+}
+
+.admin-order-payment-meta {
+    color: var(--nv-muted);
+    font-size: 0.8rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.admin-commerce-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 1rem;
+    align-items: start;
+    margin-top: 1.2rem;
+}
+
+.admin-commerce-panel {
+    display: grid;
+    gap: 0.8rem;
+    padding: 1.1rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius-lg);
+    background: var(--nv-surface);
+    min-width: 0;
+}
+
+.admin-commerce-panel .checkout-section-title {
+    margin: 0;
+}
+
+.admin-commerce-filters {
+    margin: 0;
+}
+
+.admin-commerce-note {
+    margin: 0 0 0.4rem;
+}
+
+.admin-coupons .admin-users-list {
+    display: grid;
+    gap: 1rem;
+}
+
+.admin-coupons-table code {
+    color: var(--nv-accent);
+}
+
+.admin-fieldset {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 12px;
+    background: var(--nv-bg);
+}
+
+.admin-fieldset legend {
+    padding: 0 0.4rem;
+    color: var(--nv-faint);
+    font-size: 0.76rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.admin-choice-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 0.5rem;
+}
+
+.admin-choice-grid .admin-check {
+    align-items: flex-start;
+}
+
+@media (max-width: 991px) {
+    .admin-commerce-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 560px) {
+    .checkout-coupon-row {
+        flex-direction: column;
+    }
+
+    .checkout-coupon-row .btn {
         width: 100%;
     }
 }

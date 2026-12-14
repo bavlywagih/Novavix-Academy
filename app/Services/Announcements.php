@@ -85,9 +85,7 @@ final class Announcements
         }
 
         $titleAr = mb_substr(trim((string) ($input['title_ar'] ?? '')), 0, 160);
-        $titleEn = mb_substr(trim((string) ($input['title_en'] ?? '')), 0, 160);
         $bodyAr  = mb_substr(trim((string) ($input['body_ar'] ?? '')), 0, 2000);
-        $bodyEn  = mb_substr(trim((string) ($input['body_en'] ?? '')), 0, 2000);
 
         if ($titleAr === '' || $bodyAr === '') {
             return ['ok' => false, 'error' => 'empty'];
@@ -99,15 +97,13 @@ final class Announcements
         try {
             Database::execute(
                 'INSERT INTO nv_course_announcements
-                    (course_id, author_id, title_ar, title_en, body_ar, body_en, is_pinned, published_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                    (course_id, author_id, title_ar, body_ar, is_pinned, published_at)
+                 VALUES (?, ?, ?, ?, ?, ?)',
                 [
                     $courseId,
                     (int) $user['id'],
                     $titleAr,
-                    $titleEn !== '' ? $titleEn : $titleAr,
                     $bodyAr,
-                    $bodyEn !== '' ? $bodyEn : $bodyAr,
                     $pinned ? 1 : 0,
                     $published ? date('Y-m-d H:i:s') : null,
                 ]
@@ -160,9 +156,7 @@ final class Announcements
         }
 
         $titleAr = mb_substr(trim((string) ($input['title_ar'] ?? '')), 0, 160);
-        $titleEn = mb_substr(trim((string) ($input['title_en'] ?? '')), 0, 160);
         $bodyAr  = mb_substr(trim((string) ($input['body_ar'] ?? '')), 0, 2000);
-        $bodyEn  = mb_substr(trim((string) ($input['body_en'] ?? '')), 0, 2000);
 
         if ($titleAr === '' || $bodyAr === '') {
             return ['ok' => false, 'error' => 'empty'];
@@ -174,14 +168,12 @@ final class Announcements
         try {
             Database::execute(
                 'UPDATE nv_course_announcements
-                 SET title_ar = ?, title_en = ?, body_ar = ?, body_en = ?, is_pinned = ?,
+                 SET title_ar = ?, body_ar = ?, is_pinned = ?,
                      published_at = CASE WHEN ? = 1 AND published_at IS NULL THEN NOW() ELSE published_at END
                  WHERE id = ?',
                 [
                     $titleAr,
-                    $titleEn !== '' ? $titleEn : $titleAr,
                     $bodyAr,
-                    $bodyEn !== '' ? $bodyEn : $bodyAr,
                     $pinned ? 1 : 0,
                     $published ? 1 : 0,
                     $id,
@@ -238,7 +230,7 @@ final class Announcements
     public static function courseTitle(int $courseId): string
     {
         try {
-            $row = Database::fetch('SELECT title_ar, title_en FROM nv_courses WHERE id = ?', [$courseId]);
+            $row = Database::fetch('SELECT title_ar FROM nv_courses WHERE id = ?', [$courseId]);
         } catch (Throwable $exception) {
             return '';
         }
@@ -247,8 +239,6 @@ final class Announcements
             return '';
         }
 
-        return locale() === 'ar'
-            ? (string) $row['title_ar']
-            : ((string) $row['title_en'] !== '' ? (string) $row['title_en'] : (string) $row['title_ar']);
+        return (string) $row['title_ar'];
     }
 }

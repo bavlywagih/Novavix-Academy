@@ -24,11 +24,8 @@ final class AdminPaymentMethodsController extends Controller
     private const FORM_FIELDS = [
         'slug',
         'name_ar',
-        'name_en',
         'instructions_ar',
-        'instructions_en',
         'details_ar',
-        'details_en',
         'is_active',
         'sort_order',
     ];
@@ -66,6 +63,7 @@ final class AdminPaymentMethodsController extends Controller
                 __('admin.payment_methods.lead')
             ),
             'items'      => (array) ($result['items'] ?? []),
+            'providers'  => (array) ($result['providers'] ?? []),
             'canManage'  => Auth::check() && Auth::can('settings.manage'),
             'bodyClass'  => 'page-admin page-admin-payment-methods',
         ]));

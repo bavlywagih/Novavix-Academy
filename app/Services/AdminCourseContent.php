@@ -83,15 +83,13 @@ final class AdminCourseContent
 
             $affected = Database::execute(
                 'INSERT INTO nv_course_sections
-                    (course_id, title_ar, title_en, summary_ar, summary_en,
+                    (course_id, title_ar, summary_ar,
                      sort_order, created_by, updated_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                 VALUES (?, ?, ?, ?, ?, ?)',
                 [
                     $courseId,
                     $values['title_ar'],
-                    $values['title_en'],
                     $values['summary_ar'],
-                    $values['summary_en'],
                     $order,
                     $actorUserId,
                     $actorUserId,
@@ -149,9 +147,7 @@ final class AdminCourseContent
 
             $values = $values['values'];
             $changed = (string) $current['title_ar'] !== $values['title_ar']
-                || (string) $current['title_en'] !== $values['title_en']
-                || (string) $current['summary_ar'] !== $values['summary_ar']
-                || (string) $current['summary_en'] !== $values['summary_en'];
+                || (string) $current['summary_ar'] !== $values['summary_ar'];
 
             if (!$changed) {
                 return ['ok' => true, 'changed' => false, 'id' => $sectionId];
@@ -159,13 +155,11 @@ final class AdminCourseContent
 
             $affected = Database::execute(
                 'UPDATE nv_course_sections
-                 SET title_ar = ?, title_en = ?, summary_ar = ?, summary_en = ?, updated_by = ?
+                 SET title_ar = ?, summary_ar = ?, updated_by = ?
                  WHERE id = ? AND course_id = ?',
                 [
                     $values['title_ar'],
-                    $values['title_en'],
                     $values['summary_ar'],
-                    $values['summary_en'],
                     $actorUserId,
                     $sectionId,
                     $courseId,
@@ -342,17 +336,15 @@ final class AdminCourseContent
 
             $affected = Database::execute(
                 'INSERT INTO nv_course_lessons
-                    (course_id, section_id, title_ar, title_en, description_ar,
-                     description_en, content, content_type, duration_seconds,
+                    (course_id, section_id, title_ar, description_ar,
+                     content, content_type, duration_seconds,
                      sort_order, is_free, is_visible, created_by, updated_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $courseId,
                     $sectionId,
                     $values['title_ar'],
-                    $values['title_en'],
                     $values['description_ar'],
-                    $values['description_en'],
                     $values['content'],
                     $values['content_type'],
                     $values['duration_seconds'],
@@ -416,8 +408,7 @@ final class AdminCourseContent
             $values = $values['values'];
             $changed = false;
 
-            foreach (['title_ar', 'title_en', 'description_ar', 'description_en',
-                'content_type'] as $field) {
+            foreach (['title_ar', 'description_ar', 'content_type'] as $field) {
                 if ((string) ($current[$field] ?? '') !== (string) $values[$field]) {
                     $changed = true;
                 }
@@ -445,15 +436,13 @@ final class AdminCourseContent
 
             $affected = Database::execute(
                 'UPDATE nv_course_lessons
-                 SET title_ar = ?, title_en = ?, description_ar = ?, description_en = ?,
+                 SET title_ar = ?, description_ar = ?,
                      content = ?, content_type = ?, duration_seconds = ?, is_free = ?,
                      is_visible = ?, updated_by = ?
                  WHERE id = ? AND course_id = ?',
                 [
                     $values['title_ar'],
-                    $values['title_en'],
                     $values['description_ar'],
-                    $values['description_en'],
                     $values['content'],
                     $values['content_type'],
                     $values['duration_seconds'],
@@ -606,7 +595,7 @@ final class AdminCourseContent
      * @param array<int, array<string, mixed>> $files
      * @return array<string, mixed>
      */
-    public static function uploadFiles(int $actorUserId, int $courseId, int $lessonId, array $files): array
+    public static function uploadFiles(int $actorUserId, int $courseId, int $lessonId, array $files, bool $trusted = false): array
     {
         self::assertNoActiveTransaction();
 
@@ -626,6 +615,7 @@ final class AdminCourseContent
                 $courseId,
                 $lessonId,
                 $files,
+                $trusted,
                 &$stored
             ): array {
                 $auth = self::authorizeWrite($actorUserId);
@@ -666,7 +656,7 @@ final class AdminCourseContent
                 $error = null;
 
                 foreach ($files as $file) {
-                    $storedFile = CourseMedia::storeLessonFile($file, $courseId, $lessonId);
+                    $storedFile = CourseMedia::storeLessonFile($file, $courseId, $lessonId, $trusted);
 
                     if (($storedFile['ok'] ?? false) !== true) {
                         $error = (string) ($storedFile['error'] ?? 'invalid_file');
@@ -881,7 +871,7 @@ final class AdminCourseContent
             && StudentLearning::hasActiveEnrollment($userId, $courseId);
 
         $sections = Database::fetchAll(
-            'SELECT id, title_ar, title_en, summary_ar, summary_en, sort_order
+            'SELECT id, title_ar, summary_ar, sort_order
              FROM nv_course_sections
              WHERE course_id = ?
              ORDER BY sort_order ASC, id ASC',
@@ -889,8 +879,8 @@ final class AdminCourseContent
         );
 
         $lessonRows = Database::fetchAll(
-            'SELECT id, section_id, title_ar, title_en, description_ar,
-                    description_en, content, content_type, duration_seconds,
+            'SELECT id, section_id, title_ar, description_ar,
+                    content, content_type, duration_seconds,
                     sort_order, is_free
              FROM nv_course_lessons
              WHERE course_id = ? AND is_visible = 1
@@ -920,9 +910,7 @@ final class AdminCourseContent
                 $lesson = [
                     'id'               => $lessonId,
                     'title_ar'         => (string) $row['title_ar'],
-                    'title_en'         => (string) $row['title_en'],
                     'description_ar'   => (string) $row['description_ar'],
-                    'description_en'   => (string) $row['description_en'],
                     'content_type'     => (string) $row['content_type'],
                     'duration_seconds' => $row['duration_seconds'] === null ? null : (int) $row['duration_seconds'],
                     'is_free'          => $isFree,
@@ -948,9 +936,7 @@ final class AdminCourseContent
             $output[] = [
                 'id'         => $sectionId,
                 'title_ar'   => (string) $section['title_ar'],
-                'title_en'   => (string) $section['title_en'],
                 'summary_ar' => (string) $section['summary_ar'],
-                'summary_en' => (string) $section['summary_en'],
                 'lessons'    => $lessons,
             ];
         }
@@ -1092,7 +1078,7 @@ final class AdminCourseContent
         }
 
         return Database::fetch(
-            'SELECT c.id, c.title_ar, c.title_en, c.slug, c.status, c.is_free,
+            'SELECT c.id, c.title_ar, c.slug, c.status, c.is_free,
                     c.image_path, c.instructor_id, c.updated_at,
                     i.first_name AS instructor_first_name,
                     i.last_name AS instructor_last_name
@@ -1111,7 +1097,6 @@ final class AdminCourseContent
         return [
             'id'              => $id,
             'title_ar'        => (string) $course['title_ar'],
-            'title_en'        => (string) $course['title_en'],
             'slug'            => (string) $course['slug'],
             'status'          => (string) $course['status'],
             'is_free'         => (int) $course['is_free'] === 1,
@@ -1132,7 +1117,7 @@ final class AdminCourseContent
         $blocksByLesson = CourseBlocks::editorForCourse($courseId);
 
         $sections = Database::fetchAll(
-            'SELECT id, title_ar, title_en, summary_ar, summary_en, sort_order
+            'SELECT id, title_ar, summary_ar, sort_order
              FROM nv_course_sections
              WHERE course_id = ?
              ORDER BY sort_order ASC, id ASC',
@@ -1140,8 +1125,8 @@ final class AdminCourseContent
         );
 
         $lessons = Database::fetchAll(
-            'SELECT id, section_id, title_ar, title_en, description_ar,
-                    description_en, content, content_type, duration_seconds,
+            'SELECT id, section_id, title_ar, description_ar,
+                    content, content_type, duration_seconds,
                     sort_order, is_free, is_visible
              FROM nv_course_lessons
              WHERE course_id = ?
@@ -1172,9 +1157,7 @@ final class AdminCourseContent
                 'id'               => $lessonId,
                 'section_id'       => (int) $lesson['section_id'],
                 'title_ar'         => (string) $lesson['title_ar'],
-                'title_en'         => (string) $lesson['title_en'],
                 'description_ar'   => (string) $lesson['description_ar'],
-                'description_en'   => (string) $lesson['description_en'],
                 'content'          => $lesson['content'] === null ? '' : (string) $lesson['content'],
                 'content_type'     => (string) $lesson['content_type'],
                 'duration_seconds' => $lesson['duration_seconds'] === null ? null : (int) $lesson['duration_seconds'],
@@ -1192,9 +1175,7 @@ final class AdminCourseContent
             $output[] = [
                 'id'         => $sectionId,
                 'title_ar'   => (string) $section['title_ar'],
-                'title_en'   => (string) $section['title_en'],
                 'summary_ar' => (string) $section['summary_ar'],
-                'summary_en' => (string) $section['summary_en'],
                 'lessons'    => $lessonsBySection[$sectionId] ?? [],
             ];
         }
@@ -1247,9 +1228,7 @@ final class AdminCourseContent
     {
         $errors = [];
         $titleAr = self::scalar($input['title_ar'] ?? '');
-        $titleEn = self::scalar($input['title_en'] ?? '');
         $summaryAr = self::scalar($input['summary_ar'] ?? '');
-        $summaryEn = self::scalar($input['summary_en'] ?? '');
 
         if ($titleAr === '') {
             $errors['title_ar'] = 'required';
@@ -1257,16 +1236,8 @@ final class AdminCourseContent
             $errors['title_ar'] = 'too_long';
         }
 
-        if (mb_strlen($titleEn) > 160) {
-            $errors['title_en'] = 'too_long';
-        }
-
         if (mb_strlen($summaryAr) > 300) {
             $errors['summary_ar'] = 'too_long';
-        }
-
-        if (mb_strlen($summaryEn) > 300) {
-            $errors['summary_en'] = 'too_long';
         }
 
         if ($errors !== []) {
@@ -1277,9 +1248,7 @@ final class AdminCourseContent
             'ok' => true,
             'values' => [
                 'title_ar'   => $titleAr,
-                'title_en'   => $titleEn,
                 'summary_ar' => $summaryAr,
-                'summary_en' => $summaryEn,
             ],
         ];
     }
@@ -1289,9 +1258,7 @@ final class AdminCourseContent
     {
         $errors = [];
         $titleAr = self::scalar($input['title_ar'] ?? '');
-        $titleEn = self::scalar($input['title_en'] ?? '');
         $descAr = self::scalar($input['description_ar'] ?? '');
-        $descEn = self::scalar($input['description_en'] ?? '');
         $content = self::scalar($input['content'] ?? '');
         $type = strtolower(self::scalar($input['content_type'] ?? 'text'));
         $duration = self::normalizeDuration($input['duration_seconds'] ?? '');
@@ -1302,16 +1269,8 @@ final class AdminCourseContent
             $errors['title_ar'] = 'too_long';
         }
 
-        if (mb_strlen($titleEn) > 160) {
-            $errors['title_en'] = 'too_long';
-        }
-
         if (mb_strlen($descAr) > 1000) {
             $errors['description_ar'] = 'too_long';
-        }
-
-        if (mb_strlen($descEn) > 1000) {
-            $errors['description_en'] = 'too_long';
         }
 
         if (mb_strlen($content) > self::MAX_LESSON_CONTENT) {
@@ -1349,9 +1308,7 @@ final class AdminCourseContent
             'ok' => true,
             'values' => [
                 'title_ar'         => $titleAr,
-                'title_en'         => $titleEn,
                 'description_ar'   => $descAr,
-                'description_en'   => $descEn,
                 'content'          => $content === '' ? null : $content,
                 'content_type'     => $type,
                 'duration_seconds' => $duration,

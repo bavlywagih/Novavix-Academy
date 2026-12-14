@@ -8,11 +8,7 @@ declare(strict_types=1);
 $metrics  = (array) ($report['metrics'] ?? []);
 $courses  = (array) ($report['courses'] ?? []);
 $activity = (array) ($report['activity'] ?? []);
-$localized = static function (array $row): string {
-    return (string) (locale() === 'ar'
-        ? ($row['title_ar'] ?? '')
-        : (($row['title_en'] ?? '') !== '' ? $row['title_en'] : ($row['title_ar'] ?? '')));
-};
+$localized = static fn (array $row): string => (string) ($row['title_ar'] ?? '');
 $fmtDate = static fn ($date): string => $date !== null && $date !== '' ? date('d/m/Y', strtotime((string) $date)) : '';
 $value = static fn (string $key, string $fallback = '—'): string => array_key_exists($key, $metrics) && $metrics[$key] !== null
     ? (string) $metrics[$key]
@@ -105,6 +101,9 @@ $value = static fn (string $key, string $fallback = '—'): string => array_key_
                                     <td>
                                         <a class="link-btn" href="<?= e(url('instructor/courses/' . (int) $course['id'] . '/announcements')) ?>">
                                             <?= e(__('phase14.instructor.manage_announcements')) ?>
+                                        </a>
+                                        <a class="link-btn" href="<?= e(url('instructor/courses/' . (int) $course['id'] . '/students')) ?>">
+                                            <?= e(__('course_students.title')) ?>
                                         </a>
                                     </td>
                                 </tr>

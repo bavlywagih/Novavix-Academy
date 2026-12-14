@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 /** @var array<int, array<string, mixed>> $items */
+/** @var array<int, array<string, mixed>> $providers */
 /** @var bool $canManage */
 
 $hasItems = $items !== [];
@@ -37,6 +38,8 @@ $baseUrl  = url('admin/payment-methods');
              data-can-manage="<?= $canManage ? '1' : '0' ?>"
              data-label-name="<?= e(__('admin.payment_methods.columns.name')) ?>"
              data-label-slug="<?= e(__('admin.payment_methods.columns.slug')) ?>"
+             data-label-provider="<?= e(__('admin.payment_methods.columns.provider')) ?>"
+             data-label-unavailable="<?= e(__('admin.payment_methods.providers.unavailable')) ?>"
              data-label-status="<?= e(__('admin.payment_methods.columns.status')) ?>"
              data-label-order="<?= e(__('admin.payment_methods.columns.order')) ?>"
              data-label-actions="<?= e(__('admin.payment_methods.columns.actions')) ?>"
@@ -75,6 +78,7 @@ $baseUrl  = url('admin/payment-methods');
                         <tr>
                             <th scope="col"><?= e(__('admin.payment_methods.columns.name')) ?></th>
                             <th scope="col"><?= e(__('admin.payment_methods.columns.slug')) ?></th>
+                            <th scope="col"><?= e(__('admin.payment_methods.columns.provider')) ?></th>
                             <th scope="col"><?= e(__('admin.payment_methods.columns.status')) ?></th>
                             <th scope="col"><?= e(__('admin.payment_methods.columns.order')) ?></th>
                             <th scope="col"><?= e(__('admin.payment_methods.columns.actions')) ?></th>
@@ -86,12 +90,15 @@ $baseUrl  = url('admin/payment-methods');
                             <tr class="admin-payment-method-row" data-method-id="<?= (int) $method['id'] ?>" data-active="<?= $isActive ? '1' : '0' ?>">
                                 <td data-label="<?= e(__('admin.payment_methods.columns.name')) ?>">
                                     <strong><?= e((string) $method['name']) ?></strong>
-                                    <?php if ((string) $method['name_en'] !== '' && (string) $method['name_en'] !== (string) $method['name']): ?>
-                                        <small class="admin-payment-method-alt" dir="ltr"><?= e((string) $method['name_en']) ?></small>
-                                    <?php endif; ?>
                                 </td>
                                 <td data-label="<?= e(__('admin.payment_methods.columns.slug')) ?>">
                                     <code class="admin-payment-method-slug" dir="ltr"><?= e((string) $method['slug']) ?></code>
+                                </td>
+                                <td data-label="<?= e(__('admin.payment_methods.columns.provider')) ?>">
+                                    <span dir="ltr"><?= e(__('admin.payment_methods.providers.' . (string) $method['provider'])) ?></span>
+                                    <?php if (!$method['provider_available']): ?>
+                                        <small class="field-error"><?= e(__('admin.payment_methods.providers.unavailable')) ?></small>
+                                    <?php endif; ?>
                                 </td>
                                 <td data-label="<?= e(__('admin.payment_methods.columns.status')) ?>">
                                     <span class="badge-nv <?= $isActive ? 'ok' : 'warn' ?>" data-method-status>
@@ -149,14 +156,6 @@ $baseUrl  = url('admin/payment-methods');
                             <p class="field-error" data-error-for="name_ar" hidden></p>
                         </div>
                         <div class="field-nv">
-                            <label for="pm-name-en">
-                                <?= e(__('admin.payment_methods.form.name_en')) ?>
-                                <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
-                            </label>
-                            <input type="text" id="pm-name-en" name="name_en" data-method-field="name_en" maxlength="120" dir="ltr">
-                            <p class="field-error" data-error-for="name_en" hidden></p>
-                        </div>
-                        <div class="field-nv">
                             <label for="pm-slug"><?= e(__('admin.payment_methods.form.slug')) ?></label>
                             <input type="text" id="pm-slug" name="slug" data-method-field="slug"
                                    maxlength="40" pattern="[a-z][a-z0-9-]{1,39}" dir="ltr" required>
@@ -169,6 +168,20 @@ $baseUrl  = url('admin/payment-methods');
                                    min="0" max="999999" step="1" value="0" inputmode="numeric">
                             <p class="admin-create-hint"><?= e(__('admin.payment_methods.form.sort_order_hint')) ?></p>
                             <p class="field-error" data-error-for="sort_order" hidden></p>
+                        </div>
+                        <div class="field-nv">
+                            <label for="pm-provider"><?= e(__('admin.payment_methods.form.provider')) ?></label>
+                            <select id="pm-provider" name="provider" data-method-field="provider">
+                                <?php foreach ($providers as $provider): ?>
+                                    <option value="<?= e((string) $provider['value']) ?>"
+                                            <?= $provider['available'] ? '' : 'disabled' ?>>
+                                        <?= e(__((string) $provider['label_key'])) ?>
+                                        <?= $provider['available'] ? '' : ' — ' . e(__('admin.payment_methods.providers.unavailable')) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <p class="admin-create-hint"><?= e(__('admin.payment_methods.form.provider_hint')) ?></p>
+                            <p class="field-error" data-error-for="provider" hidden></p>
                         </div>
                     </div>
 
@@ -183,15 +196,6 @@ $baseUrl  = url('admin/payment-methods');
                     </div>
 
                     <div class="field-nv">
-                        <label for="pm-instructions-en">
-                            <?= e(__('admin.payment_methods.form.instructions_en')) ?>
-                            <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
-                        </label>
-                        <textarea id="pm-instructions-en" name="instructions_en" data-method-field="instructions_en" rows="3" maxlength="2000" dir="ltr"></textarea>
-                        <p class="field-error" data-error-for="instructions_en" hidden></p>
-                    </div>
-
-                    <div class="field-nv">
                         <label for="pm-details-ar">
                             <?= e(__('admin.payment_methods.form.details_ar')) ?>
                             <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
@@ -199,15 +203,6 @@ $baseUrl  = url('admin/payment-methods');
                         <textarea id="pm-details-ar" name="details_ar" data-method-field="details_ar" rows="2" maxlength="2000"></textarea>
                         <p class="admin-create-hint"><?= e(__('admin.payment_methods.form.details_hint')) ?></p>
                         <p class="field-error" data-error-for="details_ar" hidden></p>
-                    </div>
-
-                    <div class="field-nv">
-                        <label for="pm-details-en">
-                            <?= e(__('admin.payment_methods.form.details_en')) ?>
-                            <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
-                        </label>
-                        <textarea id="pm-details-en" name="details_en" data-method-field="details_en" rows="2" maxlength="2000" dir="ltr"></textarea>
-                        <p class="field-error" data-error-for="details_en" hidden></p>
                     </div>
 
                     <label class="admin-check">

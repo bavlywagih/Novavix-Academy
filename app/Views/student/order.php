@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 /** @var string $active */
 /** @var array<string, mixed> $order */
+/** @var bool $mockEnabled */
 
 $statusKey   = (string) $order['status'];
 $payments    = (array) ($order['payments'] ?? []);
@@ -80,6 +81,7 @@ $proofStatusTone = static fn (string $status): string => match ($status) {
              data-endpoint="<?= e(url('student/orders/' . (int) $order['id'])) ?>"
              data-proof-endpoint="<?= e(url('student/orders/' . (int) $order['id'] . '/proof')) ?>"
              data-cancel-endpoint="<?= e(url('student/orders/' . (int) $order['id'] . '/cancel')) ?>"
+             <?= $mockEnabled ? 'data-mock-endpoint="' . e(url('student/orders/' . (int) $order['id'] . '/mock-pay')) . '"' : '' ?>
              data-status="<?= e($statusKey) ?>"
              data-label-review="<?= e(__('student.orders.status.payment_submitted')) ?>"
              data-label-cancelled="<?= e(__('student.orders.status.cancelled')) ?>"
@@ -101,7 +103,7 @@ $proofStatusTone = static fn (string $status): string => match ($status) {
                     <div class="order-summary-head">
                         <div>
                             <span class="order-summary-label"><?= e(__('student.orders.number')) ?></span>
-                            <strong class="order-summary-number" dir="ltr" lang="en"><?= e((string) $order['number']) ?></strong>
+                            <strong class="order-summary-number" dir="ltr"><?= e((string) $order['number']) ?></strong>
                         </div>
                         <span class="badge-nv order-status-badge tone-<?= e($statusKey) ?>" data-order-status-badge>
                             <?= e((string) $order['status_label']) ?>
@@ -117,6 +119,19 @@ $proofStatusTone = static fn (string $status): string => match ($status) {
                             <dt><?= e(__('student.orders.amount')) ?></dt>
                             <dd class="order-summary-amount"><?= e((string) $order['amount_display']) ?></dd>
                         </div>
+                        <?php if (!empty($order['coupon']['code'])): ?>
+                            <div>
+                                <dt><?= e(__('student.orders.coupon')) ?></dt>
+                                <dd>
+                                    <span dir="ltr"><?= e((string) $order['coupon']['code']) ?></span>
+                                    <?php if (!empty($order['coupon']['discount_display'])): ?>
+                                        <small class="checkout-discount-note">
+                                            − <?= e((string) $order['coupon']['discount_display']) ?>
+                                        </small>
+                                    <?php endif; ?>
+                                </dd>
+                            </div>
+                        <?php endif; ?>
                         <?php if ((string) $order['method_name'] !== ''): ?>
                             <div>
                                 <dt><?= e(__('student.orders.method')) ?></dt>
@@ -176,6 +191,24 @@ $proofStatusTone = static fn (string $status): string => match ($status) {
                             <div class="order-payment-details">
                                 <strong><?= e(__('student.orders.payment_details')) ?></strong>
                                 <p dir="auto"><?= nl2br(e((string) $payment['details'])) ?></p>
+                            </div>
+                        <?php endif; ?>
+
+                        <?php if ($mockEnabled && (string) $payment['provider'] === 'mock'
+                            && in_array($statusKey, ['pending_payment', 'payment_submitted', 'under_review', 'rejected'], true)): ?>
+                            <div class="order-mock-panel" role="note">
+                                <strong><?= e(__('student.orders.mock_title')) ?></strong>
+                                <p><?= e(__('student.orders.mock_lead')) ?></p>
+                                <div class="order-summary-actions">
+                                    <button class="btn btn-ghost btn-sm" type="button"
+                                            data-mock-pay data-status="paid">
+                                        <?= e(__('student.orders.mock_success')) ?>
+                                    </button>
+                                    <button class="btn btn-ghost btn-sm" type="button"
+                                            data-mock-pay data-status="failed">
+                                        <?= e(__('student.orders.mock_fail')) ?>
+                                    </button>
+                                </div>
                             </div>
                         <?php endif; ?>
                     </section>

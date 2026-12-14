@@ -70,8 +70,8 @@ final class CourseCards
                 'id'              => $id,
                 'slug'            => $slug,
                 'url'             => url('courses/' . $slug),
-                'title'           => self::localized($item, 'title_ar', 'title_en'),
-                'summary'         => self::localized($item, 'summary_ar', 'summary_en'),
+                'title'           => (string) ($item['title_ar'] ?? ''),
+                'summary'         => (string) ($item['summary_ar'] ?? ''),
                 'cover_url'       => $coverUrl,
                 'instructor_name' => $instructorName,
                 'level'           => $level,
@@ -144,14 +144,4 @@ final class CourseCards
         return $value === '' ? null : $value;
     }
 
-    /**
-     * @param array<string, mixed> $row
-     */
-    private static function localized(array $row, string $arKey, string $enKey): string
-    {
-        $ar = (string) ($row[$arKey] ?? '');
-        $en = (string) ($row[$enKey] ?? '');
-
-        return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-    }
 }

@@ -5,8 +5,8 @@ declare(strict_types=1);
 /** @var array<int, array<string, mixed>> $items */
 /** @var array{page: int, per_page: int, total: int, pages: int} $pagination */
 /** @var array{q: string, role: string, status: string, page: int} $query */
-/** @var array<int, array{id: int, name: string, label_ar: string, label_en: string}> $roles */
-/** @var array<int, array{id: int, name: string, label_ar: string, label_en: string}> $assignableRoles */
+/** @var array<int, array{id: int, name: string, label_ar: string}> $roles */
+/** @var array<int, array{id: int, name: string, label_ar: string}> $assignableRoles */
 /** @var array<int, array{value: string, label: string}> $statuses */
 /** @var string $summary */
 /** @var bool $canViewUsers */
@@ -34,7 +34,7 @@ $pageUrl = static function (int $target) use ($query): string {
 };
 
 $roleLabel = static function (array $role): string {
-    return locale() === 'ar' ? (string) $role['label_ar'] : (string) $role['label_en'];
+    return (string) $role['label_ar'];
 };
 
 $pageStart = max(1, $pagination['page'] - 2);
@@ -492,7 +492,7 @@ $hasRows   = $items !== [];
                  aria-labelledby="admin-user-detail-title"
                  hidden>
                 <a class="admin-detail-back" id="admin-user-detail-back" href="<?= e(url('admin/users')) ?>">
-                    <span aria-hidden="true"><?= e(is_rtl() ? '→' : '←') ?></span>
+                    <span aria-hidden="true"><?= e('→') ?></span>
                     <?= e(__('admin.users.detail.back')) ?>
                 </a>
 

@@ -62,6 +62,29 @@ final class Settings
     }
 
     /**
+     * Write one setting. Used by audited admin screens; the cache is flushed so
+     * the current request sees the new value.
+     *
+     * @param mixed $value
+     */
+    public static function set(string $key, $value, string $type = 'string', string $group = 'general', string $label = ''): void
+    {
+        $stored = $type === 'bool' ? ($value ? '1' : '0') : (string) $value;
+
+        Database::execute(
+            'INSERT INTO nv_settings (setting_key, setting_value, setting_type, setting_group, label)
+             VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value),
+                                     setting_type = VALUES(setting_type),
+                                     setting_group = VALUES(setting_group),
+                                     label = VALUES(label)',
+            [$key, $stored, $type, $group, $label]
+        );
+
+        self::flush();
+    }
+
+    /**
      * @return mixed
      */
     private static function cast(string $value, string $type)

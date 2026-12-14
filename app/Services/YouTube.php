@@ -101,7 +101,7 @@ final class YouTube
         }
 
         return 'https://www.youtube-nocookie.com/embed/' . $id
-            . '?rel=0&modestbranding=1&playsinline=1';
+            . '?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&iv_load_policy=3&controls=0&hl=ar';
     }
 
     /**
@@ -114,11 +114,29 @@ final class YouTube
         }
 
         return 'https://www.youtube-nocookie.com/embed/' . $id
-            . '?rel=0&modestbranding=1&playsinline=1';
+            . '?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&iv_load_policy=3&controls=0&hl=ar';
     }
 
     private static function validId(string $id): bool
     {
         return preg_match(self::ID_PATTERN, $id) === 1;
+    }
+
+    /**
+     * Public still image for a validated id, used as the player cover.
+     *
+     * Hosted on the YouTube image CDN and allowed explicitly by the CSP.
+     */
+    public static function thumbnailUrlForId(string $id, string $quality = 'maxresdefault'): ?string
+    {
+        if (self::validId($id) !== true) {
+            return null;
+        }
+
+        $quality = in_array($quality, ['maxresdefault', 'sddefault', 'hqdefault'], true)
+            ? $quality
+            : 'hqdefault';
+
+        return 'https://i.ytimg.com/vi/' . $id . '/' . $quality . '.jpg';
     }
 }

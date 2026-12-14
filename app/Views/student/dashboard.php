@@ -24,10 +24,7 @@ $myCourses = array_slice($dashboard['courses'], 0, 6);
 $assignmentsDashboard = $assignmentsDashboard ?? ['supported' => false, 'upcoming' => [], 'grades' => []];
 $notifications = $notifications ?? ['unread' => 0, 'items' => []];
 $localizedRow = static function (array $row, string $field): string {
-    $ar = (string) ($row[$field . '_ar'] ?? '');
-    $en = (string) ($row[$field . '_en'] ?? '');
-
-    return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
+    return (string) ($row[$field . '_ar'] ?? '');
 };
 $fmtDateTime = static function ($value): string {
     if ($value === null || $value === '') {
@@ -46,6 +43,8 @@ $noticeIcon = static function (string $type): string {
         'announcement' => 'bell',
         'answer'     => 'bot',
         'achievement', 'course_completed' => 'award',
+        'review_reply', 'purchase_update' => 'message',
+        'purchase_request' => 'receipt',
         default      => 'bell',
     };
 };
@@ -86,7 +85,7 @@ $noticeIcon = static function (string $type): string {
                     </div>
                     <a class="student-block-link" href="<?= e(url('student/notifications')) ?>">
                         <span><?= e(__('student.dashboard.notifications_all')) ?></span>
-                        <?= icon(is_rtl() ? 'arrow-left' : 'arrow-up-right', 'btn-icon') ?>
+                        <?= icon('arrow-left', 'btn-icon') ?>
                     </a>
                 </header>
                 <div class="student-notice-row">
@@ -123,7 +122,7 @@ $noticeIcon = static function (string $type): string {
                     </div>
                     <a class="student-block-link" href="<?= e(url('student/orders')) ?>">
                         <span><?= e(__('student.orders.view')) ?></span>
-                        <?= icon(is_rtl() ? 'arrow-left' : 'arrow-up-right', 'btn-icon') ?>
+                        <?= icon('arrow-left', 'btn-icon') ?>
                     </a>
                 </header>
                 <div class="student-stats">
@@ -159,7 +158,7 @@ $noticeIcon = static function (string $type): string {
                 </div>
                 <a class="student-block-link" href="<?= e(url('code-lab')) ?>">
                     <span><?= e(__('code_lab.dashboard.open')) ?></span>
-                    <?= icon(is_rtl() ? 'arrow-left' : 'arrow-up-right', 'btn-icon') ?>
+                    <?= icon('arrow-left', 'btn-icon') ?>
                 </a>
             </header>
             <div class="student-stats">
@@ -245,7 +244,7 @@ $noticeIcon = static function (string $type): string {
                             </div>
                             <a class="student-block-link" href="<?= e(url('student/assignments')) ?>">
                                 <span><?= e(__('student.dashboard.upcoming_all')) ?></span>
-                                <?= icon(is_rtl() ? 'arrow-left' : 'arrow-up-right', 'btn-icon') ?>
+                                <?= icon('arrow-left', 'btn-icon') ?>
                             </a>
                         </header>
                         <?php if ($assignmentsDashboard['upcoming'] === []): ?>
@@ -334,7 +333,7 @@ $noticeIcon = static function (string $type): string {
                     </div>
                     <a class="student-block-link" href="<?= e(url('student/courses')) ?>">
                         <span><?= e(__('student.dashboard.all_courses')) ?></span>
-                        <?= icon(is_rtl() ? 'arrow-left' : 'arrow-up-right', 'btn-icon') ?>
+                        <?= icon('arrow-left', 'btn-icon') ?>
                     </a>
                 </header>
                 <div class="student-course-grid">
@@ -379,3 +378,73 @@ $noticeIcon = static function (string $type): string {
         <?php endif; ?>
     </div>
 </section>
+
+<?php
+$ratingDialogCourse = $ratingPromptCourse ?? null;
+$ratingDialogInstructors = (array) ($instructorRatingPrompts ?? []);
+?>
+<?php if ($ratingDialogCourse !== null || $ratingDialogInstructors !== []): ?>
+    <div class="rating-prompt-stack" data-rating-prompts>
+        <?php if ($ratingDialogCourse !== null): ?>
+            <dialog class="review-prompt" data-rating-prompt="course"
+                    data-prompt-key="course-<?= (int) $ratingDialogCourse['id'] ?>"
+                    aria-labelledby="rating-prompt-course-title">
+                <form method="post" action="<?= e(url('courses/' . (string) $ratingDialogCourse['slug'] . '/reviews')) ?>">
+                    <?= csrf_field() ?>
+                    <header class="review-prompt-head">
+                        <span class="eyebrow"><?= e(__('phase21.prompts.eyebrow')) ?></span>
+                        <h2 id="rating-prompt-course-title"><?= e(__('phase21.prompts.course_title')) ?></h2>
+                        <p><?= e(__('phase21.prompts.course_lead', ['course' => (string) $ratingDialogCourse['title_ar']])) ?></p>
+                    </header>
+                    <div class="rating-input" role="radiogroup" aria-label="<?= e(__('phase14.reviews.rating_label')) ?>">
+                        <?php for ($score = 5; $score >= 1; $score--): ?>
+                            <label class="rating-option">
+                                <input type="radio" name="rating" value="<?= $score ?>">
+                                <span aria-hidden="true">★</span>
+                                <span class="visually-hidden"><?= e(__('phase14.reviews.rating', ['rating' => $score])) ?></span>
+                            </label>
+                        <?php endfor; ?>
+                    </div>
+                    <label class="form-label" for="rating-prompt-body"><?= e(__('phase14.reviews.body')) ?></label>
+                    <textarea class="form-control" id="rating-prompt-body" name="body" rows="3" maxlength="2000"
+                              placeholder="<?= e(__('phase14.reviews.body_placeholder')) ?>"></textarea>
+                    <div class="review-prompt-actions">
+                        <button class="btn btn-nv" type="submit"><?= e(__('phase21.prompts.submit')) ?></button>
+                        <button class="btn btn-ghost" type="button" data-rating-dismiss><?= e(__('phase21.prompts.later')) ?></button>
+                    </div>
+                </form>
+            </dialog>
+        <?php endif; ?>
+        <?php foreach ($ratingDialogInstructors as $promptInstructor): ?>
+            <dialog class="review-prompt" data-rating-prompt="instructor"
+                    data-prompt-key="instructor-<?= (int) $promptInstructor['instructor_id'] ?>"
+                    aria-labelledby="rating-prompt-instructor-<?= (int) $promptInstructor['instructor_id'] ?>">
+                <form method="post" action="<?= e(url('instructors/' . (int) $promptInstructor['instructor_id'] . '/rating')) ?>">
+                    <?= csrf_field() ?>
+                    <header class="review-prompt-head">
+                        <span class="eyebrow"><?= e(__('phase21.prompts.eyebrow')) ?></span>
+                        <h2 id="rating-prompt-instructor-<?= (int) $promptInstructor['instructor_id'] ?>"><?= e(__('phase21.prompts.instructor_title')) ?></h2>
+                        <p><?= e(__('phase21.prompts.instructor_lead', ['name' => trim((string) $promptInstructor['first_name'] . ' ' . (string) $promptInstructor['last_name'])])) ?></p>
+                    </header>
+                    <div class="rating-input" role="radiogroup" aria-label="<?= e(__('phase21.instructor_rating.rating_label')) ?>">
+                        <?php for ($score = 5; $score >= 1; $score--): ?>
+                            <label class="rating-option">
+                                <input type="radio" name="rating" value="<?= $score ?>">
+                                <span aria-hidden="true">★</span>
+                                <span class="visually-hidden"><?= e(__('phase14.reviews.rating', ['rating' => $score])) ?></span>
+                            </label>
+                        <?php endfor; ?>
+                    </div>
+                    <label class="form-label" for="instructor-prompt-body-<?= (int) $promptInstructor['instructor_id'] ?>"><?= e(__('phase21.instructor_rating.body')) ?></label>
+                    <textarea class="form-control" id="instructor-prompt-body-<?= (int) $promptInstructor['instructor_id'] ?>" name="body"
+                              rows="3" maxlength="1000" placeholder="<?= e(__('phase21.instructor_rating.body_placeholder')) ?>"></textarea>
+                    <p class="form-hint"><?= e(__('phase21.instructor_rating.privacy')) ?></p>
+                    <div class="review-prompt-actions">
+                        <button class="btn btn-nv" type="submit"><?= e(__('phase21.prompts.submit')) ?></button>
+                        <button class="btn btn-ghost" type="button" data-rating-dismiss><?= e(__('phase21.prompts.later')) ?></button>
+                    </div>
+                </form>
+            </dialog>
+        <?php endforeach; ?>
+    </div>
+<?php endif; ?>

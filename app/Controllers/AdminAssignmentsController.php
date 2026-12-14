@@ -35,9 +35,7 @@ final class AdminAssignmentsController extends Controller
             $result = Assignments::create($actorId, [
                 'course_id'       => Request::post('course_id', '0'),
                 'title_ar'        => Request::post('title_ar', ''),
-                'title_en'        => Request::post('title_en', ''),
                 'instructions_ar' => Request::post('instructions_ar', ''),
-                'instructions_en' => Request::post('instructions_en', ''),
                 'max_score'       => Request::post('max_score', '100'),
                 'due_at'          => Request::post('due_at', ''),
                 'is_published'    => Request::post('is_published', '0'),
@@ -55,9 +53,7 @@ final class AdminAssignmentsController extends Controller
                     [
                         'course_id'       => Request::post('course_id', ''),
                         'title_ar'        => Request::post('title_ar', ''),
-                        'title_en'        => Request::post('title_en', ''),
                         'instructions_ar' => Request::post('instructions_ar', ''),
-                        'instructions_en' => Request::post('instructions_en', ''),
                         'max_score'       => Request::post('max_score', ''),
                         'due_at'          => Request::post('due_at', ''),
                         'is_published'    => Request::post('is_published', '0'),

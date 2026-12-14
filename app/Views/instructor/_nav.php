@@ -9,6 +9,7 @@ $tabs = [
     'dashboard' => ['url' => url('instructor'), 'label' => 'phase14.instructor.nav_dashboard'],
     'profile'   => ['url' => url('instructor/profile'), 'label' => 'phase14.instructor.nav_profile'],
     'workspace' => ['url' => url('student/workspace'), 'label' => 'phase14.instructor.nav_workspace'],
+    'quizzes'   => ['url' => url('instructor/quizzes'), 'label' => 'quizzes.instructor.nav'],
 ];
 ?>
 <nav class="student-tabs" aria-label="<?= e(__('phase14.instructor.nav_label')) ?>">

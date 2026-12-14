@@ -1,0 +1,747 @@
+/* ============================================================
+   Phase 22 — course student management
+   Static, theme-aware tables, filters, charts and detail pages.
+   Loaded only for page-course-students / page-course-student.
+   ============================================================ */
+
+.course-students-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.course-students-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+}
+
+.course-students-metrics {
+    margin-bottom: 1.4rem;
+}
+
+.course-students-metrics .metric-card strong {
+    overflow-wrap: anywhere;
+}
+
+.cs-metric-date {
+    font-size: 1rem !important;
+    line-height: 1.5;
+}
+
+.course-students-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.2rem;
+    margin-bottom: 1.4rem;
+}
+
+.course-students-grid-wide {
+    align-items: start;
+}
+
+.course-students-panel {
+    padding: 1.15rem 1.2rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+    background: var(--nv-surface);
+}
+
+.course-students-panel .workspace-section-head {
+    margin-bottom: 0.9rem;
+}
+
+.course-students-panel .workspace-section-head p {
+    margin: 0.2rem 0 0;
+}
+
+.course-students-rules {
+    padding: 1rem 1.2rem;
+    margin-bottom: 1.4rem;
+    border: 1px dashed var(--nv-border-strong);
+    border-radius: var(--nv-radius);
+    background: var(--nv-surface);
+}
+
+.course-students-rules h2 {
+    margin: 0 0 0.4rem;
+    font-size: 1rem;
+    color: var(--nv-heading);
+}
+
+.course-students-rules p {
+    margin: 0 0 0.35rem;
+    color: var(--nv-muted);
+    font-size: 0.88rem;
+    line-height: 1.7;
+}
+
+.cs-rules-extra {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 1.2rem;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+}
+
+.cs-rules-extra strong {
+    color: var(--nv-heading);
+}
+
+/* Static activity chart */
+
+.cs-chart {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.3rem;
+    min-height: 190px;
+    padding-top: 0.8rem;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--nv-border);
+}
+
+.cs-chart-col {
+    flex: 1 0 22px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    height: 175px;
+}
+
+.cs-chart-value {
+    color: var(--nv-faint);
+    font-size: 0.68rem;
+    line-height: 1;
+}
+
+.cs-chart-bar {
+    display: block;
+    width: 100%;
+    max-width: 28px;
+    min-height: 3px;
+    border-radius: 6px 6px 0 0;
+    background: var(--nv-grad);
+}
+
+.cs-chart-col small {
+    color: var(--nv-faint);
+    font-size: 0.64rem;
+    white-space: nowrap;
+    transform: none;
+}
+
+/* Distribution */
+
+.cs-distribution {
+    display: grid;
+    gap: 0.7rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cs-distribution li {
+    display: grid;
+    grid-template-columns: minmax(6.5rem, 10rem) minmax(0, 1fr) 2.2rem;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.82rem;
+}
+
+.cs-distribution-label {
+    color: var(--nv-muted);
+}
+
+.cs-distribution-track {
+    display: block;
+    height: 9px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--nv-surface-2);
+}
+
+.cs-distribution-track > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--nv-grad);
+}
+
+.cs-distribution strong {
+    color: var(--nv-heading);
+    font-size: 0.82rem;
+    text-align: end;
+}
+
+/* Filters */
+
+.course-students-list-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.course-students-filters {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: end;
+    gap: 0.7rem;
+    padding: 1rem 1.1rem;
+    margin-bottom: 1rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+    background: var(--nv-surface);
+}
+
+.cs-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.cs-field-search {
+    grid-column: span 2;
+}
+
+.cs-field label {
+    color: var(--nv-muted);
+    font-size: 0.74rem;
+    font-weight: 600;
+}
+
+.cs-field input,
+.cs-field select {
+    width: 100%;
+    min-height: 40px;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--nv-border-strong);
+    border-radius: 10px;
+    background: var(--nv-bg-2);
+    color: var(--nv-text);
+    font: inherit;
+    font-size: 0.84rem;
+}
+
+.cs-field-number input {
+    max-width: 6.5rem;
+}
+
+.cs-filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    grid-column: span 2;
+}
+
+/* Tables */
+
+.course-students-table {
+    min-width: 980px;
+}
+
+.cs-table-caption {
+    padding: 0.5rem 0.75rem;
+    color: var(--nv-faint);
+    font-size: 0.72rem;
+    text-align: start;
+}
+
+.cs-student-cell {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 12rem;
+}
+
+.cs-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: var(--nv-chip-bg);
+    color: var(--nv-chip-text);
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.cs-student-cell a {
+    display: block;
+    color: var(--nv-heading);
+    font-weight: 600;
+}
+
+.cs-student-cell small {
+    margin-top: 0.1rem;
+    overflow-wrap: anywhere;
+}
+
+.cs-avatar + span {
+    min-width: 0;
+}
+
+.cs-access {
+    color: var(--nv-muted);
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.cs-state {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid var(--nv-border-strong);
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--nv-muted);
+}
+
+.cs-state-completed {
+    border-color: rgba(52, 211, 153, 0.4);
+    background: rgba(52, 211, 153, 0.1);
+    color: var(--nv-success);
+}
+
+.cs-state-active {
+    border-color: rgba(124, 92, 255, 0.4);
+    background: var(--nv-chip-bg);
+    color: var(--nv-chip-text);
+}
+
+.cs-state-low_activity {
+    border-color: rgba(240, 179, 75, 0.4);
+    background: rgba(240, 179, 75, 0.1);
+    color: var(--nv-warn);
+}
+
+.cs-state-inactive {
+    border-color: var(--nv-border-strong);
+    background: var(--nv-surface-2);
+    color: var(--nv-muted);
+}
+
+.cs-state-unknown {
+    border-style: dashed;
+    color: var(--nv-faint);
+}
+
+.cs-state-not_started {
+    color: var(--nv-muted);
+}
+
+.cs-flag {
+    display: inline-block;
+    margin-top: 0.2rem;
+    color: var(--nv-warn);
+    font-size: 0.68rem;
+}
+
+.cs-lesson-counts {
+    display: block;
+    color: var(--nv-text);
+    font-size: 0.78rem;
+    line-height: 1.6;
+}
+
+.cs-unavailable {
+    color: var(--nv-faint);
+    font-size: 0.78rem;
+}
+
+.course-students-mini-table {
+    min-width: 420px;
+}
+
+/* Pagination */
+
+.cs-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    flex-wrap: wrap;
+    margin-top: 0.9rem;
+}
+
+.cs-pagination-links {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.cs-page-indicator {
+    color: var(--nv-muted);
+    font-size: 0.8rem;
+}
+
+/* Detail */
+
+.cs-detail-list {
+    display: grid;
+    gap: 0.7rem;
+    margin: 0;
+}
+
+.cs-detail-list > div {
+    display: grid;
+    grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr);
+    gap: 0.6rem;
+    padding-bottom: 0.65rem;
+    border-bottom: 1px solid var(--nv-border);
+}
+
+.cs-detail-list > div:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+
+.cs-detail-list dt {
+    color: var(--nv-faint);
+    font-size: 0.76rem;
+}
+
+.cs-detail-list dd {
+    margin: 0;
+    color: var(--nv-text);
+    font-size: 0.86rem;
+    overflow-wrap: anywhere;
+}
+
+.cs-detail-list dd small {
+    color: var(--nv-faint);
+    font-size: 0.72rem;
+}
+
+.cs-position-source {
+    display: block;
+    margin-top: 0.2rem;
+}
+
+.cs-detail-note {
+    margin: 0.9rem 0 0;
+    font-size: 0.78rem;
+    line-height: 1.7;
+}
+
+.cs-review-stars {
+    color: var(--nv-star);
+    letter-spacing: 0.08em;
+}
+
+.cs-review-body {
+    margin: 0.45rem 0 0;
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+    line-height: 1.7;
+}
+
+.cs-timeline {
+    display: grid;
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-inline-start: 2px solid var(--nv-border);
+}
+
+.cs-timeline-item {
+    position: relative;
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.65rem;
+    padding: 0.65rem 0 0.65rem 1rem;
+}
+
+.cs-timeline-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    margin-inline-start: -2.05rem;
+    border: 1px solid var(--nv-border-strong);
+    border-radius: 50%;
+    background: var(--nv-surface-solid);
+    color: var(--nv-muted);
+    font-size: 0.75rem;
+}
+
+.cs-timeline-item strong {
+    display: block;
+    color: var(--nv-heading);
+    font-size: 0.86rem;
+}
+
+.cs-timeline-item p {
+    margin: 0.15rem 0 0;
+    color: var(--nv-muted);
+    font-size: 0.8rem;
+    line-height: 1.6;
+}
+
+.cs-timeline-item time {
+    color: var(--nv-faint);
+    font-size: 0.74rem;
+    white-space: nowrap;
+}
+
+.cs-timeline-course_completed .cs-timeline-mark {
+    border-color: rgba(52, 211, 153, 0.5);
+    color: var(--nv-success);
+}
+
+.cs-timeline-lesson_completed .cs-timeline-mark {
+    border-color: rgba(124, 92, 255, 0.5);
+    color: var(--nv-accent);
+}
+
+.cs-print-only {
+    display: none;
+}
+
+/* Responsive */
+
+@media (max-width: 1100px) {
+    .course-students-filters {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .cs-field-search {
+        grid-column: span 3;
+    }
+
+    .cs-filter-actions {
+        grid-column: span 3;
+    }
+}
+
+@media (max-width: 900px) {
+    .course-students-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 760px) {
+    .course-students-filters {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cs-field-search,
+    .cs-filter-actions {
+        grid-column: span 1;
+    }
+
+    .cs-field-number input {
+        max-width: none;
+    }
+
+    .course-students-list-head {
+        flex-direction: column;
+    }
+
+    .course-students-table thead {
+        display: none;
+    }
+
+    .course-students-table,
+    .course-students-table tbody,
+    .course-students-table tr,
+    .course-students-table td {
+        display: block;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .course-students-table {
+        min-width: 0;
+    }
+
+    .course-students-table tr {
+        padding: 0.7rem 0.8rem;
+        border-bottom: 1px solid var(--nv-border);
+    }
+
+    .course-students-table tbody tr:last-child {
+        border-bottom: 0;
+    }
+
+    .course-students-table td {
+        display: grid;
+        grid-template-columns: 8.2rem minmax(0, 1fr);
+        gap: 0.5rem;
+        padding: 0.4rem 0;
+        border: 0;
+    }
+
+    .course-students-table td::before {
+        content: attr(data-label);
+        color: var(--nv-faint);
+        font-size: 0.7rem;
+        font-weight: 600;
+    }
+
+    .course-students-table td:first-child {
+        grid-template-columns: minmax(0, 1fr);
+        padding-top: 0;
+    }
+
+    .course-students-table td:first-child::before {
+        display: none;
+    }
+
+    .cs-student-cell {
+        min-width: 0;
+    }
+
+    .cs-student-cell a {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+    }
+
+    .cs-detail-list > div {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.2rem;
+    }
+
+    .cs-timeline-item {
+        grid-template-columns: 2rem minmax(0, 1fr);
+    }
+
+    .cs-timeline-item time {
+        grid-column: 2;
+    }
+}
+
+@media (max-width: 560px) {
+    .course-students-actions {
+        width: 100%;
+    }
+
+    .course-students-actions .btn {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+
+    .cs-distribution li {
+        grid-template-columns: minmax(5.5rem, 8rem) minmax(0, 1fr) 2rem;
+        gap: 0.45rem;
+    }
+}
+
+@media print {
+    .site-header,
+    .site-footer,
+    .student-tabs,
+    .admin-shell > nav,
+    .course-students-actions,
+    .course-students-filters,
+    .cs-pagination,
+    .cs-table-caption,
+    [data-cs-print] {
+        display: none !important;
+    }
+
+    body {
+        background: #fff !important;
+        color: #111 !important;
+    }
+
+    .course-students-page,
+    .course-student-page {
+        padding: 0 !important;
+    }
+
+    .course-students-page .nv-container,
+    .course-student-page .nv-container {
+        max-width: none !important;
+        padding: 0 !important;
+    }
+
+    .cs-print-only {
+        display: block;
+        margin-bottom: 1rem;
+        color: #111;
+    }
+
+    .cs-print-only h1 {
+        margin: 0 0 0.25rem;
+        font-size: 18pt;
+    }
+
+    .cs-print-only p {
+        margin: 0;
+        font-size: 10pt;
+    }
+
+    .course-students-panel,
+    .course-students-rules,
+    .table-wrap {
+        border: 1px solid #999 !important;
+        background: #fff !important;
+        box-shadow: none !important;
+        break-inside: avoid;
+    }
+
+    .table-wrap {
+        overflow: visible !important;
+    }
+
+    .course-students-table,
+    .course-students-mini-table {
+        min-width: 0 !important;
+        font-size: 9pt;
+    }
+
+    .cs-chart {
+        min-height: 140px;
+    }
+
+    .cs-chart-col {
+        height: 130px;
+    }
+
+    .metric-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+
+    .metric-card,
+    .course-students-panel,
+    .course-students-rules {
+        background: #fff !important;
+        color: #111 !important;
+        border-color: #999 !important;
+    }
+
+    .metric-card strong,
+    .metric-label,
+    .cs-detail-list dd,
+    .cs-detail-list dt,
+    .cs-timeline-item strong,
+    .cs-timeline-item p,
+    .cs-timeline-item time,
+    .student-muted {
+        color: #111 !important;
+    }
+
+    a {
+        color: #111 !important;
+        text-decoration: none !important;
+    }
+}

@@ -30,6 +30,20 @@ if ($uri === '/index.php') {
     exit;
 }
 
+// The site is Arabic-only. Old English URLs stay reachable: a browser
+// navigation is permanently redirected to the equivalent Arabic page, and
+// non-GET requests keep their method with a 308 so form posts are not lost.
+if (preg_match('#^/en(?:/|$)#', $uri) === 1) {
+    $rest  = substr($uri, 3);
+    $rest  = $rest === '/' ? '' : $rest;
+    $query = (string) ($_SERVER['QUERY_STRING'] ?? '');
+    $target = base_url() . '/ar' . $rest . ($query !== '' ? '?' . $query : '');
+    $status = in_array(Request::method(), ['GET', 'HEAD'], true) ? 301 : 308;
+
+    header('Location: ' . $target, true, $status);
+    exit;
+}
+
 // Crawler endpoints stay at the site root (no locale prefix). Dispatch them
 // before locale resolution so /robots.txt and /sitemap.xml are never redirected
 // to a localized 404.
@@ -46,8 +60,7 @@ if ($uri === '/robots.txt' || $uri === '/sitemap.xml') {
 [$locale, $rest] = Locale::split($uri);
 
 if ($locale === null) {
-    $preferred = Locale::preferred();
-    $target    = '/' . $preferred . ($uri === '/' ? '' : $uri);
+    $target = '/ar' . ($uri === '/' ? '' : $uri);
 
     header('Location: ' . base_url() . $target, true, 302);
     exit;
@@ -63,8 +76,7 @@ if ($hadTrailingSlash) {
 }
 
 Locale::set($locale);
-Locale::remember($locale);
-Lang::load($locale);
+Lang::load();
 
 $router = new Router();
 require __DIR__ . '/app/routes.php';

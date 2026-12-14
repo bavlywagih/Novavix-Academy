@@ -111,9 +111,69 @@ final class EngagementController extends Controller
         return $this->back($slug, 'reviews');
     }
 
-    public function askQuestion(array $params): Response
+    /**
+     * Official answer of the course owner (or an admin) to a student review.
+     * The service re-checks ownership, so the coarse route role gate is only a
+     * first filter and never the authority.
+     */
+    public function replyReview(array $params): Response
     {
         $user = $this->user();
+
+        if ($user === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $slug     = $this->slugFromPost();
+        $reviewId = (int) ($params['id'] ?? 0);
+
+        if (!$this->throttle('review_reply', (int) $user['id'], 20, 60, 60)) {
+            flash_set('error', 'phase14.common.rate_limited');
+
+            return $this->returnAfterReply($slug, $user);
+        }
+
+        $result = Reviews::saveReply($user, $reviewId, (string) Request::post('body', ''));
+        $ok     = ($result['ok'] ?? false) === true;
+
+        flash_set(
+            $ok ? 'success' : 'error',
+            $ok
+                ? (($result['created'] ?? false) === true
+                    ? 'phase21.reviews.reply_saved'
+                    : 'phase21.reviews.reply_updated')
+                : 'phase21.reviews.errors.' . (string) ($result['error'] ?? 'server')
+        );
+
+        return $this->returnAfterReply($slug, $user);
+    }
+
+    public function deleteReply(array $params): Response
+    {
+        $user = $this->user();
+
+        if ($user === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $slug     = $this->slugFromPost();
+        $reviewId = (int) ($params['id'] ?? 0);
+
+        $result = Reviews::deleteReply($user, $reviewId);
+        $ok     = ($result['ok'] ?? false) === true;
+
+        flash_set(
+            $ok ? 'success' : 'error',
+            $ok
+                ? 'phase21.reviews.reply_deleted'
+                : 'phase21.reviews.errors.' . (string) ($result['error'] ?? 'server')
+        );
+
+        return $this->returnAfterReply($slug, $user);
+    }
+
+    public function askQuestion(array $params): Response
+    {        $user = $this->user();
         $slug = $this->slug($params);
 
         if ($user === null) {
@@ -334,5 +394,23 @@ final class EngagementController extends Controller
         }
 
         return $this->redirect($target);
+    }
+
+    /**
+     * Replies are posted from two places: the public course page (course owner)
+     * and the moderation table (admin). Only these two fixed targets are ever
+     * used, so the referer is never trusted as a redirect source.
+     *
+     * @param array<string, mixed> $user
+     */
+    private function returnAfterReply(string $slug, array $user): Response
+    {
+        $isAdmin = in_array((string) ($user['role_name'] ?? ''), ['super_admin', 'admin'], true);
+
+        if ($isAdmin && (string) Request::post('from', '') === 'admin') {
+            return $this->redirect(url('admin/reviews'));
+        }
+
+        return $this->back($slug, 'reviews');
     }
 }

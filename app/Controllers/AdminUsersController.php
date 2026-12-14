@@ -617,9 +617,7 @@ final class AdminUsersController extends Controller
             $name = $email;
         }
 
-        $roleLabel = locale() === 'ar'
-            ? (string) ($item['role_label_ar'] ?? '')
-            : (string) ($item['role_label_en'] ?? '');
+        $roleLabel = (string) ($item['role_label_ar'] ?? '');
 
         return [
             'id'         => $id,
@@ -708,9 +706,7 @@ final class AdminUsersController extends Controller
                 $name = $email;
             }
 
-            $roleLabel = locale() === 'ar'
-                ? (string) ($item['role_label_ar'] ?? '')
-                : (string) ($item['role_label_en'] ?? '');
+            $roleLabel = (string) ($item['role_label_ar'] ?? '');
 
             $out[] = [
                 'id'         => (int) ($item['id'] ?? 0),

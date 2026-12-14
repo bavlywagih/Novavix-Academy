@@ -805,12 +805,9 @@
             var course = payload.data.course;
 
             setField('title_ar', course.title_ar);
-            setField('title_en', course.title_en);
             setField('slug', course.slug);
             setField('summary_ar', course.summary_ar);
-            setField('summary_en', course.summary_en);
             setField('description_ar', course.description_ar);
-            setField('description_en', course.description_en);
             setField('level', course.level);
             setField('duration', course.duration);
             setField('price', course.price === null ? '' : course.price);

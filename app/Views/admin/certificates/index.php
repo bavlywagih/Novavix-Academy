@@ -8,6 +8,11 @@ declare(strict_types=1);
 /** @var array<int, array{value: string, label: string}> $statuses */
 /** @var string $summary */
 /** @var bool $canRevoke */
+/** @var bool $canManage */
+/** @var array{progress_threshold: int, assignment_threshold: int} $policy */
+/** @var int $autoCompletePercent */
+/** @var array<int, array{id: int, title: string}> $courses */
+/** @var array{type: string, key: string, replace: array<string, string|int>}|null $flash */
 
 $hasRows = $items !== [];
 $baseUrl = url('admin/certificates');
@@ -31,6 +36,143 @@ $baseUrl = url('admin/certificates');
                 </a>
             </div>
         </header>
+
+        <?php if ($flash !== null): ?>
+            <div class="alert-nv <?= e($flash['type'] === 'error' ? 'error' : 'ok') ?>" role="status">
+                <?= e(__($flash['key'], $flash['replace'])) ?>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($canManage): ?>
+            <section class="admin-eligibility" id="eligibility" aria-labelledby="admin-eligibility-title">
+                <div class="admin-eligibility-head">
+                    <div>
+                        <h2 class="account-card-title" id="admin-eligibility-title">
+                            <?= e(__('admin.certificates.eligibility.title')) ?>
+                        </h2>
+                        <p class="section-lead"><?= e(__('admin.certificates.eligibility.lead')) ?></p>
+                    </div>
+                </div>
+
+                <div class="admin-eligibility-grid">
+                    <form class="admin-eligibility-card"
+                          method="post"
+                          action="<?= e(url('admin/certificates/policy')) ?>">
+                        <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
+                        <h3><?= e(__('admin.certificates.eligibility.policy_title')) ?></h3>
+                        <p class="admin-create-hint"><?= e(__('admin.certificates.eligibility.policy_hint')) ?></p>
+
+                        <div class="field-nv">
+                            <label for="cert-progress-threshold">
+                                <?= e(__('admin.certificates.eligibility.progress_threshold')) ?>
+                            </label>
+                            <input type="number"
+                                   id="cert-progress-threshold"
+                                   name="progress_threshold"
+                                   value="<?= (int) $policy['progress_threshold'] ?>"
+                                   min="0"
+                                   max="100"
+                                   step="1"
+                                   inputmode="numeric"
+                                   required>
+                            <p class="admin-create-hint"><?= e(__('admin.certificates.eligibility.threshold_hint')) ?></p>
+                        </div>
+
+                        <div class="field-nv">
+                            <label for="cert-assignment-threshold">
+                                <?= e(__('admin.certificates.eligibility.assignment_threshold')) ?>
+                            </label>
+                            <input type="number"
+                                   id="cert-assignment-threshold"
+                                   name="assignment_threshold"
+                                   value="<?= (int) $policy['assignment_threshold'] ?>"
+                                   min="0"
+                                   max="100"
+                                   step="1"
+                                   inputmode="numeric"
+                                   required>
+                            <p class="admin-create-hint"><?= e(__('admin.certificates.eligibility.assignment_hint')) ?></p>
+                        </div>
+
+                        <?php /* Stored as a setting (learning.auto_complete_percent), not a column:
+                                no migration is needed and the value applies site-wide. */ ?>
+                        <div class="field-nv">
+                            <label for="auto-complete-percent">
+                                <?= e(__('admin.certificates.eligibility.auto_complete')) ?>
+                            </label>
+                            <input type="number"
+                                   id="auto-complete-percent"
+                                   name="auto_complete_percent"
+                                   value="<?= (int) ($autoCompletePercent ?? 90) ?>"
+                                   min="0"
+                                   max="100"
+                                   step="1"
+                                   inputmode="numeric"
+                                   required>
+                            <p class="admin-create-hint"><?= e(__('admin.certificates.eligibility.auto_complete_hint')) ?></p>
+                        </div>
+
+                        <div class="admin-eligibility-actions">
+                            <button class="btn btn-nv" type="submit">
+                                <?= e(__('admin.certificates.eligibility.save_policy')) ?>
+                            </button>
+                        </div>
+                    </form>
+
+                    <form class="admin-eligibility-card"
+                          method="post"
+                          action="<?= e(url('admin/certificates/exceptions')) ?>">
+                        <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
+                        <h3><?= e(__('admin.certificates.eligibility.exception_title')) ?></h3>
+                        <p class="admin-create-hint"><?= e(__('admin.certificates.eligibility.exception_hint')) ?></p>
+
+                        <div class="field-nv">
+                            <label for="cert-exception-email">
+                                <?= e(__('admin.certificates.eligibility.student_email')) ?>
+                            </label>
+                            <input type="email"
+                                   id="cert-exception-email"
+                                   name="student_email"
+                                   dir="ltr"
+                                   maxlength="191"
+                                   autocomplete="off"
+                                   required>
+                        </div>
+
+                        <div class="field-nv">
+                            <label for="cert-exception-course">
+                                <?= e(__('admin.certificates.eligibility.course')) ?>
+                            </label>
+                            <select id="cert-exception-course" name="course_id" required>
+                                <option value=""><?= e(__('admin.certificates.eligibility.choose_course')) ?></option>
+                                <?php foreach ($courses as $course): ?>
+                                    <option value="<?= (int) $course['id'] ?>"><?= e((string) $course['title']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <div class="field-nv">
+                            <label for="cert-exception-reason">
+                                <?= e(__('admin.certificates.eligibility.reason')) ?>
+                            </label>
+                            <textarea id="cert-exception-reason"
+                                      name="reason"
+                                      rows="3"
+                                      minlength="<?= (int) \App\Services\CertificateService::MIN_POLICY_REASON_LENGTH ?>"
+                                      maxlength="<?= (int) \App\Services\CertificateService::MAX_REASON_LENGTH ?>"
+                                      required></textarea>
+                            <p class="admin-create-hint"><?= e(__('admin.certificates.eligibility.reason_hint')) ?></p>
+                        </div>
+
+                        <div class="admin-eligibility-actions">
+                            <button class="btn btn-nv" type="submit">
+                                <?= e(__('admin.certificates.eligibility.grant')) ?>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+        <?php endif; ?>
 
         <div class="admin-certificates"
              id="admin-certificates"
@@ -150,7 +292,7 @@ $baseUrl = url('admin/certificates');
                                     <?php $valid = (string) $certificate['status'] === 'valid'; ?>
                                     <tr class="admin-certificate-row" data-certificate-id="<?= (int) $certificate['id'] ?>">
                                         <td data-label="<?= e(__('admin.certificates.columns.number')) ?>">
-                                            <strong class="admin-certificate-number" dir="ltr" lang="en"><?= e((string) $certificate['number']) ?></strong>
+                                            <strong class="admin-certificate-number" dir="ltr"><?= e((string) $certificate['number']) ?></strong>
                                         </td>
                                         <td data-label="<?= e(__('admin.certificates.columns.student')) ?>">
                                             <span class="admin-certificate-student"><?= e((string) $certificate['student_name']) ?></span>
@@ -244,7 +386,7 @@ $baseUrl = url('admin/certificates');
                 <dl class="admin-certificate-detail-grid" data-detail-content hidden>
                     <div>
                         <dt><?= e(__('admin.certificates.details.number')) ?></dt>
-                        <dd data-detail="number" dir="ltr" lang="en"></dd>
+                        <dd data-detail="number" dir="ltr"></dd>
                     </div>
                     <div>
                         <dt><?= e(__('admin.certificates.details.student')) ?></dt>

@@ -21,8 +21,8 @@ final class Notifications
     }
 
     /**
-     * @param array<string, string|int|array{ar?: string, en?: string}> $titleParams
-     * @param array<string, string|int|array{ar?: string, en?: string}> $bodyParams
+     * @param array<string, string|int> $titleParams
+     * @param array<string, string|int> $bodyParams
      */
     public static function notify(
         int $userId,
@@ -39,29 +39,19 @@ final class Notifications
         }
 
         try {
-            $title = [
-                'ar' => \App\Core\Lang::line($titleKey, self::localeParams($titleParams, 'ar'), 'ar'),
-                'en' => \App\Core\Lang::line($titleKey, self::localeParams($titleParams, 'en'), 'en'),
-            ];
-            $body = $bodyKey !== ''
-                ? [
-                    'ar' => \App\Core\Lang::line($bodyKey, self::localeParams($bodyParams, 'ar'), 'ar'),
-                    'en' => \App\Core\Lang::line($bodyKey, self::localeParams($bodyParams, 'en'), 'en'),
-                ]
-                : ['ar' => '', 'en' => ''];
+            $title = \App\Core\Lang::line($titleKey, $titleParams);
+            $body  = $bodyKey !== '' ? \App\Core\Lang::line($bodyKey, $bodyParams) : '';
 
             Database::execute(
                 'INSERT INTO nv_notifications
-                    (user_id, type, title_ar, title_en, body_ar, body_en, url, dedupe_key)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (user_id, type, title_ar, body_ar, url, dedupe_key)
+                 VALUES (?, ?, ?, ?, ?, ?)
                  ON DUPLICATE KEY UPDATE id = id',
                 [
                     $userId,
                     mb_substr($type, 0, 40),
-                    mb_substr($title['ar'], 0, 191),
-                    mb_substr($title['en'], 0, 191),
-                    mb_substr($body['ar'], 0, 500),
-                    mb_substr($body['en'], 0, 500),
+                    mb_substr($title, 0, 191),
+                    mb_substr($body, 0, 500),
                     mb_substr($url, 0, 255),
                     $dedupeKey !== null ? mb_substr($dedupeKey, 0, 120) : null,
                 ]
@@ -80,32 +70,11 @@ final class Notifications
     }
 
     /**
-     * Resolve parameters that may carry both Arabic and English variants.
-     *
-     * @param array<string, string|int|array{ar?: string, en?: string}> $params
-     * @return array<string, string|int>
-     */
-    private static function localeParams(array $params, string $locale): array
-    {
-        $resolved = [];
-
-        foreach ($params as $key => $value) {
-            if (is_array($value)) {
-                $value = $value[$locale] ?? $value['ar'] ?? $value['en'] ?? '';
-            }
-
-            $resolved[$key] = $value;
-        }
-
-        return $resolved;
-    }
-
-    /**
      * Notify every actively enrolled student of a course.
      */
     /**
-     * @param array<string, string|int|array{ar?: string, en?: string}> $titleParams
-     * @param array<string, string|int|array{ar?: string, en?: string}> $bodyParams
+     * @param array<string, string|int> $titleParams
+     * @param array<string, string|int> $bodyParams
      */
     public static function notifyCourse(
         int $courseId,
@@ -173,7 +142,7 @@ final class Notifications
             $offset = ($page - 1) * $perPage;
 
             $items = Database::fetchAll(
-                'SELECT id, type, title_ar, title_en, body_ar, body_en, url, read_at, created_at
+                'SELECT id, type, title_ar, body_ar, url, read_at, created_at
                  FROM nv_notifications
                  WHERE user_id = ?
                  ORDER BY created_at DESC, id DESC
@@ -206,7 +175,7 @@ final class Notifications
 
         try {
             return Database::fetchAll(
-                'SELECT id, type, title_ar, title_en, body_ar, body_en, url, read_at, created_at
+                'SELECT id, type, title_ar, body_ar, url, read_at, created_at
                  FROM nv_notifications
                  WHERE user_id = ?
                  ORDER BY (read_at IS NULL) DESC, created_at DESC, id DESC

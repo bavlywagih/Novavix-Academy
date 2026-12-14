@@ -13,9 +13,7 @@ $pageUrl = static fn (int $page): string => url('admin/reviews') . '?' . http_bu
     'page'   => $page,
 ]);
 $localized = static function (array $row): string {
-    return (string) (locale() === 'ar'
-        ? ($row['title_ar'] ?? '')
-        : (($row['title_en'] ?? '') !== '' ? $row['title_en'] : ($row['title_ar'] ?? '')));
+    return (string) ($row['title_ar'] ?? '');
 };
 $tabs = ['all' => 'phase14.admin.filters.all', 'published' => 'phase14.admin.filters.published', 'hidden' => 'phase14.admin.filters.hidden'];
 ?>
@@ -58,6 +56,7 @@ $tabs = ['all' => 'phase14.admin.filters.all', 'published' => 'phase14.admin.fil
                                 <th scope="col"><?= e(__('phase14.admin.review.student')) ?></th>
                                 <th scope="col"><?= e(__('phase14.admin.review.rating')) ?></th>
                                 <th scope="col"><?= e(__('phase14.admin.review.body')) ?></th>
+                                <th scope="col"><?= e(__('phase21.reviews.reply_column')) ?></th>
                                 <th scope="col"><?= e(__('phase14.admin.review.reports')) ?></th>
                                 <th scope="col"><?= e(__('phase14.admin.review.status')) ?></th>
                                 <th scope="col"><?= e(__('phase14.admin.review.actions')) ?></th>
@@ -75,6 +74,49 @@ $tabs = ['all' => 'phase14.admin.filters.all', 'published' => 'phase14.admin.fil
                                     <td><?= e(trim((string) $item['first_name'] . ' ' . (string) $item['last_name'])) ?></td>
                                     <td><span class="review-stars" aria-label="<?= e((string) (int) $item['rating']) ?>"><?= str_repeat('★', max(1, min(5, (int) $item['rating']))) ?></span></td>
                                     <td class="admin-review-body"><?= e(mb_strimwidth((string) ($item['body'] ?? ''), 0, 160, '…')) ?></td>
+                                    <td class="admin-review-reply">
+                                        <?php
+                                        $reply = is_array($item['reply'] ?? null) ? $item['reply'] : null;
+                                        ?>
+                                        <?php if ($reply !== null): ?>
+                                            <p class="admin-reply-text"><?= e(mb_strimwidth((string) $reply['body'], 0, 140, '…')) ?></p>
+                                        <?php endif; ?>
+                                        <details class="admin-reply-editor"<?= $reply === null ? '' : ' open' ?>>
+                                            <summary><?= e($reply === null
+                                                ? __('phase21.reviews.reply_write')
+                                                : __('phase21.reviews.reply_edit')) ?></summary>
+                                            <form method="post" action="<?= e(url('reviews/' . (int) $item['id'] . '/reply')) ?>"
+                                                  data-guard-submit>
+                                                <?= csrf_field() ?>
+                                                <input type="hidden" name="from" value="admin">
+                                                <label class="visually-hidden" for="admin-reply-<?= (int) $item['id'] ?>">
+                                                    <?= e(__('phase21.reviews.reply_label')) ?>
+                                                </label>
+                                                <textarea class="form-control form-control-sm" id="admin-reply-<?= (int) $item['id'] ?>"
+                                                          name="body" rows="2" maxlength="1000" required
+                                                          placeholder="<?= e(__('phase21.reviews.reply_placeholder')) ?>"><?= e((string) ($reply['body'] ?? '')) ?></textarea>
+                                                <span class="admin-reply-actions">
+                                                    <button class="btn btn-nv btn-sm" type="submit">
+                                                        <?= e(__('phase21.reviews.reply_save')) ?>
+                                                    </button>
+                                                    <?php if ($reply !== null): ?>
+                                                        <button class="btn btn-ghost btn-sm is-danger" type="submit"
+                                                                form="admin-reply-delete-<?= (int) $item['id'] ?>">
+                                                            <?= e(__('phase21.reviews.reply_delete')) ?>
+                                                        </button>
+                                                    <?php endif; ?>
+                                                </span>
+                                            </form>
+                                            <?php if ($reply !== null): ?>
+                                                <form id="admin-reply-delete-<?= (int) $item['id'] ?>" method="post"
+                                                      action="<?= e(url('reviews/' . (int) $item['id'] . '/reply/delete')) ?>"
+                                                      data-confirm="<?= e(__('phase21.reviews.reply_delete_confirm')) ?>">
+                                                    <?= csrf_field() ?>
+                                                    <input type="hidden" name="from" value="admin">
+                                                </form>
+                                            <?php endif; ?>
+                                        </details>
+                                    </td>
                                     <td><?= e((string) (int) ($item['reports'] ?? 0)) ?></td>
                                     <td>
                                         <span class="badge-nv <?= (string) $item['status'] === 'published' ? 'ok' : 'warn' ?>">

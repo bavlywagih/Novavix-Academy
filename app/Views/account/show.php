@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /** @var array<string, mixed> $user */
-/** @var array{name: string, label_ar: string, label_en: string} $role */
+/** @var array{name: string, label_ar: string} $role */
 /** @var string $roleLabel */
 /** @var string $statusLabel */
 /** @var array<string, string> $old */

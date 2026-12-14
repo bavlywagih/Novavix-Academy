@@ -165,7 +165,7 @@ final class CourseMedia
      * @param array<string, mixed> $file
      * @return array<string, mixed>
      */
-    public static function storeLessonFile(array $file, int $courseId, int $lessonId): array
+    public static function storeLessonFile(array $file, int $courseId, int $lessonId, bool $trusted = false): array
     {
         if ($courseId <= 0 || $lessonId <= 0) {
             return self::failure('invalid_target');
@@ -201,7 +201,8 @@ final class CourseMedia
             return self::storeVideo(
                 $file,
                 'courses/' . $courseId . '/lessons/' . $lessonId . '/videos',
-                $mime
+                $mime,
+                $trusted
             );
         }
 
@@ -432,9 +433,14 @@ final class CourseMedia
      * @param array<string, mixed> $file
      * @return array<string, mixed>
      */
-    private static function storeVideo(array $file, string $directory, string $mime): array
+    private static function storeVideo(array $file, string $directory, string $mime, bool $trusted = false): array
     {
-        $upload = self::validateUpload($file, 'uploads.max_video_mb', 40);
+        $upload = self::validateUpload(
+            $file,
+            $trusted ? 'uploads.max_chunked_video_mb' : 'uploads.max_video_mb',
+            $trusted ? 200 : 40,
+            $trusted
+        );
 
         if (($upload['ok'] ?? false) !== true) {
             return $upload;
@@ -536,7 +542,7 @@ final class CourseMedia
      * @param array<string, mixed> $file
      * @return array<string, mixed>
      */
-    private static function validateUpload(array $file, string $maxKey, int $defaultMb): array
+    private static function validateUpload(array $file, string $maxKey, int $defaultMb, bool $trusted = false): array
     {
         $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
 
@@ -552,7 +558,7 @@ final class CourseMedia
             return self::failure('upload_failed');
         }
 
-        if (!self::isTrustedUpload($path)) {
+        if (!self::isTrustedUpload($path, $trusted)) {
             return self::failure('upload_failed');
         }
 
@@ -582,9 +588,13 @@ final class CourseMedia
         ];
     }
 
-    private static function isTrustedUpload(string $path): bool
+    private static function isTrustedUpload(string $path, bool $trusted = false): bool
     {
         if (is_uploaded_file($path)) {
+            return true;
+        }
+
+        if ($trusted && is_file($path)) {
             return true;
         }
 

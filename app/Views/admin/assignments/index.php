@@ -10,18 +10,8 @@ declare(strict_types=1);
 /** @var array{type: string, key: string, replace: array<string, string|int>}|null $flash */
 /** @var bool $canManage */
 
-$title = static function (array $row): string {
-    $ar = (string) ($row['title_ar'] ?? '');
-    $en = (string) ($row['title_en'] ?? '');
-
-    return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-};
-$courseTitle = static function (array $row): string {
-    $ar = (string) ($row['course_title_ar'] ?? '');
-    $en = (string) ($row['course_title_en'] ?? '');
-
-    return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-};
+$title = static fn (array $row): string => (string) ($row['title_ar'] ?? '');
+$courseTitle = static fn (array $row): string => (string) ($row['course_title_ar'] ?? '');
 $fmtDate = static function ($value): string {
     if ($value === null || $value === '') {
         return '';
@@ -111,18 +101,6 @@ $hasErrors = $errors !== [];
                         </div>
 
                         <div class="field-nv">
-                            <label for="admin-assignment-title-en"><?= e(__('admin.assignments.form.title_en')) ?></label>
-                            <input type="text"
-                                   id="admin-assignment-title-en"
-                                   name="title_en"
-                                   maxlength="160"
-                                   value="<?= e($oldValue('title_en')) ?>">
-                            <?php if (isset($errors['title_en'])): ?>
-                                <span class="field-error" role="alert"><?= e($errors['title_en']) ?></span>
-                            <?php endif; ?>
-                        </div>
-
-                        <div class="field-nv">
                             <label for="admin-assignment-max-score"><?= e(__('admin.assignments.form.max_score')) ?></label>
                             <input type="text"
                                    id="admin-assignment-max-score"
@@ -158,13 +136,6 @@ $hasErrors = $errors !== [];
                         <?php if (isset($errors['instructions_ar'])): ?>
                             <span class="field-error" role="alert"><?= e($errors['instructions_ar']) ?></span>
                         <?php endif; ?>
-                    </div>
-
-                    <div class="field-nv">
-                        <label for="admin-assignment-instructions-en"><?= e(__('admin.assignments.form.instructions_en')) ?></label>
-                        <textarea id="admin-assignment-instructions-en"
-                                  name="instructions_en"
-                                  rows="4"><?= e($oldValue('instructions_en')) ?></textarea>
                     </div>
 
                     <label class="check-nv">

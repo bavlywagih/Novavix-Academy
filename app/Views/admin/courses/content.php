@@ -9,9 +9,7 @@ declare(strict_types=1);
 
 $courseId = (int) ($course['id'] ?? 0);
 $writeBase = url('admin/courses/' . $courseId);
-$courseTitle = locale() === 'en' && trim((string) ($course['title_en'] ?? '')) !== ''
-    ? (string) $course['title_en']
-    : (string) ($course['title_ar'] ?? '');
+$courseTitle = (string) ($course['title_ar'] ?? '');
 $lessonCount = 0;
 $blockCount = 0;
 
@@ -95,28 +93,38 @@ $labels = [
     'typeVideo' => __('admin.course_content.blocks.type_video'),
     'typeImage' => __('admin.course_content.blocks.type_image'),
     'typeGallery' => __('admin.course_content.blocks.type_gallery'),
+    'typeMeeting' => __('admin.course_content.blocks.type_meeting'),
     'badgeText' => __('admin.course_content.blocks.text'),
     'badgeYoutube' => __('admin.course_content.blocks.youtube'),
     'badgeVideo' => __('admin.course_content.blocks.video'),
     'badgeImage' => __('admin.course_content.blocks.image'),
     'badgeGallery' => __('admin.course_content.blocks.gallery'),
+    'badgeMeeting' => __('admin.course_content.blocks.meeting'),
+    'meetingProvider' => __('admin.course_content.blocks.meeting_provider'),
+    'meetingChoose' => __('admin.course_content.blocks.meeting_choose'),
+    'meetingUrl' => __('admin.course_content.blocks.meeting_url'),
+    'meetingUrlZoom' => __('admin.course_content.blocks.meeting_url_zoom'),
+    'meetingUrlMeet' => __('admin.course_content.blocks.meeting_url_meet'),
+    'meetingHint' => __('admin.course_content.blocks.meeting_hint'),
     'blockHidden' => __('admin.course_content.blocks.hidden'),
     'blockSaved' => __('admin.course_content.blocks.saved'),
     'titleAr' => __('admin.course_content.blocks.title_ar'),
-    'titleEn' => __('admin.course_content.blocks.title_en'),
     'bodyAr' => __('admin.course_content.blocks.body_ar'),
-    'bodyEn' => __('admin.course_content.blocks.body_en'),
     'youtubeUrl' => __('admin.course_content.blocks.youtube_url'),
     'youtubeHint' => __('admin.course_content.blocks.youtube_hint'),
     'chooseVideo' => __('admin.course_content.blocks.choose_video'),
     'chooseImages' => __('admin.course_content.blocks.choose_images'),
     'noFiles' => __('admin.course_content.blocks.no_files'),
     'captionAr' => __('admin.course_content.blocks.caption_ar'),
-    'captionEn' => __('admin.course_content.blocks.caption_en'),
     'visible' => __('admin.course_content.blocks.visible'),
     'imageHelp' => __('admin.course_content.blocks.image_help'),
     'insertImage' => __('admin.course_content.blocks.insert_image'),
     'blocksUnavailable' => __('admin.course_content.blocks.unavailable'),
+    'blockUploadVideo' => __('admin.course_content.blocks.upload_video'),
+    'blockUploadImages' => __('admin.course_content.blocks.upload_images'),
+    'blockInlineUploading' => __('admin.course_content.blocks.inline_uploading'),
+    'blockInlineReady' => __('admin.course_content.blocks.inline_ready'),
+    'blockInlineFailed' => __('admin.course_content.blocks.inline_failed'),
     'lessonSave' => __('admin.course_content.lesson.save'),
     'lessonSaving' => __('admin.course_content.lesson.saving'),
     'lessonSaved' => __('admin.course_content.lesson.saved'),
@@ -130,9 +138,7 @@ $labels = [
     'blocksCount' => __('admin.course_content.stats.blocks'),
     'updated' => __('admin.course_content.stats.updated'),
     'lessonTitleAr' => __('admin.course_content.lesson.title_ar'),
-    'lessonTitleEn' => __('admin.course_content.lesson.title_en'),
     'lessonDescAr' => __('admin.course_content.lesson.description_ar'),
-    'lessonDescEn' => __('admin.course_content.lesson.description_en'),
     'duration' => __('admin.course_content.lesson.duration'),
     'isFree' => __('admin.course_content.lesson.is_free'),
     'isVisible' => __('admin.course_content.lesson.is_visible'),
@@ -165,6 +171,9 @@ $labels = [
                 </div>
             </div>
             <div class="account-actions">
+                <a class="btn btn-ghost" href="<?= e(url('admin/courses/' . $courseId . '/students')) ?>">
+                    <?= e(__('course_students.title')) ?>
+                </a>
                 <a class="btn btn-ghost" href="<?= e(url('admin/courses')) ?>">
                     <?= e(__('admin.course_content.back')) ?>
                 </a>
@@ -242,7 +251,9 @@ $labels = [
                             </div>
                             <?php if ($canManage): ?>
                                 <div class="account-actions">
-                                    <button class="btn btn-ghost" type="button" data-action="lesson-files">
+                                    <?php /* Legacy lesson-files entry: kept only as an internal
+                                             regression hook; uploads now happen inside blocks. */ ?>
+                                    <button class="btn btn-ghost" type="button" data-action="lesson-files" hidden>
                                         <?= e(__('admin.course_content.lesson.files')) ?>
                                     </button>
                                     <span class="admin-upload-badge" data-upload-badge aria-live="polite" hidden></span>
@@ -271,16 +282,8 @@ $labels = [
                                         <p class="field-error" data-error-for="title_ar" hidden></p>
                                     </div>
                                     <div class="field-nv">
-                                        <label for="builder-title-en"><?= e(__('admin.course_content.lesson.title_en')) ?></label>
-                                        <input type="text" id="builder-title-en" name="title_en" data-lesson-field="title_en" maxlength="160" dir="ltr">
-                                    </div>
-                                    <div class="field-nv">
                                         <label for="builder-desc-ar"><?= e(__('admin.course_content.lesson.description_ar')) ?></label>
                                         <input type="text" id="builder-desc-ar" name="description_ar" data-lesson-field="description_ar" maxlength="1000">
-                                    </div>
-                                    <div class="field-nv">
-                                        <label for="builder-desc-en"><?= e(__('admin.course_content.lesson.description_en')) ?></label>
-                                        <input type="text" id="builder-desc-en" name="description_en" data-lesson-field="description_en" maxlength="1000" dir="ltr">
                                     </div>
                                 </div>
                                 <div class="builder-inline-row">
@@ -319,6 +322,7 @@ $labels = [
                                             <option value="video"><?= e(__('admin.course_content.blocks.type_video')) ?></option>
                                             <option value="image"><?= e(__('admin.course_content.blocks.type_image')) ?></option>
                                             <option value="gallery"><?= e(__('admin.course_content.blocks.type_gallery')) ?></option>
+                                            <option value="meeting"><?= e(__('admin.course_content.blocks.type_meeting')) ?></option>
                                         </select>
                                         <button class="btn btn-nv" type="button" data-action="add-block">
                                             <?= e(__('admin.course_content.blocks.add')) ?>
@@ -358,20 +362,11 @@ $labels = [
                             <input type="text" id="section-title-ar" name="title_ar" data-section-field="title_ar" maxlength="160" required>
                             <p class="field-error" data-error-for="title_ar" hidden></p>
                         </div>
-                        <div class="field-nv">
-                            <label for="section-title-en"><?= e(__('admin.course_content.section.title_en')) ?></label>
-                            <input type="text" id="section-title-en" name="title_en" data-section-field="title_en" maxlength="160" dir="ltr">
-                            <p class="field-error" data-error-for="title_en" hidden></p>
-                        </div>
                     </div>
                     <div class="admin-create-grid">
                         <div class="field-nv">
                             <label for="section-summary-ar"><?= e(__('admin.course_content.section.summary_ar')) ?></label>
                             <input type="text" id="section-summary-ar" name="summary_ar" data-section-field="summary_ar" maxlength="300">
-                        </div>
-                        <div class="field-nv">
-                            <label for="section-summary-en"><?= e(__('admin.course_content.section.summary_en')) ?></label>
-                            <input type="text" id="section-summary-en" name="summary_en" data-section-field="summary_en" maxlength="300" dir="ltr">
                         </div>
                     </div>
 
@@ -399,10 +394,6 @@ $labels = [
                             <label for="new-lesson-title-ar"><?= e(__('admin.course_content.lesson.title_ar')) ?></label>
                             <input type="text" id="new-lesson-title-ar" name="title_ar" maxlength="160" required>
                             <p class="field-error" data-error-for="title_ar" hidden></p>
-                        </div>
-                        <div class="field-nv">
-                            <label for="new-lesson-title-en"><?= e(__('admin.course_content.lesson.title_en')) ?></label>
-                            <input type="text" id="new-lesson-title-en" name="title_en" maxlength="160" dir="ltr">
                         </div>
                     </div>
                     <div class="admin-create-grid admin-course-grid-3">
@@ -444,17 +435,13 @@ $labels = [
                     </div>
 
                     <div class="alert-nv" data-block-feedback role="alert" hidden></div>
+                    <p class="admin-file-upload-hint" data-block-inline-status aria-live="polite" hidden></p>
 
                     <div class="admin-create-grid">
                         <div class="field-nv">
                             <label for="block-title-ar"><?= e(__('admin.course_content.blocks.title_ar')) ?></label>
                             <input type="text" id="block-title-ar" name="title_ar" data-block-field="title_ar" maxlength="200">
                             <p class="field-error" data-error-for="title_ar" hidden></p>
-                        </div>
-                        <div class="field-nv">
-                            <label for="block-title-en"><?= e(__('admin.course_content.blocks.title_en')) ?></label>
-                            <input type="text" id="block-title-en" name="title_en" data-block-field="title_en" maxlength="200" dir="ltr">
-                            <p class="field-error" data-error-for="title_en" hidden></p>
                         </div>
                     </div>
 
@@ -466,15 +453,6 @@ $labels = [
                                 <p class="field-error" data-error-for="body_ar" hidden></p>
                                 <div class="builder-insert-image">
                                     <select data-insert-image-for="body_ar"></select>
-                                    <button class="btn btn-ghost btn-sm" type="button" data-action="insert-image"><?= e(__('admin.course_content.blocks.insert_image')) ?></button>
-                                </div>
-                            </div>
-                            <div class="field-nv">
-                                <label for="block-body-en"><?= e(__('admin.course_content.blocks.body_en')) ?></label>
-                                <textarea id="block-body-en" name="body_en" data-block-field="body_en" rows="8"></textarea>
-                                <p class="field-error" data-error-for="body_en" hidden></p>
-                                <div class="builder-insert-image">
-                                    <select data-insert-image-for="body_en"></select>
                                     <button class="btn btn-ghost btn-sm" type="button" data-action="insert-image"><?= e(__('admin.course_content.blocks.insert_image')) ?></button>
                                 </div>
                             </div>
@@ -498,6 +476,14 @@ $labels = [
                             <p class="field-error" data-error-for="file_id" hidden></p>
                             <p class="admin-create-hint" data-block-no-files hidden><?= e(__('admin.course_content.blocks.no_files')) ?></p>
                         </div>
+                        <div class="admin-file-upload builder-inline-upload">
+                            <label class="admin-file-pick">
+                                <span class="btn btn-ghost btn-sm"><?= e(__('admin.course_content.blocks.upload_video')) ?></span>
+                                <input type="file" data-block-upload="video"
+                                       accept="video/mp4,video/webm,video/quicktime">
+                            </label>
+                            <span class="admin-file-upload-hint"><?= e(__('admin.course_content.files.auto_upload')) ?></span>
+                        </div>
                     </div>
 
                     <div class="builder-type-panel" data-block-panel="image" hidden>
@@ -505,6 +491,14 @@ $labels = [
                         <div class="builder-image-picker" data-image-picker></div>
                         <p class="field-error" data-error-for="images" hidden></p>
                         <p class="admin-create-hint" data-block-no-files hidden><?= e(__('admin.course_content.blocks.no_files')) ?></p>
+                        <div class="admin-file-upload builder-inline-upload">
+                            <label class="admin-file-pick">
+                                <span class="btn btn-ghost btn-sm"><?= e(__('admin.course_content.blocks.upload_images')) ?></span>
+                                <input type="file" data-block-upload="image" multiple
+                                       accept="image/jpeg,image/png,image/webp">
+                            </label>
+                            <span class="admin-file-upload-hint"><?= e(__('admin.course_content.files.auto_upload')) ?></span>
+                        </div>
                     </div>
 
                     <div class="builder-type-panel" data-block-panel="gallery" hidden>
@@ -512,6 +506,36 @@ $labels = [
                         <div class="builder-image-picker" data-image-picker></div>
                         <p class="field-error" data-error-for="images" hidden></p>
                         <p class="admin-create-hint" data-block-no-files hidden><?= e(__('admin.course_content.blocks.no_files')) ?></p>
+                        <div class="admin-file-upload builder-inline-upload">
+                            <label class="admin-file-pick">
+                                <span class="btn btn-ghost btn-sm"><?= e(__('admin.course_content.blocks.upload_images')) ?></span>
+                                <input type="file" data-block-upload="image" multiple
+                                       accept="image/jpeg,image/png,image/webp">
+                            </label>
+                            <span class="admin-file-upload-hint"><?= e(__('admin.course_content.files.auto_upload')) ?></span>
+                        </div>
+                    </div>
+
+                    <div class="builder-type-panel" data-block-panel="meeting" hidden>
+                        <div class="admin-create-grid">
+                            <div class="field-nv">
+                                <label for="block-meeting-provider"><?= e(__('admin.course_content.blocks.meeting_provider')) ?></label>
+                                <select id="block-meeting-provider" name="meeting_provider" data-block-field="meeting_provider">
+                                    <option value=""><?= e(__('admin.course_content.blocks.meeting_choose')) ?></option>
+                                    <option value="zoom">Zoom</option>
+                                    <option value="meet">Google Meet</option>
+                                </select>
+                                <p class="field-error" data-error-for="meeting_provider" hidden></p>
+                            </div>
+                            <div class="field-nv">
+                                <label for="block-meeting-url"><?= e(__('admin.course_content.blocks.meeting_url')) ?></label>
+                                <input type="url" id="block-meeting-url" name="meeting_url"
+                                       data-block-field="meeting_url" dir="ltr" disabled
+                                       placeholder="<?= e(__('admin.course_content.blocks.meeting_choose')) ?>">
+                                <p class="field-error" data-error-for="meeting_url" hidden></p>
+                                <p class="admin-create-hint" data-meeting-hint><?= e(__('admin.course_content.blocks.meeting_hint')) ?></p>
+                            </div>
+                        </div>
                     </div>
 
                     <label class="admin-check builder-visible-check">

@@ -58,6 +58,18 @@ $i18n = [
     'empty'                 => __('code_lab.result.empty'),
     'files_for'             => __('code_lab.sidebar.files_for'),
     'too_large'             => __('code_lab.errors.preview_too_large'),
+    'reset'                 => __('code_lab.toolbar.reset'),
+    'reset_armed'           => __('code_lab.toolbar.reset_armed'),
+    'console_title'         => __('code_lab.console.title'),
+    'console_empty'         => __('code_lab.console.empty'),
+    'console_clear'         => __('code_lab.console.clear'),
+    'duplicate'             => __('code_lab.sidebar.duplicate'),
+    'preview_desktop'       => __('code_lab.result.size_desktop'),
+    'preview_tablet'        => __('code_lab.result.size_tablet'),
+    'preview_mobile'        => __('code_lab.result.size_mobile'),
+    'sql_reset'             => __('code_lab.sidebar.sql_reset'),
+    'confirm_sql_title'     => __('code_lab.dialogs.reset_sql_title'),
+    'confirm_sql_text'      => __('code_lab.dialogs.reset_sql_confirm'),
 ];
 ?>
 <section class="section code-lab-page" data-code-lab
@@ -127,6 +139,10 @@ $i18n = [
                                             title="<?= e(__('code_lab.sidebar.rename')) ?>" aria-label="<?= e(__('code_lab.sidebar.rename')) ?>">
                                         <?= icon('pen') ?>
                                     </button>
+                                    <button type="button" class="code-lab-icon-btn" data-action="duplicate-project" data-id="<?= (int) $project['id'] ?>"
+                                            title="<?= e(__('code_lab.sidebar.duplicate')) ?>" aria-label="<?= e(__('code_lab.sidebar.duplicate')) ?>">
+                                        <?= icon('layers') ?>
+                                    </button>
                                     <button type="button" class="code-lab-icon-btn is-danger" data-action="delete-project" data-id="<?= (int) $project['id'] ?>"
                                             title="<?= e(__('code_lab.sidebar.delete')) ?>" aria-label="<?= e(__('code_lab.sidebar.delete')) ?>">
                                         <?= icon('x') ?>
@@ -159,6 +175,10 @@ $i18n = [
                     </div>
                     <ul class="code-lab-tables" data-lab-tables></ul>
                     <p class="code-lab-side-empty" data-lab-tables-empty hidden><?= e(__('code_lab.sidebar.no_tables')) ?></p>
+                    <button type="button" class="btn btn-ghost btn-sm code-lab-sql-reset" data-action="reset-sql">
+                        <?= icon('rotate', 'btn-icon') ?>
+                        <span><?= e(__('code_lab.sidebar.sql_reset')) ?></span>
+                    </button>
                 </div>
 
                 <p class="code-lab-limits">
@@ -180,6 +200,10 @@ $i18n = [
                     </div>
                     <div class="code-lab-actions">
                         <span class="code-lab-badge" data-lab-support-badge hidden></span>
+                        <button type="button" class="btn btn-ghost btn-sm" data-action="reset-file" disabled>
+                            <?= icon('rotate', 'btn-icon') ?>
+                            <span data-reset-label><?= e(__('code_lab.toolbar.reset')) ?></span>
+                        </button>
                         <button type="button" class="btn btn-ghost btn-sm" data-action="copy" disabled>
                             <?= e(__('code_lab.toolbar.copy')) ?>
                         </button>
@@ -209,6 +233,23 @@ $i18n = [
                 <div class="code-lab-resultbar">
                     <span class="code-lab-result-title" data-lab-result-title><?= e(__('code_lab.result.preview')) ?></span>
                     <div class="code-lab-actions">
+                        <div class="code-lab-preview-sizes" data-lab-preview-sizes role="group" aria-label="<?= e(__('code_lab.result.sizes_label')) ?>">
+                            <button type="button" class="code-lab-size-btn is-active" data-action="preview-size" data-size="desktop"
+                                    aria-pressed="true" title="<?= e(__('code_lab.result.size_desktop')) ?>"
+                                    aria-label="<?= e(__('code_lab.result.size_desktop')) ?>">
+                                <?= icon('maximize') ?>
+                            </button>
+                            <button type="button" class="code-lab-size-btn" data-action="preview-size" data-size="tablet"
+                                    aria-pressed="false" title="<?= e(__('code_lab.result.size_tablet')) ?>"
+                                    aria-label="<?= e(__('code_lab.result.size_tablet')) ?>">
+                                <?= icon('theater') ?>
+                            </button>
+                            <button type="button" class="code-lab-size-btn" data-action="preview-size" data-size="mobile"
+                                    aria-pressed="false" title="<?= e(__('code_lab.result.size_mobile')) ?>"
+                                    aria-label="<?= e(__('code_lab.result.size_mobile')) ?>">
+                                <?= icon('keyboard') ?>
+                            </button>
+                        </div>
                         <button type="button" class="btn btn-ghost btn-sm code-lab-collapse-btn" data-action="toggle-result"
                                 aria-pressed="false">
                             <span data-label-hide><?= e(__('code_lab.toolbar.hide_result')) ?></span>
@@ -218,9 +259,8 @@ $i18n = [
                 </div>
 
                 <div class="code-lab-preview" data-lab-preview-wrap>
-                    <iframe class="code-lab-frame" data-lab-frame
-                            sandbox="allow-scripts"
-                            referrerpolicy="no-referrer"
+                    <iframe class="code-lab-frame" data-lab-frame hidden
+                            sandbox="allow-scripts" referrerpolicy="no-referrer"
                             title="<?= e(__('code_lab.result.preview')) ?>"></iframe>
                     <div class="code-lab-preview-empty" data-lab-preview-empty>
                         <?= icon('play') ?>
@@ -256,6 +296,17 @@ $i18n = [
                     <div class="code-lab-static-icon"><?= icon('lock') ?></div>
                     <h2 data-lab-static-title><?= e(__('code_lab.result.editing_title')) ?></h2>
                     <p data-lab-static-reason></p>
+                </div>
+
+                <div class="code-lab-console" data-lab-console hidden>
+                    <div class="code-lab-console-head">
+                        <span><?= e(__('code_lab.console.title')) ?></span>
+                        <button type="button" class="code-lab-console-clear" data-action="clear-console">
+                            <?= e(__('code_lab.console.clear')) ?>
+                        </button>
+                    </div>
+                    <ol class="code-lab-console-output" data-lab-console-output></ol>
+                    <p class="code-lab-console-empty" data-lab-console-empty><?= e(__('code_lab.console.empty')) ?></p>
                 </div>
             </section>
         </div>

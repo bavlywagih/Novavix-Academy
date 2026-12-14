@@ -27,10 +27,17 @@
     var progressCount = root.querySelector('[data-lesson-progress-count]');
     var progressBar = root.querySelector('.lesson-progress .student-progress');
 
+    var watchLine = root.querySelector('[data-lesson-watch-current]');
+    var watchText = root.querySelector('[data-lesson-watch-text]');
+    var watchBar = root.querySelector('.lesson-watch-bar');
+
     var busy = false;
     var lastSaved = -1;
     var lastSavedAt = 0;
     var lastKnown = 0;
+    var seekGuardUntil = 0;
+    var seekTarget = null;
+    var seekAt = 0;
 
     var courseId = parseInt(root.getAttribute('data-course-id'), 10) || 0;
     var lessonId = parseInt(root.getAttribute('data-lesson-id'), 10) || 0;
@@ -290,7 +297,7 @@
         }
     }
 
-    function applyCompleted(completed, progress) {
+    function applyCompleted(completed, progress, message) {
         root.setAttribute('data-completed', completed ? '1' : '0');
 
         if (button) {
@@ -310,9 +317,9 @@
 
         updateProgress(progress);
 
-        announce(completed
+        announce(message || (completed
             ? (root.getAttribute('data-toast-completed') || '')
-            : (root.getAttribute('data-toast-uncompleted') || ''));
+            : (root.getAttribute('data-toast-uncompleted') || '')));
     }
 
     /* Completion toggle. Failures leave the current state untouched. */
@@ -348,6 +355,15 @@
 
                     var data = payload.data || {};
                     applyCompleted(!!data.completed, data.progress);
+
+                    if (!next && watchLine) {
+                        // Un-completing a lesson re-states the watching rule.
+                        var rule = watchLine.querySelector('[data-lesson-watch-rule]');
+
+                        if (rule) {
+                            rule.hidden = false;
+                        }
+                    }
                 })
                 .catch(function () {
                     showError();
@@ -357,6 +373,17 @@
                     button.removeAttribute('aria-busy');
                 });
         });
+    }
+
+    /* Seeking is always allowed. The jump itself is not watching, but anything
+       played after the seek lands is counted from the seek target, so a student
+       who scrubs ahead and keeps watching earns normal progress. */
+    function markSeek(target) {
+        seekTarget = typeof target === 'number' && isFinite(target) && target >= 0
+            ? target
+            : null;
+        seekAt = Date.now();
+        seekGuardUntil = seekAt + 1500;
     }
 
     /* Position saving never interferes with playback. */
@@ -375,12 +402,55 @@
             return;
         }
 
+        var adapter = getActiveAdapter();
+        var watching = !!(adapter && typeof adapter.isPlaying === 'function' && adapter.isPlaying());
+        var mediaDuration = adapter && typeof adapter.getDuration === 'function'
+            ? adapter.getDuration()
+            : 0;
+        var now = Date.now();
+        var watched = 0;
+
+        if (watching && seekTarget !== null) {
+            var afterSeek = value - seekTarget;
+            var sinceSeek = (now - seekAt) / 1000;
+
+            /* Bank only playback after the seek target, never the skipped gap. */
+            if (afterSeek > 0 && sinceSeek > 0 && afterSeek <= sinceSeek * 2.5 + 2) {
+                watched = Math.max(0, Math.min(afterSeek, sinceSeek + 2, 30));
+            }
+        } else if (watching && lastSavedAt > 0 && now >= seekGuardUntil) {
+            var forward = value - Math.max(0, lastSaved);
+            var elapsed = (now - lastSavedAt) / 1000;
+
+            /* Real playback can move at most 2x the wall clock (plus jitter).
+               Anything faster is an unmarked jump and must not bank play time. */
+            if (forward > 0 && elapsed > 0 && forward <= elapsed * 2.5 + 2) {
+                watched = Math.max(0, Math.min(forward, elapsed + 2, 30));
+            }
+        }
+
+        /* The new position is the resume point either way. */
+        seekTarget = null;
+        seekAt = 0;
+        seekGuardUntil = 0;
         lastSaved = value;
-        lastSavedAt = Date.now();
+        lastSavedAt = now;
 
         var body = new FormData();
         body.append(csrfField, csrf);
         body.append('position', String(value));
+
+        if (adapter && adapter.mediaKey) {
+            body.append('media_key', adapter.mediaKey);
+        }
+
+        if (watched > 0) {
+            body.append('watched', String(Math.floor(watched)));
+        }
+
+        if (isFinite(mediaDuration) && mediaDuration > 0) {
+            body.append('duration', String(Math.floor(mediaDuration)));
+        }
 
         if (useBeacon && navigator.sendBeacon) {
             try {
@@ -397,8 +467,118 @@
                 credentials: 'same-origin',
                 keepalive: true,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            }).catch(function () {});
+            })
+                .then(function (response) {
+                    return response.status < 400 ? response.json() : null;
+                })
+                .then(applyWatch)
+                .catch(function () {});
         } catch (e) {}
+    }
+
+    /*
+     * Heartbeats carry the server-measured watching back to the UI. The playhead
+     * is never trusted for completion, so the only number displayed is the one
+     * computed from nv_lesson_watch.
+     */
+    function applyWatch(payload) {
+        if (!payload || payload.ok !== true) {
+            return;
+        }
+
+        var data = payload.data || {};
+
+        if (typeof data.watch_percent === 'number') {
+            setWatchPercent(lessonId, data.watch_percent);
+        }
+
+        if (data.auto_completed) {
+            applyCompleted(true, data.progress, root.getAttribute('data-toast-auto-completed') || '');
+            markLessonCompleted(lessonId);
+        }
+    }
+
+    function watchLabel(percent) {
+        var template = root.getAttribute('data-label-watch') || '';
+
+        return template.replace(':percent', String(percent));
+    }
+
+    /** Updates the current-lesson line and the matching sidebar meter. */
+    function setWatchPercent(id, percent) {
+        percent = Math.max(0, Math.min(100, parseInt(percent, 10) || 0));
+
+        if (id !== lessonId) {
+            var other = root.querySelector('[data-lesson-watch="' + id + '"]');
+
+            if (other) {
+                other.hidden = percent <= 0;
+                other.style.setProperty('--watch', percent + '%');
+                setMeter(other, percent, watchLabel(percent));
+            }
+
+            return;
+        }
+
+        if (watchLine) {
+            watchLine.hidden = percent <= 0;
+        }
+
+        if (watchText) {
+            watchText.textContent = watchLabel(percent);
+        }
+
+        if (watchBar) {
+            watchBar.style.setProperty('--watch', percent + '%');
+        }
+
+        var current = root.querySelector('[data-lesson-watch="' + lessonId + '"]');
+
+        if (current) {
+            current.hidden = percent <= 0;
+            current.style.setProperty('--watch', percent + '%');
+            setMeter(current, percent, watchLabel(percent));
+        }
+    }
+
+    function setMeter(scope, percent, label) {
+        var bar = scope.querySelector('.player-curriculum-watch-bar');
+        var value = scope.querySelector('.player-curriculum-watch-value');
+
+        if (bar) {
+            bar.setAttribute('aria-valuenow', String(percent));
+            bar.setAttribute('aria-label', label);
+        }
+
+        if (value) {
+            value.textContent = percent + '%';
+        }
+    }
+
+    /** The sidebar row of the current lesson adopts the completed state at once. */
+    function markLessonCompleted(id) {
+        var row = root.querySelector('[data-lesson-watch="' + id + '"]');
+
+        if (row) {
+            row.hidden = true;
+        }
+
+        var link = root.querySelector('.player-curriculum-lesson[data-lesson-id="' + id + '"]');
+
+        if (link) {
+            link.classList.add('is-completed');
+            var state = link.querySelector('.player-curriculum-state');
+
+            if (state) {
+                state.textContent = '✓';
+            }
+        }
+
+        var rule = watchLine ? watchLine.querySelector('[data-lesson-watch-rule]') : null;
+
+        if (rule) {
+            rule.hidden = true;
+        }
     }
 
     function formatTime(value) {
@@ -410,7 +590,7 @@
         var hours = Math.floor(total / 3600);
         var minutes = Math.floor((total % 3600) / 60);
         var seconds = total % 60;
-        var mm = hours > 0 ? ('0' + minutes).slice(-2) : String(minutes);
+        var mm = ('0' + minutes).slice(-2);
         var ss = ('0' + seconds).slice(-2);
 
         return (hours > 0 ? hours + ':' : '') + mm + ':' + ss;
@@ -826,10 +1006,41 @@
                 return;
             }
 
-            settings.speed = value;
-            saveSettings();
-            applyAllPlaybackSettings();
+            setPlaybackSpeed(value);
         });
+    }
+
+    /* The in-player rate button and the toolbar select share one setting. */
+    function paintRateLabels() {
+        Array.prototype.forEach.call(root.querySelectorAll('[data-nv-rate-label]'), function (node) {
+            node.textContent = String(settings.speed).replace('.', '\u066B') + '\u00D7';
+        });
+    }
+
+    function setPlaybackSpeed(value) {
+        if (RATES.indexOf(value) === -1) {
+            return;
+        }
+
+        settings.speed = value;
+        saveSettings();
+
+        if (speedSelect) {
+            speedSelect.value = String(value);
+        }
+
+        paintRateLabels();
+        applyAllPlaybackSettings();
+    }
+
+    function cyclePlaybackSpeed() {
+        var index = RATES.indexOf(settings.speed);
+
+        if (index === -1) {
+            index = RATES.indexOf(1);
+        }
+
+        setPlaybackSpeed(RATES[(index + 1) % RATES.length]);
     }
 
     if (endNext) {
@@ -1023,8 +1234,8 @@
     updateModeButtons();
     document.addEventListener('keydown', handleShortcut);
 
-    /* Uploaded video files. Every lesson video resumes once and reports its
-       position; multiple clips share the single save slot. */
+    /* Uploaded video files. Every lesson video keeps its own resume point; the
+       server position is only applied to the block that reported it. */
     var videos = root.querySelectorAll('video[data-player-video]');
 
     Array.prototype.forEach.call(videos, function (video, index) {
@@ -1032,12 +1243,15 @@
         var primary = video.hasAttribute('data-primary-media');
         var mediaKey = video.getAttribute('data-media-key') || ('lesson-' + index);
         var stored = readMediaPosition(mediaKey);
-        var resumeTarget = stored > 1 ? stored : start;
-        var wrapper = video.closest('.lesson-block-video') || video;
+        /* The server already capped this block's resume point at the percentage
+           the student actually watched, so it wins over a local jump cache. */
+        var resumeTarget = start > 1 ? start : (stored > 1 ? stored : 0);
+        var wrapper = video.closest('.nv-player') || video.closest('.lesson-block-video') || video;
         var lastLocalAt = 0;
 
         var adapter = {
             el: video,
+            mediaKey: mediaKey,
             setRate: function (rate) {
                 try {
                     video.playbackRate = rate;
@@ -1061,8 +1275,10 @@
                 if (!isFinite(video.duration) || video.duration <= 0) {
                     return;
                 }
+                var target = Math.max(0, Math.min(video.duration - 0.25, seconds));
+                markSeek(target);
                 try {
-                    video.currentTime = Math.max(0, Math.min(video.duration - 0.25, seconds));
+                    video.currentTime = target;
                 } catch (e) {}
             },
             toggle: function () {
@@ -1109,6 +1325,7 @@
                 && isFinite(video.duration)
                 && video.duration > 2
                 && resumeTarget < video.duration - 1) {
+                markSeek(resumeTarget);
                 try {
                     video.currentTime = resumeTarget;
                 } catch (e) {}
@@ -1254,9 +1471,34 @@
         var fullscreenBtn = el.querySelector('[data-nv-fullscreen]');
         var fullscreenIcon = el.querySelector('[data-nv-fullscreen-icon]');
         var errorEl = el.querySelector('[data-nv-error]');
+        var endedEl = el.querySelector('[data-nv-ended]');
+        var skipButtons = el.querySelectorAll('[data-nv-skip]');
+        var rateBtn = el.querySelector('[data-nv-rate]');
+        var pauseEl = el.querySelector('[data-nv-pause]');
+        var thumb = el.querySelector('.nv-player-thumb');
 
         if (!iframe || !controls) {
             return;
+        }
+
+        if (thumb) {
+            var thumbFallback = thumb.getAttribute('data-nv-thumb-fallback') || '';
+            var fallbackThumb = function () {
+                if (thumbFallback !== '' && thumb.getAttribute('src') !== thumbFallback) {
+                    thumb.setAttribute('src', thumbFallback);
+                    thumbFallback = '';
+                    return;
+                }
+
+                thumb.hidden = true;
+            };
+
+            thumb.addEventListener('error', fallbackThumb);
+
+            /* A 404 can finish before this deferred script binds the listener. */
+            if (thumb.complete && thumb.naturalWidth === 0) {
+                fallbackThumb();
+            }
         }
 
         var started = false;
@@ -1269,6 +1511,7 @@
         var pendingPlay = false;
         var lastVolume = 100;
         var readyTimer = 0;
+        var introTimer = 0;
         var mediaKey = el.getAttribute('data-media-key') || '';
         var storedPosition = readMediaPosition(mediaKey);
         var endedHandled = false;
@@ -1293,6 +1536,7 @@
             }
 
             var target = Math.max(0, Math.min(duration - 0.25, seconds));
+            markSeek(target);
             /* Keep local time in sync immediately so rapid keyboard steps
                compound on the new position instead of the last player report. */
             currentTime = target;
@@ -1334,6 +1578,9 @@
                 loading.hidden = true;
             }
 
+            showPaused(false);
+            stopIntro();
+
             if (cover) {
                 cover.classList.remove('is-loading');
             }
@@ -1343,6 +1590,34 @@
             if (errorEl) {
                 errorEl.hidden = true;
             }
+        }
+
+        function showEnded(show) {
+            if (endedEl) {
+                endedEl.hidden = !show;
+            }
+        }
+
+        function showPaused(show) {
+            if (pauseEl) {
+                pauseEl.hidden = !show;
+            }
+        }
+
+        /* YouTube only paints its title strip during the first seconds of a
+           play/resume. Keep the branded mask up for that window, then uncover
+           the video so nothing is permanently hidden. */
+        function startIntro() {
+            window.clearTimeout(introTimer);
+            el.classList.add('is-intro');
+            introTimer = window.setTimeout(function () {
+                el.classList.remove('is-intro');
+            }, 3200);
+        }
+
+        function stopIntro() {
+            window.clearTimeout(introTimer);
+            el.classList.remove('is-intro');
         }
 
         function markReady() {
@@ -1363,12 +1638,16 @@
 
             controls.hidden = false;
             hideError();
+            showEnded(false);
+            showPaused(false);
+            paintRateLabels();
             listen();
 
-            var resumeTarget = storedPosition > 1 ? storedPosition : start;
+            var resumeTarget = start > 1 ? start : (storedPosition > 1 ? storedPosition : 0);
 
             if (!seekSent && resumeTarget > 3 && (duration === 0 || resumeTarget < duration - 2)) {
                 seekSent = true;
+                markSeek(Math.floor(resumeTarget));
                 post({ event: 'command', func: 'seekTo', args: [Math.floor(resumeTarget), true] });
             }
 
@@ -1426,6 +1705,11 @@
 
             started = true;
             hideError();
+            showEnded(false);
+            showPaused(false);
+            el.classList.remove('is-paused');
+            el.classList.add('is-started');
+            stopIntro();
 
             if (loading) {
                 loading.hidden = false;
@@ -1512,9 +1796,16 @@
 
             if (typeof info.playerState === 'number') {
                 if (info.playerState === 1) {
+                    if (!playing) {
+                        startIntro();
+                    }
+
                     playing = true;
                     endedHandled = false;
                     markReady();
+                    showEnded(false);
+                    showPaused(false);
+                    el.classList.remove('is-paused');
                     setToggleIcon(true);
                     hideEndPanel();
                     if (adapter) {
@@ -1523,6 +1814,9 @@
                 } else if (info.playerState === 2 || info.playerState === 0) {
                     playing = false;
                     setToggleIcon(false);
+                    showPaused(info.playerState === 2);
+                    el.classList.toggle('is-paused', info.playerState === 2);
+                    stopIntro();
 
                     if (info.playerState === 2) {
                         saveMediaPosition(mediaKey, currentTime);
@@ -1567,6 +1861,8 @@
 
             if (info.playerState === 0) {
                 clearMediaPosition(mediaKey);
+                showPaused(false);
+                showEnded(true);
 
                 if (!endedHandled) {
                     endedHandled = true;
@@ -1582,8 +1878,29 @@
                 if (adapter) {
                     setActiveAdapter(adapter);
                 }
+                showPaused(false);
                 pendingPlay = true;
                 activate();
+            });
+        }
+
+        if (pauseEl) {
+            pauseEl.addEventListener('click', function () {
+                if (adapter) {
+                    setActiveAdapter(adapter);
+                }
+
+                showPaused(false);
+                el.classList.remove('is-paused');
+                stopIntro();
+
+                if (!ready) {
+                    pendingPlay = true;
+                    activate();
+                    return;
+                }
+
+                post({ event: 'command', func: 'playVideo', args: [] });
             });
         }
 
@@ -1601,8 +1918,13 @@
 
                 if (playing) {
                     post({ event: 'command', func: 'pauseVideo', args: [] });
+                    showPaused(true);
+                    el.classList.add('is-paused');
+                    stopIntro();
                 } else {
                     post({ event: 'command', func: 'playVideo', args: [] });
+                    showPaused(false);
+                    el.classList.remove('is-paused');
                 }
             });
         }
@@ -1695,6 +2017,52 @@
             });
         }
 
+        Array.prototype.forEach.call(skipButtons, function (skipBtn) {
+            skipBtn.addEventListener('click', function () {
+                if (!ready || duration <= 0) {
+                    return;
+                }
+
+                if (adapter) {
+                    setActiveAdapter(adapter);
+                }
+
+                var delta = parseFloat(skipBtn.getAttribute('data-nv-skip')) || 0;
+                showEnded(false);
+                seekToTime(currentTime + delta);
+            });
+        });
+
+        if (rateBtn) {
+            rateBtn.addEventListener('click', function () {
+                if (adapter) {
+                    setActiveAdapter(adapter);
+                }
+
+                cyclePlaybackSpeed();
+            });
+        }
+
+        var replayBtn = el.querySelector('[data-nv-replay]');
+
+        if (replayBtn) {
+            replayBtn.addEventListener('click', function () {
+                if (adapter) {
+                    setActiveAdapter(adapter);
+                }
+
+                showEnded(false);
+                seekToTime(0);
+
+                if (ready) {
+                    post({ event: 'command', func: 'playVideo', args: [] });
+                } else {
+                    pendingPlay = true;
+                    activate();
+                }
+            });
+        }
+
         if (fullscreenBtn) {
             fullscreenBtn.addEventListener('click', function () {
                 if (adapter) {
@@ -1728,6 +2096,7 @@
 
         adapter = {
             el: el,
+            mediaKey: mediaKey,
             setRate: function (rate) {
                 post({ event: 'command', func: 'setPlaybackRate', args: [rate] });
             },
@@ -1796,12 +2165,428 @@
         }
     }
 
+    /* Uploaded video files reuse the same shell and controls as YouTube.
+       Playback, resume and server heartbeats stay with the native adapter
+       registered above; this only drives the custom control surface. */
+    function initVideoBlock(el) {
+        var video = el.querySelector('video[data-player-video]');
+
+        if (!video) {
+            return;
+        }
+
+        var cover = el.querySelector('[data-nv-cover]');
+        var loading = el.querySelector('[data-nv-loading]');
+        var endedEl = el.querySelector('[data-nv-ended]');
+        var controls = el.querySelector('[data-nv-controls]');
+        var toggle = el.querySelector('[data-nv-toggle]');
+        var toggleIcon = el.querySelector('[data-nv-toggle-icon]');
+        var seek = el.querySelector('[data-nv-seek]');
+        var fill = el.querySelector('[data-nv-fill]');
+        var currentLabel = el.querySelector('[data-nv-current]');
+        var durationLabel = el.querySelector('[data-nv-duration]');
+        var muteBtn = el.querySelector('[data-nv-mute]');
+        var muteIcon = el.querySelector('[data-nv-mute-icon]');
+        var volume = el.querySelector('[data-nv-volume]');
+        var rateBtn = el.querySelector('[data-nv-rate]');
+        var fullscreenBtn = el.querySelector('[data-nv-fullscreen]');
+        var fullscreenIcon = el.querySelector('[data-nv-fullscreen-icon]');
+        var errorEl = el.querySelector('[data-nv-error]');
+        var skipButtons = el.querySelectorAll('[data-nv-skip]');
+        var replayBtn = el.querySelector('[data-nv-replay]');
+        var retry = el.querySelector('[data-nv-retry]');
+        var localAdapter = null;
+
+        Array.prototype.forEach.call(mediaAdapters, function (item) {
+            if (item.el === video) {
+                localAdapter = item;
+            }
+        });
+
+        function activateAdapter() {
+            if (localAdapter) {
+                setActiveAdapter(localAdapter);
+            }
+        }
+
+        function setToggleIcon(state) {
+            if (toggleIcon) {
+                toggleIcon.innerHTML = iconMarkup(state ? 'pause' : 'play');
+            }
+
+            if (toggle) {
+                toggle.setAttribute('aria-label', state ? label('pause') : label('play'));
+            }
+        }
+
+        function label(key) {
+            return el.getAttribute('data-label-' + key) || '';
+        }
+
+        function setMuteIcon(state) {
+            if (muteIcon) {
+                muteIcon.innerHTML = iconMarkup(state ? 'mute' : 'volume');
+            }
+
+            if (muteBtn) {
+                muteBtn.setAttribute('aria-label', state ? label('unmute') : label('mute'));
+            }
+        }
+
+        function showEnded(show) {
+            if (endedEl) {
+                endedEl.hidden = !show;
+            }
+        }
+
+        function toggleLoading(show) {
+            if (loading) {
+                loading.hidden = !show;
+            }
+        }
+
+        function showError() {
+            if (errorEl) {
+                errorEl.hidden = false;
+            }
+
+            toggleLoading(false);
+        }
+
+        function hideError() {
+            if (errorEl) {
+                errorEl.hidden = true;
+            }
+        }
+
+        function paint() {
+            var total = isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+            var current = isFinite(video.currentTime) ? video.currentTime : 0;
+
+            if (currentLabel) {
+                currentLabel.textContent = formatTime(current);
+            }
+
+            if (durationLabel) {
+                durationLabel.textContent = formatTime(total);
+            }
+
+            var percent = total > 0 ? Math.max(0, Math.min(100, (current / total) * 100)) : 0;
+
+            if (fill) {
+                fill.style.width = percent + '%';
+            }
+
+            if (seek) {
+                seek.setAttribute('aria-valuenow', String(Math.round(Math.max(0, current))));
+                seek.setAttribute('aria-valuemax', String(Math.round(Math.max(0, total))));
+                seek.setAttribute('aria-valuetext', formatTime(current) + ' / ' + formatTime(total));
+            }
+        }
+
+        function syncVolume() {
+            var muted = video.muted || video.volume === 0;
+            setMuteIcon(muted);
+
+            if (volume && document.activeElement !== volume) {
+                volume.value = String(Math.round((muted ? 0 : video.volume) * 100));
+            }
+        }
+
+        function playFromUi() {
+            hideError();
+            showEnded(false);
+            el.classList.remove('is-paused');
+
+            if (cover) {
+                cover.hidden = true;
+            }
+
+            try {
+                var promise = video.play();
+
+                if (promise && promise.catch) {
+                    promise.catch(function () {
+                        showError();
+                    });
+                }
+            } catch (e) {
+                showError();
+            }
+        }
+
+        function togglePlayback() {
+            activateAdapter();
+
+            if (video.paused || video.ended) {
+                playFromUi();
+            } else {
+                video.pause();
+            }
+        }
+
+        if (cover) {
+            cover.addEventListener('click', function () {
+                activateAdapter();
+                playFromUi();
+            });
+        }
+
+        if (toggle) {
+            toggle.addEventListener('click', togglePlayback);
+        }
+
+        video.addEventListener('click', togglePlayback);
+        el.addEventListener('pointerdown', activateAdapter);
+
+        video.addEventListener('loadedmetadata', function () {
+            toggleLoading(false);
+            paint();
+            paintRateLabels();
+        });
+
+        video.addEventListener('play', function () {
+            activateAdapter();
+            hideError();
+            showEnded(false);
+            toggleLoading(false);
+            setToggleIcon(true);
+            el.classList.remove('is-paused');
+
+            if (cover) {
+                cover.hidden = true;
+            }
+        });
+
+        video.addEventListener('pause', function () {
+            setToggleIcon(false);
+            paint();
+
+            if (!video.ended) {
+                el.classList.add('is-paused');
+            }
+        });
+
+        video.addEventListener('ended', function () {
+            setToggleIcon(false);
+            showEnded(true);
+            toggleLoading(false);
+            el.classList.remove('is-paused');
+            paint();
+        });
+
+        video.addEventListener('playing', function () {
+            toggleLoading(false);
+        });
+
+        video.addEventListener('canplay', function () {
+            toggleLoading(false);
+        });
+
+        video.addEventListener('waiting', function () {
+            if (!video.paused && !video.ended) {
+                toggleLoading(true);
+            }
+        });
+
+        video.addEventListener('timeupdate', paint);
+        video.addEventListener('seeking', paint);
+
+        video.addEventListener('volumechange', function () {
+            syncVolume();
+        });
+
+        video.addEventListener('error', function () {
+            showError();
+        });
+
+        /* A <source> failure fires on the source element first; without this
+           the shell would keep showing a silent black frame. */
+        Array.prototype.forEach.call(video.querySelectorAll('source'), function (source) {
+            source.addEventListener('error', showError);
+        });
+
+        if (skipButtons.length > 0) {
+            Array.prototype.forEach.call(skipButtons, function (skipBtn) {
+                skipBtn.addEventListener('click', function () {
+                    activateAdapter();
+                    var delta = parseFloat(skipBtn.getAttribute('data-nv-skip')) || 0;
+                    var total = isFinite(video.duration) ? video.duration : 0;
+
+                    if (total <= 0) {
+                        return;
+                    }
+
+                    var target = Math.max(0, Math.min(total - 0.25, video.currentTime + delta));
+                    markSeek(target);
+                    video.currentTime = target;
+                    showEnded(false);
+                    paint();
+                });
+            });
+        }
+
+        if (rateBtn) {
+            rateBtn.addEventListener('click', function () {
+                activateAdapter();
+                cyclePlaybackSpeed();
+            });
+        }
+
+        if (seek) {
+            var seekTo = function (clientX) {
+                var rect = seek.getBoundingClientRect();
+                var total = isFinite(video.duration) ? video.duration : 0;
+
+                if (rect.width <= 0 || total <= 0) {
+                    return;
+                }
+
+                var ratio = (clientX - rect.left) / rect.width;
+
+                if (isRTL()) {
+                    ratio = 1 - ratio;
+                }
+
+                ratio = Math.max(0, Math.min(1, ratio));
+                var target = Math.max(0, Math.min(total - 0.25, ratio * total));
+                markSeek(target);
+                video.currentTime = target;
+                paint();
+            };
+
+            seek.addEventListener('click', function (event) {
+                activateAdapter();
+                seekTo(event.clientX);
+            });
+
+            seek.addEventListener('keydown', function (event) {
+                var total = isFinite(video.duration) ? video.duration : 0;
+
+                if (total <= 0) {
+                    return;
+                }
+
+                var step = total > 60 ? 5 : 2;
+                var target;
+
+                if (event.key === 'ArrowRight') {
+                    event.preventDefault();
+                    target = Math.max(0, Math.min(total - 0.25,
+                        video.currentTime + (isRTL() ? -step : step)));
+                } else if (event.key === 'ArrowLeft') {
+                    event.preventDefault();
+                    target = Math.max(0, Math.min(total - 0.25,
+                        video.currentTime + (isRTL() ? step : -step)));
+                } else if (event.key === 'Home') {
+                    event.preventDefault();
+                    target = 0;
+                } else {
+                    return;
+                }
+
+                markSeek(target);
+                video.currentTime = target;
+                paint();
+            });
+        }
+
+        if (muteBtn) {
+            muteBtn.addEventListener('click', function () {
+                activateAdapter();
+
+                if (video.muted || video.volume === 0) {
+                    if (video.volume === 0) {
+                        setGlobalVolume(100);
+                    }
+                    setGlobalMuted(false);
+                } else {
+                    setGlobalMuted(true);
+                }
+
+                syncVolume();
+            });
+        }
+
+        if (volume) {
+            volume.addEventListener('input', function () {
+                activateAdapter();
+                setGlobalVolume(parseInt(volume.value, 10) || 0);
+            });
+        }
+
+        if (replayBtn) {
+            replayBtn.addEventListener('click', function () {
+                activateAdapter();
+                markSeek(0);
+                video.currentTime = 0;
+                playFromUi();
+            });
+        }
+
+        if (retry) {
+            retry.addEventListener('click', function () {
+                hideError();
+                toggleLoading(true);
+
+                try {
+                    video.load();
+                    var promise = video.play();
+
+                    if (promise && promise.catch) {
+                        promise.catch(function () {});
+                    }
+                } catch (e) {}
+            });
+        }
+
+        if (fullscreenBtn) {
+            fullscreenBtn.addEventListener('click', function () {
+                activateAdapter();
+
+                if (document.fullscreenElement) {
+                    if (document.exitFullscreen) {
+                        document.exitFullscreen().catch(function () {});
+                    }
+                } else if (el.requestFullscreen) {
+                    el.requestFullscreen().catch(function () {});
+                } else if (video.webkitEnterFullscreen) {
+                    video.webkitEnterFullscreen();
+                }
+            });
+        }
+
+        document.addEventListener('fullscreenchange', function () {
+            var active = document.fullscreenElement === el;
+            el.classList.toggle('is-fullscreen', active);
+
+            if (fullscreenIcon) {
+                fullscreenIcon.innerHTML = iconMarkup(active ? 'minimize' : 'maximize');
+            }
+
+            if (fullscreenBtn) {
+                fullscreenBtn.setAttribute('aria-label',
+                    active ? label('exit-fullscreen') : label('fullscreen'));
+            }
+        });
+
+        setToggleIcon(!video.paused && !video.ended);
+        syncVolume();
+        paint();
+        paintRateLabels();
+
+        if (video.readyState >= 1) {
+            toggleLoading(false);
+        }
+    }
+
     function isRTL() {
         var direction = window.getComputedStyle(document.documentElement).direction;
         return direction === 'rtl';
     }
 
     Array.prototype.forEach.call(root.querySelectorAll('[data-nv-youtube]'), initYoutubeBlock);
+    Array.prototype.forEach.call(root.querySelectorAll('[data-nv-video-block]'), initVideoBlock);
 
     /* Legacy single-video lessons keep the lightweight embed bridge. */
     var legacyIframe = root.querySelector('iframe[data-youtube-player]');
@@ -1877,13 +2662,18 @@
             legacyCurrent = info.currentTime;
             lastKnown = info.currentTime;
 
-            var legacyTarget = legacyStored > 1 ? legacyStored : initialPosition;
+            /* initialPosition is the server resume capped at the watched %;
+               only fall back to a local cache when there is no server point. */
+            var legacyTarget = initialPosition > 1
+                ? initialPosition
+                : (legacyStored > 1 ? legacyStored : 0);
 
             if (!legacySeekSent && legacyTarget > 3) {
                 var end = typeof info.duration === 'number' ? info.duration : 0;
 
                 if (end === 0 || legacyTarget < end - 2) {
                     legacySeekSent = true;
+                    markSeek(Math.floor(legacyTarget));
                     legacyPost({
                         event: 'command',
                         func: 'seekTo',
@@ -1946,10 +2736,12 @@
                 if (legacyDuration <= 0) {
                     return;
                 }
+                var target = Math.max(0, Math.min(legacyDuration - 0.25, seconds));
+                markSeek(target);
                 legacyPost({
                     event: 'command',
                     func: 'seekTo',
-                    args: [Math.max(0, Math.min(legacyDuration - 0.25, seconds)), true]
+                    args: [target, true]
                 });
             },
             toggle: function () {

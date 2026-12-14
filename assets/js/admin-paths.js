@@ -716,12 +716,9 @@
             var path = payload.data.path;
 
             setField('title_ar', path.title_ar);
-            setField('title_en', path.title_en);
             setField('slug', path.slug);
             setField('summary_ar', path.summary_ar);
-            setField('summary_en', path.summary_en);
             setField('description_ar', path.description_ar);
-            setField('description_en', path.description_en);
             setField('level', path.level);
             setField('estimated_duration', path.estimated_duration);
             setField('category_id', path.category_id ? String(path.category_id) : '');

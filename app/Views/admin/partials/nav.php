@@ -64,6 +64,12 @@ $ordersAvailable = \App\Services\OrderService::available();
             <?= icon('receipt', 'admin-subnav-icon') ?>
             <span><?= e(__('admin.nav.assignments')) ?></span>
         </a>
+        <a class="admin-subnav-link<?= $active === 'quizzes' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/quizzes')) ?>"
+           <?= $active === 'quizzes' ? 'aria-current="page"' : '' ?>>
+            <?= icon('target', 'admin-subnav-icon') ?>
+            <span><?= e(__('quizzes.admin.nav')) ?></span>
+        </a>
     <?php endif; ?>
     <?php if ($canViewCourses): ?>
         <a class="admin-subnav-link<?= $active === 'analytics' ? ' is-active' : '' ?>"
@@ -84,6 +90,14 @@ $ordersAvailable = \App\Services\OrderService::available();
             <?= icon('bot', 'admin-subnav-icon') ?>
             <span><?= e(__('phase14.admin.nav_questions')) ?></span>
         </a>
+        <?php if (\App\Services\InstructorRatings::available()): ?>
+            <a class="admin-subnav-link<?= $active === 'instructor-ratings' ? ' is-active' : '' ?>"
+               href="<?= e(url('admin/instructor-ratings')) ?>"
+               <?= $active === 'instructor-ratings' ? 'aria-current="page"' : '' ?>>
+                <?= icon('award', 'admin-subnav-icon') ?>
+                <span><?= e(__('phase21.admin.nav_ratings')) ?></span>
+            </a>
+        <?php endif; ?>
     <?php endif; ?>
     <?php if ($canReviewOrders && $ordersAvailable): ?>
         <a class="admin-subnav-link<?= $active === 'orders' ? ' is-active' : '' ?>"
@@ -92,6 +106,33 @@ $ordersAvailable = \App\Services\OrderService::available();
             <?= icon('credit-card', 'admin-subnav-icon') ?>
             <span><?= e(__('admin.nav.orders')) ?></span>
         </a>
+        <a class="admin-subnav-link<?= $active === 'commerce' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/commerce')) ?>"
+           <?= $active === 'commerce' ? 'aria-current="page"' : '' ?>>
+            <?= icon('chart', 'admin-subnav-icon') ?>
+            <span><?= e(__('admin.nav.commerce')) ?></span>
+        </a>
+        <?php if (\App\Services\PurchaseRequests::available()): ?>
+            <?php $pendingLeads = (int) (\App\Services\PurchaseRequests::counts()['new'] ?? 0); ?>
+            <a class="admin-subnav-link<?= $active === 'purchase-requests' ? ' is-active' : '' ?>"
+               href="<?= e(url('admin/purchase-requests') . '?status=new') ?>"
+               title="<?= $pendingLeads > 0 ? e(__('admin.purchase_requests.pending_count', ['count' => $pendingLeads])) : '' ?>"
+               <?= $active === 'purchase-requests' ? 'aria-current="page"' : '' ?>>
+                <?= icon('receipt', 'admin-subnav-icon') ?>
+                <span><?= e(__('admin.nav.purchase_requests')) ?></span>
+                <?php if ($pendingLeads > 0): ?>
+                    <span class="admin-subnav-count"><?= e((string) $pendingLeads) ?></span>
+                <?php endif; ?>
+            </a>
+        <?php endif; ?>
+        <?php if (\App\Services\CouponService::available()): ?>
+            <a class="admin-subnav-link<?= $active === 'coupons' ? ' is-active' : '' ?>"
+               href="<?= e(url('admin/coupons')) ?>"
+               <?= $active === 'coupons' ? 'aria-current="page"' : '' ?>>
+                <?= icon('award', 'admin-subnav-icon') ?>
+                <span><?= e(__('admin.nav.coupons')) ?></span>
+            </a>
+        <?php endif; ?>
     <?php endif; ?>
     <?php if ($canManageSettings && $ordersAvailable): ?>
         <a class="admin-subnav-link<?= $active === 'payment-methods' ? ' is-active' : '' ?>"

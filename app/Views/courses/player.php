@@ -14,8 +14,8 @@ declare(strict_types=1);
 /** @var array<string, mixed> $curriculum */
 /** @var bool $isBookmarked */
 
-$prevIcon = is_rtl() ? 'chevron-right' : 'chevron-left';
-$nextIcon = is_rtl() ? 'chevron-left' : 'chevron-right';
+$prevIcon = 'chevron-right';
+$nextIcon = 'chevron-left';
 $courseUrl = url('courses/' . $course['slug']);
 $curriculumTotal = (int) ($curriculum['total'] ?? 0);
 $curriculumDone  = (int) ($curriculum['completed'] ?? 0);
@@ -36,7 +36,10 @@ $progress  = is_array($student['progress'] ?? null) ? $student['progress'] : nul
 $progressTotal = $progress !== null ? (int) $progress['total'] : 0;
 $progressDone  = $progress !== null ? (int) $progress['completed'] : 0;
 $progressPct   = $progress !== null ? (int) $progress['percent'] : 0;
-$resumeFrom    = (int) ($student['position'] ?? 0);
+$resumeFrom    = (int) ($student['resume'] ?? $student['position'] ?? 0);
+$resumeMediaKey = (string) ($student['media_key'] ?? '');
+$watchNow      = (int) ($student['watch_percent'] ?? 0);
+$autoCompleteAt = (int) ($student['auto_complete_at'] ?? 90);
 
 $blocks    = is_array($lesson['blocks'] ?? null) ? $lesson['blocks'] : [];
 $hasBlocks = $blocks !== [];
@@ -79,6 +82,10 @@ $tracking = $enrolled
          data-completed="<?= $completed ? '1' : '0' ?>"
          data-position="<?= e((string) $resumeFrom) ?>"
          data-duration="<?= e((string) (int) ($lesson['duration_seconds'] ?? 0)) ?>"
+         data-watch-percent="<?= (int) ($student['watch_percent'] ?? 0) ?>"
+         data-auto-complete-at="<?= (int) ($student['auto_complete_at'] ?? 90) ?>"
+         data-label-watch="<?= e(__('student.player.watch_percent_label', ['percent' => ':percent'])) ?>"
+         data-toast-auto-completed="<?= e(__('student.player.auto_completed_toast')) ?>"
          data-label-complete="<?= e(__('student.player.mark_complete')) ?>"
          data-label-completed="<?= e(__('student.player.completed')) ?>"
          data-label-undo-hint="<?= e(__('student.player.undo_hint')) ?>"
@@ -187,6 +194,7 @@ $tracking = $enrolled
                                     $isCurrent   = (bool) $item['current'];
                                     $isLocked    = (bool) $item['locked'];
                                     $isCompleted = (bool) $item['completed'];
+                                    $watchPct    = max(0, min(100, (int) ($item['watch_percent'] ?? 0)));
                                     $stateLabel  = $isLocked
                                         ? __('student.player.locked_lesson')
                                         : ($isCurrent
@@ -197,6 +205,7 @@ $tracking = $enrolled
                                         <a class="player-curriculum-lesson<?= $isCurrent ? ' is-current' : '' ?><?= $isCompleted ? ' is-completed' : '' ?><?= $isLocked ? ' is-locked' : '' ?>"
                                            href="<?= e($item['url']) ?>"
                                            data-curriculum-lesson
+                                           data-lesson-id="<?= (int) $item['id'] ?>"
                                            <?php if ($isCurrent): ?>aria-current="page"<?php endif; ?>>
                                             <span class="player-curriculum-state" aria-hidden="true">
                                                 <?php if ($isLocked): ?>
@@ -218,6 +227,24 @@ $tracking = $enrolled
                                                         <?= e($item['duration_label']) ?>
                                                     <?php endif; ?>
                                                 </small>
+                                                <?php if (!$isLocked && !$isCompleted): ?>
+                                                    <?php /* Measured watching, not the playhead: the server
+                                                               banks only heartbeat deltas from nv_lesson_watch. */ ?>
+                                                    <span class="player-curriculum-watch"
+                                                          data-lesson-watch="<?= (int) $item['id'] ?>"
+                                                          style="--watch: <?= $watchPct ?>%"
+                                                          <?= $watchPct > 0 ? '' : 'hidden' ?>>
+                                                        <span class="player-curriculum-watch-bar"
+                                                              role="progressbar"
+                                                              aria-valuemin="0"
+                                                              aria-valuemax="100"
+                                                              aria-valuenow="<?= $watchPct ?>"
+                                                              aria-label="<?= e(__('student.player.watch_percent_label', ['percent' => $watchPct])) ?>"></span>
+                                                        <span class="player-curriculum-watch-value"
+                                                              dir="ltr"
+                                                              aria-hidden="true"><?= $watchPct ?>%</span>
+                                                    </span>
+                                                <?php endif; ?>
                                             </span>
                                             <?php if ($stateLabel !== ''): ?>
                                                 <span class="visually-hidden"><?= e($stateLabel) ?></span>
@@ -372,6 +399,21 @@ $tracking = $enrolled
                 <div class="student-progress lesson-progress-bar">
                     <span data-lesson-progress-fill style="width: <?= e((string) $progressPct) ?>%"></span>
                 </div>
+
+                <?php /* Per-lesson watching is separate from course progress: a
+                       lesson can be 40% watched while the course bar stays put. */ ?>
+                <p class="lesson-watch"
+                   data-lesson-watch-current
+                   data-label-template="<?= e(__('student.player.watch_percent_label', ['percent' => ':percent'])) ?>"
+                   <?= $watchNow > 0 ? '' : 'hidden' ?>>
+                    <span class="lesson-watch-bar" aria-hidden="true" style="--watch: <?= $watchNow ?>%"></span>
+                    <span data-lesson-watch-text><?= e(__('student.player.watch_percent_label', ['percent' => $watchNow])) ?></span>
+                    <?php if ($autoCompleteAt > 0 && !$completed): ?>
+                        <small data-lesson-watch-rule>
+                            <?= e(__('student.player.auto_complete_rule', ['percent' => $autoCompleteAt])) ?>
+                        </small>
+                    <?php endif; ?>
+                </p>
                 <div class="lesson-progress-foot">
                     <small data-lesson-progress-count
                            data-label-template="<?= e(__('student.course.completed_of', ['completed' => ':completed', 'total' => ':total'])) ?>"
@@ -389,20 +431,18 @@ $tracking = $enrolled
                     <?php
                     $blockType  = (string) ($block['type'] ?? 'text');
                     $blockTitle = trim((string) ($block['title'] ?? ''));
-                    $bodyAr     = (string) ($block['body_ar'] ?? '');
-                    $bodyEn     = (string) ($block['body_en'] ?? '');
-                    $body       = locale() === 'ar'
-                        ? ($bodyAr !== '' ? $bodyAr : $bodyEn)
-                        : ($bodyEn !== '' ? $bodyEn : $bodyAr);
-                    $bodyDir    = (locale() === 'ar' && $bodyAr !== '') || ($bodyEn === '' && $bodyAr !== '')
-                        ? 'rtl'
-                        : 'ltr';
+                    $body       = (string) ($block['body'] ?? $block['body_ar'] ?? '');
+                    $bodyDir    = 'rtl';
                     $blockImages = is_array($block['images'] ?? null) ? $block['images'] : [];
                     $blockFile   = is_array($block['file'] ?? null) ? $block['file'] : null;
-                    $mediaStart  = $blockIndex === $firstMediaIndex ? $resumeFrom : 0;
                     $blockKey    = 'block-' . ((int) ($block['id'] ?? 0) > 0
                         ? (int) $block['id']
                         : $blockIndex);
+                    // The saved second belongs to one block: rows written before
+                    // the key existed still resume in the first media block.
+                    $mediaStart  = ($resumeMediaKey !== ''
+                        ? $blockKey === $resumeMediaKey
+                        : $blockIndex === $firstMediaIndex) ? $resumeFrom : 0;
                     ?>
                     <article class="lesson-block lesson-block-<?= e($blockType) ?>"
                              data-block-type="<?= e($blockType) ?>">
@@ -413,81 +453,57 @@ $tracking = $enrolled
                         <?php if ($blockType === 'text' && $body !== ''): ?>
                             <div class="lesson-block-body" dir="<?= $bodyDir ?>"><?= $body ?></div>
                         <?php elseif ($blockType === 'youtube' && !empty($block['embed_url'])): ?>
-                            <div class="nv-player"
-                                 data-nv-youtube
-                                 data-primary-media
-                                 data-media-key="<?= e($blockKey) ?>"
-                                 data-embed="<?= e((string) $block['embed_url']) ?>"
-                                 data-start="<?= e((string) $mediaStart) ?>"
-                                 data-label-play="<?= e(__('student.player.play')) ?>"
-                                 data-label-pause="<?= e(__('student.player.pause')) ?>"
-                                 data-label-mute="<?= e(__('student.player.mute')) ?>"
-                                 data-label-unmute="<?= e(__('student.player.unmute')) ?>"
-                                 data-label-fullscreen="<?= e(__('student.player.fullscreen')) ?>"
-                                 data-label-exit-fullscreen="<?= e(__('student.player.exit_fullscreen')) ?>"
-                                 data-label-loading="<?= e(__('student.player.video_loading')) ?>"
-                                 data-label-error="<?= e(__('student.player.video_error')) ?>">
-                                <div class="nv-player-frame" data-nv-player-frame>
-                                    <button type="button" class="nv-player-cover" data-nv-cover
-                                            aria-label="<?= e(__('student.player.play')) ?>">
-                                        <span class="nv-player-cover-play"><?= icon('play') ?></span>
-                                        <span class="nv-player-loading" data-nv-loading hidden>
-                                            <span class="nv-player-spinner" aria-hidden="true"></span>
-                                            <span class="nv-player-loading-text"><?= e(__('student.player.video_loading')) ?></span>
-                                        </span>
-                                    </button>
-                                    <iframe class="nv-player-iframe" data-nv-iframe hidden
-                                            title="<?= e($lesson['title']) ?>"
-                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                            referrerpolicy="strict-origin-when-cross-origin"
-                                            allowfullscreen></iframe>
+                            <?php
+                            $nv = [
+                                'kind'      => 'youtube',
+                                'title'     => (string) $lesson['title'],
+                                'start'     => $mediaStart,
+                                'media_key' => $blockKey,
+                                'embed'     => (string) $block['embed_url'],
+                                'thumb'     => \App\Services\YouTube::thumbnailUrlForId(
+                                    (string) ($block['youtube_id'] ?? '')
+                                ) ?? '',
+                                'thumb_fallback' => \App\Services\YouTube::thumbnailUrlForId(
+                                    (string) ($block['youtube_id'] ?? ''),
+                                    'hqdefault'
+                                ) ?? '',
+                            ];
+                            include __DIR__ . '/_player_media.php';
+                            ?>
+                        <?php elseif ($blockType === 'meeting' && !empty($block['meeting_url'])): ?>
+                            <?php
+                            $meetingProvider = (string) ($block['meeting_provider'] ?? '');
+                            $meetingLabel = $meetingProvider === 'zoom'
+                                ? __('student.player.meeting_zoom')
+                                : __('student.player.meeting_meet');
+                            ?>
+                            <div class="lesson-meeting" data-meeting-provider="<?= e($meetingProvider) ?>">
+                                <div class="lesson-meeting-info">
+                                    <span class="lesson-meeting-badge"><?= e($meetingLabel) ?></span>
+                                    <p class="lesson-meeting-hint"><?= e(__('student.player.meeting_hint')) ?></p>
                                 </div>
-                                <div class="nv-player-controls" data-nv-controls hidden>
-                                    <button type="button" class="nv-player-btn" data-nv-toggle
-                                            aria-label="<?= e(__('student.player.play')) ?>">
-                                        <span data-nv-toggle-icon><?= icon('play') ?></span>
-                                    </button>
-                                    <div class="nv-player-seek" data-nv-seek role="slider" tabindex="0"
-                                         aria-label="<?= e(__('student.player.video_progress')) ?>"
-                                         aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-                                        <span class="nv-player-seek-fill" data-nv-fill></span>
-                                    </div>
-                                    <span class="nv-player-time" dir="ltr">
-                                        <span data-nv-current>0:00</span>
-                                        <span aria-hidden="true">/</span>
-                                        <span data-nv-duration>0:00</span>
-                                    </span>
-                                    <button type="button" class="nv-player-btn" data-nv-mute
-                                            aria-label="<?= e(__('student.player.mute')) ?>">
-                                        <span data-nv-mute-icon><?= icon('volume') ?></span>
-                                    </button>
-                                    <input type="range" class="nv-player-volume" data-nv-volume
-                                           min="0" max="100" step="1" value="100"
-                                           aria-label="<?= e(__('student.player.volume')) ?>">
-                                    <button type="button" class="nv-player-btn" data-nv-fullscreen
-                                            aria-label="<?= e(__('student.player.fullscreen')) ?>">
-                                        <span data-nv-fullscreen-icon><?= icon('maximize') ?></span>
-                                    </button>
-                                </div>
-                                <div class="nv-player-error" data-nv-error role="alert" hidden>
-                                    <span><?= e(__('student.player.video_error')) ?></span>
-                                    <button type="button" class="nv-player-retry" data-nv-retry>
-                                        <?= icon('rotate', 'btn-icon') ?><?= e(__('student.player.retry')) ?>
-                                    </button>
-                                </div>
+                                <a class="btn btn-nv lesson-meeting-join"
+                                   href="<?= e((string) $block['meeting_url']) ?>"
+                                   target="_blank" rel="noopener noreferrer">
+                                    <?= icon('users', 'btn-icon') ?><?= e(__('student.player.meeting_join')) ?>
+                                </a>
                             </div>
                         <?php elseif ($blockType === 'video' && $blockFile !== null && (string) ($blockFile['url'] ?? '') !== ''): ?>
-                            <div class="lesson-block-video">
-                                <video controls preload="metadata" playsinline
-                                       poster="<?= e((string) (!empty($blockFile['thumb_url']) ? $blockFile['thumb_url'] : $videoFallbackPoster)) ?>"
-                                       <?php if ($enrolled): ?>data-lesson-video<?php endif; ?>
-                                       data-player-video
-                                       data-primary-media
-                                       data-media-key="<?= e($blockKey) ?>"
-                                       data-start="<?= e((string) $mediaStart) ?>">
-                                    <source src="<?= e((string) $blockFile['url']) ?>" type="<?= e((string) ($blockFile['mime'] ?? '')) ?>">
-                                </video>
-                            </div>
+                            <?php
+                            $nv = [
+                                'kind'      => 'video',
+                                'title'     => (string) $lesson['title'],
+                                'start'     => $mediaStart,
+                                'media_key' => $blockKey,
+                                'video_url' => (string) $blockFile['url'],
+                                'mime'      => (string) ($blockFile['mime'] ?? ''),
+                                'poster'    => (string) (!empty($blockFile['thumb_url'])
+                                    ? $blockFile['thumb_url']
+                                    : $videoFallbackPoster),
+                                'enrolled'  => $enrolled,
+                            ];
+                            include __DIR__ . '/_player_media.php';
+                            ?>
                         <?php elseif (($blockType === 'image' || $blockType === 'gallery') && $blockImages !== []): ?>
                             <div class="lesson-block-images<?= count($blockImages) > 1 ? ' is-gallery' : '' ?>">
                                 <?php foreach ($blockImages as $image): ?>
@@ -514,15 +530,29 @@ $tracking = $enrolled
                 <?php endforeach; ?>
             </div>
         <?php elseif ($showStage): ?>
-        <div class="course-player-stage<?= $media['type'] === 'video' && $media['embed_url'] !== null ? ' is-video' : ($media['type'] === 'text' ? ' is-text' : '') ?>">
+        <div class="course-player-stage<?= $media['type'] === 'video' && $media['embed_url'] !== null ? ' is-video is-custom-player' : ($media['type'] === 'text' ? ' is-text' : '') ?>">
             <?php if ($media['type'] === 'video'): ?>
                 <?php if ($media['embed_url'] !== null): ?>
-                    <iframe src="<?= e($media['embed_url']) ?>"
-                            title="<?= e($lesson['title']) ?>"
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                            referrerpolicy="strict-origin-when-cross-origin"
-                            allowfullscreen loading="lazy"
-                            <?php if ($enrolled): ?>data-youtube-player data-primary-media data-media-key="lesson-<?= (int) $lesson['id'] ?>"<?php endif; ?>></iframe>
+                    <?php
+                    $legacyKey = 'lesson-' . (int) $lesson['id'];
+                    $legacyId = preg_match(
+                        '#/embed/([A-Za-z0-9_-]{11})#',
+                        (string) $media['embed_url'],
+                        $legacyMatch
+                    ) === 1 ? $legacyMatch[1] : '';
+                    $nv = [
+                        'kind'      => 'youtube',
+                        'title'     => (string) $lesson['title'],
+                        'start'     => ($resumeMediaKey === '' || $resumeMediaKey === $legacyKey)
+                            ? $resumeFrom
+                            : 0,
+                        'media_key' => $legacyKey,
+                        'embed'     => (string) $media['embed_url'],
+                        'thumb'     => \App\Services\YouTube::thumbnailUrlForId($legacyId) ?? '',
+                        'thumb_fallback' => \App\Services\YouTube::thumbnailUrlForId($legacyId, 'hqdefault') ?? '',
+                    ];
+                    include __DIR__ . '/_player_media.php';
+                    ?>
                 <?php elseif ($media['invalid']): ?>
                     <p class="course-player-empty" role="alert"><?= e(__('course_public.invalid_video')) ?></p>
                 <?php else: ?>

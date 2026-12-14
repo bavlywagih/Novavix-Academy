@@ -118,7 +118,7 @@ final class Questions
 
             $items = Database::fetchAll(
                 'SELECT q.*, u.first_name, u.last_name,
-                        l.title_ar AS lesson_title_ar, l.title_en AS lesson_title_en,
+                        l.title_ar AS lesson_title_ar,
                         (SELECT COUNT(*) FROM nv_course_answers a WHERE a.question_id = q.id) AS answer_count
                  FROM nv_course_questions q
                  INNER JOIN nv_users u ON u.id = q.user_id
@@ -384,7 +384,7 @@ final class Questions
             $offset = ($page - 1) * self::ADMIN_PER_PAGE;
 
             $items = Database::fetchAll(
-                'SELECT q.*, u.first_name, u.last_name, c.title_ar, c.title_en, c.slug,
+                'SELECT q.*, u.first_name, u.last_name, c.title_ar, c.slug,
                         (SELECT COUNT(*) FROM nv_course_answers a WHERE a.question_id = q.id) AS answer_count
                  FROM nv_course_questions q
                  INNER JOIN nv_users u ON u.id = q.user_id

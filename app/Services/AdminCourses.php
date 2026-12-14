@@ -97,9 +97,10 @@ final class AdminCourses
 
         if ($total > 0) {
             $rows = Database::fetchAll(
-                'SELECT c.id, c.title_ar, c.title_en, c.slug, c.summary_ar, c.summary_en,
+                'SELECT c.id, c.title_ar, c.slug, c.summary_ar,
                         c.level, c.duration, c.price, c.discount_price,
                         ' . CoursePricing::dateSelect('c') . ', c.image_path,
+                        ' . CoursePricing::availabilitySelect('c') . ',
                         c.status, c.is_free, c.is_featured, c.views_count, c.sort_order, c.instructor_id,
                         c.created_at, c.updated_at,
                         i.first_name AS instructor_first_name,
@@ -189,9 +190,10 @@ final class AdminCourses
 
         if ($total > 0) {
             $rows = Database::fetchAll(
-                'SELECT c.id, c.title_ar, c.title_en, c.slug, c.summary_ar, c.summary_en,
+                'SELECT c.id, c.title_ar, c.slug, c.summary_ar,
                         c.level, c.duration, c.price, c.discount_price,
                         ' . CoursePricing::dateSelect('c') . ', c.image_path,
+                        ' . CoursePricing::availabilitySelect('c') . ',
                         c.status, c.is_free, c.is_featured, c.views_count,
                         c.sort_order, c.instructor_id, c.created_at, c.updated_at,
                         i.first_name AS instructor_first_name,
@@ -315,6 +317,37 @@ final class AdminCourses
             return self::failure('not_found');
         }
 
+        return self::publicLookup(
+            'WHERE c.slug = ? AND c.status = ? LIMIT 1',
+            [$slug, self::STATUS_PUBLISHED]
+        );
+    }
+
+    /**
+     * Published course lookup by id, used by the coupon preview endpoint so a
+     * numeric course_id can be validated exactly like the public slug.
+     *
+     * @return array<string, mixed>
+     */
+    public static function publicById(int $courseId): array
+    {
+        if ($courseId <= 0) {
+            return self::failure('not_found');
+        }
+
+        return self::publicLookup(
+            'WHERE c.id = ? AND c.status = ? LIMIT 1',
+            [$courseId, self::STATUS_PUBLISHED]
+        );
+    }
+
+    /**
+     * @param array<int, mixed> $params
+     *
+     * @return array<string, mixed>
+     */
+    private static function publicLookup(string $where, array $params): array
+    {
         $row = Database::fetch(
             'SELECT c.*, i.first_name AS instructor_first_name,
                     i.last_name AS instructor_last_name,
@@ -324,9 +357,8 @@ final class AdminCourses
                      WHERE l.course_id = c.id AND l.is_visible = 1) AS total_seconds
              FROM nv_courses c
              LEFT JOIN nv_users i ON i.id = c.instructor_id
-             WHERE c.slug = ? AND c.status = ?
-             LIMIT 1',
-            [$slug, self::STATUS_PUBLISHED]
+             ' . $where,
+            $params
         );
 
         if ($row === null) {
@@ -395,18 +427,15 @@ final class AdminCourses
 
             try {
                 $columns  = [
-                    'title_ar', 'title_en', 'slug', 'summary_ar', 'summary_en',
-                    'description_ar', 'description_en', 'instructor_id', 'level', 'duration',
+                    'title_ar', 'slug', 'summary_ar',
+                    'description_ar', 'instructor_id', 'level', 'duration',
                     'price', 'discount_price',
                 ];
                 $params = [
                     $values['title_ar'],
-                    $values['title_en'],
                     $values['slug'],
                     $values['summary_ar'],
-                    $values['summary_en'],
                     $values['description_ar'],
-                    $values['description_en'],
                     $values['instructor_id'],
                     $values['level'],
                     $values['duration'],
@@ -425,6 +454,13 @@ final class AdminCourses
                     $columns[] = $field;
                     $params[]  = $values[$field === 'image_path' ? 'image_url' : $field]
                         ?? null;
+                }
+
+                if (CoursePricing::supportsAvailabilityFlags()) {
+                    foreach (['price_visible', 'sales_enabled', 'enrollment_open'] as $field) {
+                        $columns[] = $field;
+                        $params[]  = $values[$field] ? 1 : 0;
+                    }
                 }
 
                 $columns[] = 'created_by';
@@ -544,19 +580,16 @@ final class AdminCourses
 
             if ($fieldChanges !== []) {
                 $set = [
-                    'title_ar = ?', 'title_en = ?', 'slug = ?', 'summary_ar = ?',
-                    'summary_en = ?', 'description_ar = ?', 'description_en = ?',
+                    'title_ar = ?', 'slug = ?', 'summary_ar = ?',
+                    'description_ar = ?',
                     'instructor_id = ?', 'level = ?', 'duration = ?', 'price = ?',
                     'discount_price = ?',
                 ];
                 $params = [
                     $values['title_ar'],
-                    $values['title_en'],
                     $values['slug'],
                     $values['summary_ar'],
-                    $values['summary_en'],
                     $values['description_ar'],
-                    $values['description_en'],
                     $values['instructor_id'],
                     $values['level'],
                     $values['duration'],
@@ -574,6 +607,13 @@ final class AdminCourses
                 foreach (['is_free', 'is_featured', 'image_path', 'status', 'sort_order'] as $field) {
                     $set[]    = $field . ' = ?';
                     $params[] = $values[$field === 'image_path' ? 'image_url' : $field] ?? null;
+                }
+
+                if (CoursePricing::supportsAvailabilityFlags()) {
+                    foreach (['price_visible', 'sales_enabled', 'enrollment_open'] as $field) {
+                        $set[]    = $field . ' = ?';
+                        $params[] = $values[$field] ? 1 : 0;
+                    }
                 }
 
                 $set[]    = 'updated_by = ?';
@@ -742,12 +782,9 @@ final class AdminCourses
         $errors = [];
 
         $titleAr = self::scalarValue($input['title_ar'] ?? '');
-        $titleEn = self::scalarValue($input['title_en'] ?? '');
         $slug    = strtolower(self::scalarValue($input['slug'] ?? ''));
         $sumAr   = self::scalarValue($input['summary_ar'] ?? '');
-        $sumEn   = self::scalarValue($input['summary_en'] ?? '');
         $descAr  = self::scalarValue($input['description_ar'] ?? '');
-        $descEn  = self::scalarValue($input['description_en'] ?? '');
         $level   = strtolower(self::scalarValue($input['level'] ?? ''));
         $dur     = self::scalarValue($input['duration'] ?? '');
         $status  = strtolower(self::scalarValue($input['status'] ?? ''));
@@ -755,6 +792,15 @@ final class AdminCourses
         $cover   = self::normalizeCoverPath($input['cover_path'] ?? '');
         $isFree  = self::isTruthy($input['is_free'] ?? false);
         $isFeatured = self::isTruthy($input['is_featured'] ?? false);
+        $priceVisible   = array_key_exists('price_visible', $input)
+            ? self::isTruthy($input['price_visible'])
+            : true;
+        $salesEnabled   = array_key_exists('sales_enabled', $input)
+            ? self::isTruthy($input['sales_enabled'])
+            : true;
+        $enrollmentOpen = array_key_exists('enrollment_open', $input)
+            ? self::isTruthy($input['enrollment_open'])
+            : true;
         $sort    = self::normalizeSortOrder($input['sort_order'] ?? '');
         $instructorId = self::normalizeInstructorId($input['instructor_id'] ?? '');
 
@@ -762,10 +808,6 @@ final class AdminCourses
             $errors['title_ar'] = 'required';
         } elseif (mb_strlen($titleAr) > 160) {
             $errors['title_ar'] = 'too_long';
-        }
-
-        if (mb_strlen($titleEn) > 160) {
-            $errors['title_en'] = 'too_long';
         }
 
         if ($slug === '') {
@@ -780,16 +822,8 @@ final class AdminCourses
             $errors['summary_ar'] = 'too_long';
         }
 
-        if (mb_strlen($sumEn) > 300) {
-            $errors['summary_en'] = 'too_long';
-        }
-
         if (mb_strlen($descAr) > 5000) {
             $errors['description_ar'] = 'too_long';
-        }
-
-        if (mb_strlen($descEn) > 5000) {
-            $errors['description_en'] = 'too_long';
         }
 
         if ($level === '') {
@@ -897,12 +931,9 @@ final class AdminCourses
             'ok'     => true,
             'values' => [
                 'title_ar'       => $titleAr,
-                'title_en'       => $titleEn,
                 'slug'           => $slug,
                 'summary_ar'     => $sumAr,
-                'summary_en'     => $sumEn,
                 'description_ar' => $descAr === '' ? null : $descAr,
-                'description_en' => $descEn === '' ? null : $descEn,
                 'instructor_id'  => $instructorId,
                 'level'          => $level,
                 'duration'       => $dur,
@@ -912,6 +943,9 @@ final class AdminCourses
                 'discount_ends_at'   => $isFree ? null : (is_string($discountEnd) ? $discountEnd : null),
                 'is_free'        => $isFree,
                 'is_featured'    => $isFeatured,
+                'price_visible'  => $priceVisible,
+                'sales_enabled'  => $salesEnabled,
+                'enrollment_open' => $enrollmentOpen,
                 'image_url'      => ($cover['ok'] ?? false) === true && ($cover['value'] ?? null) !== null
                     ? $cover['value']
                     : (($image['ok'] ?? false) === true ? $image['value'] : null),
@@ -1148,12 +1182,9 @@ final class AdminCourses
     {
         $fields = [
             'title_ar',
-            'title_en',
             'slug',
             'summary_ar',
-            'summary_en',
             'description_ar',
-            'description_en',
             'level',
             'duration',
         ];
@@ -1190,6 +1221,12 @@ final class AdminCourses
             $fields[] = 'is_featured';
         }
 
+        foreach (['price_visible', 'sales_enabled', 'enrollment_open'] as $field) {
+            if (array_key_exists($field, $values) && $values[$field] === false) {
+                $fields[] = $field;
+            }
+        }
+
         if (($values['sort_order'] ?? 0) > 0) {
             $fields[] = 'sort_order';
         }
@@ -1211,7 +1248,7 @@ final class AdminCourses
     {
         $changed = [];
 
-        foreach (['title_ar', 'title_en', 'slug', 'summary_ar', 'summary_en', 'level', 'duration', 'status'] as $field) {
+        foreach (['title_ar', 'slug', 'summary_ar', 'level', 'duration', 'status'] as $field) {
             if ((string) ($current[$field] ?? '') !== (string) $values[$field]) {
                 $changed[] = $field;
             }
@@ -1232,11 +1269,19 @@ final class AdminCourses
             $changed[] = 'is_featured';
         }
 
+        if (CoursePricing::supportsAvailabilityFlags()) {
+            foreach (['price_visible', 'sales_enabled', 'enrollment_open'] as $field) {
+                if ((int) ($current[$field] ?? 1) !== ($values[$field] ? 1 : 0)) {
+                    $changed[] = $field;
+                }
+            }
+        }
+
         if ((int) ($current['sort_order'] ?? 0) !== (int) $values['sort_order']) {
             $changed[] = 'sort_order';
         }
 
-        foreach (['description_ar', 'description_en'] as $field) {
+        foreach (['description_ar'] as $field) {
             $old = self::nullableString($current[$field] ?? null);
             $new = $values[$field];
 
@@ -1315,10 +1360,8 @@ final class AdminCourses
         $course = [
             'id'             => (int) $row['id'],
             'title_ar'       => (string) $row['title_ar'],
-            'title_en'       => (string) $row['title_en'],
             'slug'           => (string) $row['slug'],
             'summary_ar'     => (string) $row['summary_ar'],
-            'summary_en'     => (string) $row['summary_en'],
             'level'          => (string) $row['level'],
             'duration'       => (string) $row['duration'],
             'price'          => self::nullableDecimal($row['price'] ?? null),
@@ -1327,6 +1370,9 @@ final class AdminCourses
             'discount_ends_at'   => substr((string) ($row['discount_ends_at'] ?? ''), 0, 10) ?: null,
             'is_free'        => (int) ($row['is_free'] ?? 0) === 1,
             'is_featured'    => (int) ($row['is_featured'] ?? 0) === 1,
+            'price_visible'  => (int) ($row['price_visible'] ?? 1) === 1,
+            'sales_enabled'  => (int) ($row['sales_enabled'] ?? 1) === 1,
+            'enrollment_open' => (int) ($row['enrollment_open'] ?? 1) === 1,
             'views_count'    => (int) ($row['views_count'] ?? 0),
             'lesson_count'   => (int) ($row['lesson_count'] ?? 0),
             'total_seconds'  => (int) ($row['total_seconds'] ?? 0),
@@ -1344,7 +1390,6 @@ final class AdminCourses
 
         if ($detail) {
             $course['description_ar'] = self::nullableString($row['description_ar'] ?? null);
-            $course['description_en'] = self::nullableString($row['description_en'] ?? null);
             $course['cover_path'] = CourseMedia::isCoverPath((string) ($row['image_path'] ?? ''))
                 ? (string) $row['image_path']
                 : null;
@@ -1474,8 +1519,7 @@ final class AdminCourses
 
         if ($search !== '') {
             $like = '%' . self::escapeLike($search) . '%';
-            $where[] = "(c.title_ar LIKE ? OR c.title_en LIKE ? OR c.slug LIKE ?)";
-            $params[] = $like;
+            $where[] = "(c.title_ar LIKE ? OR c.slug LIKE ?)";
             $params[] = $like;
             $params[] = $like;
         }
@@ -1583,16 +1627,16 @@ final class AdminCourses
 
         if ($search !== '') {
             $like = '%' . self::escapeLike($search) . '%';
-            $where[] = "(c.title_ar LIKE ? OR c.title_en LIKE ? OR c.slug LIKE ?
+            $where[] = "(c.title_ar LIKE ? OR c.slug LIKE ?
                 OR EXISTS (SELECT 1 FROM nv_users u
                     WHERE u.id = c.instructor_id
                       AND (u.first_name LIKE ? OR u.last_name LIKE ?))
                 OR EXISTS (SELECT 1 FROM nv_course_category cc
                     INNER JOIN nv_course_categories cat ON cat.id = cc.category_id
                     WHERE cc.course_id = c.id
-                      AND (cat.title_ar LIKE ? OR cat.title_en LIKE ?)))";
+                      AND cat.title_ar LIKE ?))";
 
-            for ($index = 0; $index < 7; $index++) {
+            for ($index = 0; $index < 5; $index++) {
                 $params[] = $like;
             }
         }

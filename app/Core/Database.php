@@ -88,6 +88,8 @@ final class Database
      */
     public static function execute(string $sql, array $params = []): int
     {
+        RuntimeGuard::assertWriteAllowed('Database::execute');
+
         $statement = self::connection()->prepare($sql);
         $statement->execute($params);
 
@@ -106,6 +108,8 @@ final class Database
      */
     public static function transaction(callable $callback)
     {
+        RuntimeGuard::assertWriteAllowed('Database::transaction');
+
         $pdo = self::connection();
         $pdo->beginTransaction();
 

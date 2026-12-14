@@ -23,10 +23,8 @@ final class AdminCourseCategoriesController extends Controller
     /** @var array<int, string> */
     private const FORM_FIELDS = [
         'title_ar',
-        'title_en',
         'slug',
         'description_ar',
-        'description_en',
         'icon',
         'sort_order',
         'is_active',

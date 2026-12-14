@@ -10,16 +10,16 @@ declare(strict_types=1);
 /** @var int $ownedCount */
 /** @var int $completedCount */
 
-$arrow = is_rtl() ? 'arrow-left' : 'arrow-up-right';
+$arrow = 'arrow-left';
 $description = trim((string) $path['description']);
 ?>
 <section class="section path-detail">
     <div class="nv-container">
         <nav class="course-breadcrumb" aria-label="<?= e(__('paths.breadcrumb_label')) ?>">
             <a href="<?= e(url('home')) ?>"><?= e(__('nav.home')) ?></a>
-            <?= icon(is_rtl() ? 'chevron-left' : 'chevron-right', 'course-breadcrumb-sep') ?>
+            <?= icon('chevron-left', 'course-breadcrumb-sep') ?>
             <a href="<?= e(url('paths')) ?>"><?= e(__('nav.paths')) ?></a>
-            <?= icon(is_rtl() ? 'chevron-left' : 'chevron-right', 'course-breadcrumb-sep') ?>
+            <?= icon('chevron-left', 'course-breadcrumb-sep') ?>
             <span aria-current="page"><?= e($path['title']) ?></span>
         </nav>
 

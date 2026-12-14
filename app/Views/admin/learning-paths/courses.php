@@ -23,7 +23,7 @@ $baseUrl = url('admin/learning-paths/' . (int) $path['id'] . '/courses');
 
         <nav class="course-breadcrumb admin-path-breadcrumb" aria-label="<?= e(__('admin.paths.courses.breadcrumb')) ?>">
             <a href="<?= e(url('admin/learning-paths')) ?>"><?= e(__('admin.paths.title')) ?></a>
-            <?= icon(is_rtl() ? 'chevron-left' : 'chevron-right', 'course-breadcrumb-sep') ?>
+            <?= icon('chevron-left', 'course-breadcrumb-sep') ?>
             <span aria-current="page"><?= e((string) $path['title']) ?></span>
         </nav>
 

@@ -108,15 +108,6 @@ $baseUrl = url('admin/learning-paths');
                                 <p class="field-error" data-error-for="title_ar" hidden></p>
                             </div>
                             <div class="field-nv">
-                                <label for="admin-path-title-en">
-                                    <?= e(__('admin.paths.form.title_en')) ?>
-                                    <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
-                                </label>
-                                <input type="text" id="admin-path-title-en" name="title_en"
-                                       data-path-field="title_en" maxlength="160" dir="ltr">
-                                <p class="field-error" data-error-for="title_en" hidden></p>
-                            </div>
-                            <div class="field-nv">
                                 <label for="admin-path-slug"><?= e(__('admin.paths.form.slug')) ?></label>
                                 <input type="text" id="admin-path-slug" name="slug"
                                        data-path-field="slug" maxlength="120" dir="ltr"
@@ -142,15 +133,6 @@ $baseUrl = url('admin/learning-paths');
                                        data-path-field="summary_ar" maxlength="300">
                                 <p class="field-error" data-error-for="summary_ar" hidden></p>
                             </div>
-                            <div class="field-nv">
-                                <label for="admin-path-summary-en">
-                                    <?= e(__('admin.paths.form.summary_en')) ?>
-                                    <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
-                                </label>
-                                <input type="text" id="admin-path-summary-en" name="summary_en"
-                                       data-path-field="summary_en" maxlength="300" dir="ltr">
-                                <p class="field-error" data-error-for="summary_en" hidden></p>
-                            </div>
                         </div>
 
                         <div class="field-nv">
@@ -158,16 +140,6 @@ $baseUrl = url('admin/learning-paths');
                             <textarea id="admin-path-description-ar" name="description_ar"
                                       data-path-field="description_ar" rows="4" maxlength="5000"></textarea>
                             <p class="field-error" data-error-for="description_ar" hidden></p>
-                        </div>
-
-                        <div class="field-nv">
-                            <label for="admin-path-description-en">
-                                <?= e(__('admin.paths.form.description_en')) ?>
-                                <span class="admin-create-hint"><?= e(__('auth.fields.optional')) ?></span>
-                            </label>
-                            <textarea id="admin-path-description-en" name="description_en"
-                                      data-path-field="description_en" rows="4" maxlength="5000" dir="ltr"></textarea>
-                            <p class="field-error" data-error-for="description_en" hidden></p>
                         </div>
 
                         <div class="admin-create-grid admin-course-grid-3">

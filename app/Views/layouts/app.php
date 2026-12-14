@@ -15,15 +15,11 @@ $title      = (string) ($seo['title'] ?? __('meta.title'));
 $description = (string) ($seo['description'] ?? __('meta.description'));
 $canonical  = (string) ($seo['canonical'] ?? page_url());
 $robots     = (string) ($seo['robots'] ?? 'index,follow');
-$alternates = (array) ($seo['alternates'] ?? []);
 $bodyClass  = (string) ($bodyClass ?? '');
 $brandName  = (string) setting('brand.name', (string) config('app.name', 'Novavix Academy'));
-$ogLocale   = locale() === 'ar' ? 'ar_AR' : 'en_US';
 $ogType     = (string) ($seo['type'] ?? 'website');
 $ogImage    = (string) ($seo['image'] ?? '');
-$bootstrap  = is_rtl()
-    ? 'assets/vendor/bootstrap/bootstrap.rtl.min.css'
-    : 'assets/vendor/bootstrap/bootstrap.min.css';
+$bootstrap  = 'assets/vendor/bootstrap/bootstrap.rtl.min.css';
 ?>
 <!doctype html>
 <html lang="<?= e(locale()) ?>" dir="<?= e(text_dir()) ?>" data-bs-theme="dark">
@@ -35,16 +31,12 @@ $bootstrap  = is_rtl()
     <meta name="robots" content="<?= e($robots) ?>">
     <link rel="canonical" href="<?= e($canonical) ?>">
 
-    <?php foreach ($alternates as $hreflang => $href): ?>
-        <link rel="alternate" hreflang="<?= e((string) $hreflang) ?>" href="<?= e((string) $href) ?>">
-    <?php endforeach; ?>
-
     <meta property="og:type" content="<?= e($ogType) ?>">
     <meta property="og:site_name" content="<?= e($brandName) ?>">
     <meta property="og:title" content="<?= e($title) ?>">
     <meta property="og:description" content="<?= e($description) ?>">
     <meta property="og:url" content="<?= e($canonical) ?>">
-    <meta property="og:locale" content="<?= e($ogLocale) ?>">
+    <meta property="og:locale" content="ar_AR">
     <?php if ($ogImage !== ''): ?>
         <meta property="og:image" content="<?= e($ogImage) ?>">
     <?php endif; ?>
@@ -78,6 +70,10 @@ $bootstrap  = is_rtl()
     <link rel="stylesheet" href="<?= e(asset($bootstrap)) ?>">
     <link rel="stylesheet" href="<?= e(asset('assets/css/app.css')) ?>">
     <link rel="stylesheet" href="<?= e(asset('assets/css/phase14.css')) ?>">
+    <link rel="stylesheet" href="<?= e(asset('assets/css/quizzes.css')) ?>">
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-home ') !== false): ?>
+        <link rel="stylesheet" href="<?= e(asset('assets/css/home.css')) ?>">
+    <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-course-player ') !== false): ?>
         <link rel="stylesheet" href="<?= e(asset('assets/css/course-player.css')) ?>">
         <link rel="stylesheet" href="<?= e(asset('assets/css/player-experience.css')) ?>">
@@ -92,6 +88,13 @@ $bootstrap  = is_rtl()
         <link rel="stylesheet" href="<?= e(asset('assets/vendor/codemirror/addon/fold/foldgutter.min.css')) ?>">
         <link rel="stylesheet" href="<?= e(asset('assets/css/code-lab.css')) ?>">
     <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-course-student') !== false): ?>
+        <link rel="stylesheet" href="<?= e(asset('assets/css/course-students.css')) ?>">
+    <?php endif; ?>
+    <!-- Loaded last on purpose: every rule in this file is a phone-ergonomics
+         override (touch targets, minimum control heights) that has to beat the
+         page-specific stylesheets above, which are linked conditionally. -->
+    <link rel="stylesheet" href="<?= e(asset('assets/css/phase21.css')) ?>">
 </head>
 <body class="<?= e($bodyClass) ?>">
     <a class="skip-link" href="#main"><?= e(__('common.skip')) ?></a>
@@ -118,6 +121,15 @@ $bootstrap  = is_rtl()
     <script src="<?= e(asset('assets/vendor/bootstrap/bootstrap.bundle.min.js')) ?>"></script>
     <script src="<?= e(asset('assets/js/app.js')) ?>"></script>
     <script src="<?= e(asset('assets/js/phase14.js')) ?>"></script>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-quizzes ') !== false): ?>
+        <script src="<?= e(asset('assets/js/quizzes.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-course-student') !== false): ?>
+        <script src="<?= e(asset('assets/js/course-students.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-student-notifications ') !== false): ?>
+        <script src="<?= e(asset('assets/js/notifications.js')) ?>"></script>
+    <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-users ') !== false): ?>
         <script src="<?= e(asset('assets/js/admin-users.js')) ?>"></script>
     <?php endif; ?>
@@ -149,6 +161,9 @@ $bootstrap  = is_rtl()
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-payment-methods ') !== false): ?>
         <script src="<?= e(asset('assets/js/admin-payment-methods.js')) ?>"></script>
     <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-coupons ') !== false): ?>
+        <script src="<?= e(asset('assets/js/admin-coupons.js')) ?>"></script>
+    <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-student-checkout ') !== false
         || strpos(' ' . $bodyClass . ' ', ' page-student-orders ') !== false
         || strpos(' ' . $bodyClass . ' ', ' page-student-order ') !== false): ?>
@@ -170,8 +185,7 @@ $bootstrap  = is_rtl()
         <script src="<?= e(asset('assets/js/lesson-player.js')) ?>"></script>
     <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-code-lab ') !== false): ?>
-        <script src="<?= e(asset('assets/vendor/codemirror/codemirror.min.js')) ?>"></script>
-        <script src="<?= e(asset('assets/vendor/codemirror/mode/xml/xml.min.js')) ?>"></script>
+        <script src="<?= e(asset('assets/vendor/codemirror/codemirror.min.js')) ?>"></script>        <script src="<?= e(asset('assets/vendor/codemirror/mode/xml/xml.min.js')) ?>"></script>
         <script src="<?= e(asset('assets/vendor/codemirror/mode/javascript/javascript.min.js')) ?>"></script>
         <script src="<?= e(asset('assets/vendor/codemirror/mode/css/css.min.js')) ?>"></script>
         <script src="<?= e(asset('assets/vendor/codemirror/mode/htmlmixed/htmlmixed.min.js')) ?>"></script>

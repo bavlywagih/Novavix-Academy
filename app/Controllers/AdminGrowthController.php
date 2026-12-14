@@ -9,6 +9,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Services\Analytics;
 use App\Services\Auth;
+use App\Services\InstructorRatings;
 use App\Services\LearningInsights;
 use App\Services\Questions;
 use App\Services\Reviews;
@@ -73,6 +74,55 @@ final class AdminGrowthController extends Controller
         }
 
         return $this->redirect(url('admin/reviews'));
+    }
+
+    public function instructorRatings(): Response
+    {
+        $status = strtolower(trim((string) Request::query('status', 'all')));
+        $search = trim((string) Request::query('q', ''));
+        $page   = max(1, (int) Request::query('page', '1'));
+        $result = InstructorRatings::moderation($page, $status, $search);
+
+        return $this->privateView('admin.instructor-ratings', [
+            'seo'        => $this->seo(__('phase21.admin.ratings_title'), __('phase21.admin.ratings_lead')),
+            'active'     => 'instructor-ratings',
+            'items'      => (array) ($result['items'] ?? []),
+            'pagination' => (array) ($result['pagination'] ?? []),
+            'counts'     => (array) ($result['counts'] ?? []),
+            'status'     => in_array($status, ['published', 'hidden'], true) ? $status : 'all',
+            'search'     => $search,
+            'available'  => InstructorRatings::available(),
+            'bodyClass'  => 'page-admin page-admin-instructor-ratings',
+        ]);
+    }
+
+    public function setInstructorRatingStatus(array $params): Response
+    {
+        $id        = (int) ($params['id'] ?? 0);
+        $status    = strtolower((string) Request::post('status', ''));
+        $back      = strtolower(trim((string) Request::post('return_status', 'all')));
+        $back      = in_array($back, ['published', 'hidden'], true) ? $back : 'all';
+        $backQuery = trim((string) Request::post('return_q', ''));
+        $actorId   = (int) (Auth::id() ?? 0);
+        $result    = InstructorRatings::setStatus($id, $status, $actorId);
+
+        if (($result['ok'] ?? false) === true) {
+            Logger::info('admin.instructor_rating_moderated', [
+                'rating_id' => $id,
+                'status'    => $status,
+                'actor_id'  => $actorId,
+            ]);
+            flash_set('success', (string) ($result['changed'] ?? false)
+                ? 'phase21.admin.rating_' . $status
+                : 'phase21.admin.rating_unchanged');
+        } else {
+            flash_set('error', 'phase21.admin.rating_errors.' . (string) ($result['error'] ?? 'server'));
+        }
+
+        return $this->redirect(url('admin/instructor-ratings') . '?' . http_build_query([
+            'status' => $back,
+            'q'      => $backQuery !== '' ? $backQuery : null,
+        ]));
     }
 
     public function questions(): Response

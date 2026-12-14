@@ -14,10 +14,15 @@ use App\Services\AdminCourses;
 use App\Services\Assignments;
 use App\Services\Auth;
 use App\Services\CodeLab;
+use App\Services\CouponService;
 use App\Services\CoursePricing;
+use App\Services\InstructorRatings;
+use App\Services\LearningRules;
 use App\Services\Notifications;
 use App\Services\OrderService;
 use App\Services\PaymentMethodsService;
+use App\Services\PurchaseRequests;
+use App\Services\Reviews;
 use App\Services\StudentLearning;
 use Throwable;
 
@@ -56,6 +61,22 @@ final class StudentController extends Controller
         'proof_too_large'      => 422,
         'proof_storage_failed' => 500,
         'server'               => 500,
+        'coupon_unavailable'   => 422,
+        'coupon_invalid'       => 422,
+        'coupon_not_found'     => 422,
+        'coupon_inactive'      => 422,
+        'coupon_not_started'   => 422,
+        'coupon_expired'       => 422,
+        'coupon_exhausted'     => 422,
+        'coupon_per_student_limit' => 422,
+        'coupon_min_order'     => 422,
+        'coupon_scope'         => 422,
+        'coupon_discount_exceeds_amount' => 422,
+        'invalid_code'         => 422,
+        'sales_paused'         => 422,
+        'enrollment_closed'    => 422,
+        'provider_unavailable' => 422,
+        'manual_method'        => 422,
     ];
 
     public function dashboard(): Response
@@ -82,6 +103,8 @@ final class StudentController extends Controller
                 'unread' => Notifications::unread($userId),
                 'items'  => Notifications::recent($userId, 3),
             ],
+            'ratingPromptCourse'      => Reviews::pendingForStudent($userId),
+            'instructorRatingPrompts' => InstructorRatings::pendingForStudent($userId, 3),
             'bodyClass'  => 'page-student',
         ]);
     }
@@ -351,12 +374,8 @@ final class StudentController extends Controller
             'course'    => [
                 'id'          => (int) $course['id'],
                 'slug'        => $slug,
-                'title'       => locale() === 'ar'
-                    ? (string) $course['title_ar']
-                    : ((string) $course['title_en'] !== '' ? (string) $course['title_en'] : (string) $course['title_ar']),
-                'summary'     => locale() === 'ar'
-                    ? (string) $course['summary_ar']
-                    : ((string) $course['summary_en'] !== '' ? (string) $course['summary_en'] : (string) $course['summary_ar']),
+                'title'       => (string) $course['title_ar'],
+                'summary'     => (string) $course['summary_ar'],
                 'cover_url'   => (string) $course['cover_url'],
                 'price'       => $pricing['price'],
                 'price_display' => CoursePricing::format($pricing['price']),
@@ -370,8 +389,66 @@ final class StudentController extends Controller
                 'available'   => $pricing['amount'] !== null && (float) $pricing['amount'] > 0,
             ],
             'methods'   => $methods,
+            'requestsAvailable' => PurchaseRequests::available(),
+            'myRequest' => PurchaseRequests::openFor((int) $user['id'], (int) $course['id']),
             'bodyClass' => 'page-student page-student-checkout',
         ]);
+    }
+
+    /**
+     * Send a purchase enquiry when a paid course has no active payment method.
+     * Normal form POST only; the response is always a redirect back.
+     */
+    public function requestPurchase(): Response
+    {
+        if (!PurchaseRequests::available()) {
+            return $this->privateResponse($this->abort(404, 'errors.404'));
+        }
+
+        $user = $this->student();
+
+        if ($user === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $slug = strtolower(trim((string) Request::post('slug', '')));
+
+        if (preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
+            return $this->privateResponse($this->abort(404, 'errors.404'));
+        }
+
+        try {
+            $result = AdminCourses::publicBySlug($slug);
+
+            if (($result['ok'] ?? false) !== true) {
+                return $this->privateResponse($this->abort(404, 'errors.404'));
+            }
+
+            $course = (array) $result['course'];
+
+            $created = PurchaseRequests::create(
+                (int) $user['id'],
+                (int) $course['id'],
+                (string) Request::post('phone', ''),
+                (string) Request::post('note', '')
+            );
+        } catch (Throwable $exception) {
+            Logger::error('student.purchase_request_failed', [
+                'user_id' => (int) $user['id'],
+                'course'  => $slug,
+                'message' => $exception->getMessage(),
+            ]);
+
+            return $this->privateResponse($this->abort(500, 'errors.500'));
+        }
+
+        if (($created['ok'] ?? false) === true) {
+            flash_set('success', 'student.checkout.request_sent');
+        } else {
+            flash_set('error', 'student.checkout.request_errors.' . (string) ($created['error'] ?? 'server'));
+        }
+
+        return $this->redirect(url('student/checkout/' . $slug));
     }
 
     /**
@@ -392,9 +469,10 @@ final class StudentController extends Controller
 
         $slug     = (string) Request::post('slug', '');
         $methodId = (int) Request::post('payment_method_id', 0);
+        $coupon   = (string) Request::post('coupon_code', '');
 
         try {
-            $result = OrderService::create((int) $user['id'], $slug, $methodId);
+            $result = OrderService::create((int) $user['id'], $slug, $methodId, $coupon);
         } catch (Throwable $exception) {
             Logger::error('student.order_create_failed', [
                 'user_id' => (int) $user['id'],
@@ -405,11 +483,48 @@ final class StudentController extends Controller
         }
 
         if (($result['ok'] ?? false) !== true) {
-            return $this->orderFailure((string) ($result['reason'] ?? 'server'), $slug);
+            $reason = (string) ($result['reason'] ?? 'server');
+
+            if ($coupon !== '') {
+                $reason = [
+                    'invalid_code'            => 'coupon_invalid',
+                    'inactive'                => 'coupon_inactive',
+                    'not_started'             => 'coupon_not_started',
+                    'expired'                 => 'coupon_expired',
+                    'exhausted'               => 'coupon_exhausted',
+                    'per_student_limit'       => 'coupon_per_student_limit',
+                    'min_order'               => 'coupon_min_order',
+                    'scope'                   => 'coupon_scope',
+                    'not_applicable'          => 'coupon_scope',
+                    'discount_exceeds_amount' => 'coupon_discount_exceeds_amount',
+                    'unavailable'             => 'coupon_unavailable',
+                ][$reason] ?? $reason;
+            }
+
+            return $this->orderFailure($reason, $slug);
         }
 
         $orderId = (int) ($result['id'] ?? 0);
         $url     = url('student/orders/' . $orderId);
+        $redirect = $url;
+
+        if (($result['already'] ?? false) !== true
+            && in_array((string) ($result['provider'] ?? 'manual'), ['mock', 'fawry'], true)
+        ) {
+            try {
+                $started = OrderService::startProvider($orderId);
+
+                if (($started['ok'] ?? false) === true && !empty($started['redirect_url'])) {
+                    $redirect = (string) $started['redirect_url'];
+                }
+            } catch (Throwable $exception) {
+                Logger::error('student.provider_start_failed', [
+                    'user_id'  => (int) $user['id'],
+                    'order_id' => $orderId,
+                    'message'  => $exception->getMessage(),
+                ]);
+            }
+        }
 
         if (Request::isAjax()) {
             return $this->json([
@@ -419,7 +534,10 @@ final class StudentController extends Controller
                     'order_number' => (string) ($result['order_number'] ?? ''),
                     'already'      => (bool) ($result['already'] ?? false),
                     'status'       => (string) ($result['status'] ?? OrderService::STATUS_PENDING),
-                    'redirect'     => $url,
+                    'provider'     => (string) ($result['provider'] ?? 'manual'),
+                    'discount'     => (string) ($result['coupon_discount'] ?? '0.00'),
+                    'total'        => (string) ($result['total'] ?? '0.00'),
+                    'redirect'     => $redirect,
                     'message'      => (string) __('student.orders.created'),
                 ],
             ]);
@@ -428,6 +546,225 @@ final class StudentController extends Controller
         flash_set('success', 'student.orders.created');
 
         return $this->redirect($url);
+    }
+
+    /**
+     * Test-only mock payment for the student's own mock order. The mock
+     * adapter is disabled unless explicitly enabled outside production, so
+     * this route answers 404 everywhere else. It produces a signed callback
+     * through the same verification path a real provider would use.
+     *
+     * @param array<string, string> $params
+     */
+    public function mockPay(array $params): Response
+    {
+        $mock = new \App\Services\Payments\MockPaymentProvider();
+
+        if (!OrderService::available() || !$mock->isConfigured()) {
+            return $this->jsonError('not_found', __('student.errors.not_found'), 404);
+        }
+
+        $user = $this->student();
+
+        if ($user === null) {
+            return $this->jsonError('guest', __('student.errors.guest'), 401);
+        }
+
+        $orderId = $this->positiveId($params['id'] ?? '');
+
+        if ($orderId === null) {
+            return $this->jsonError('not_found', __('student.errors.not_found'), 404);
+        }
+
+        try {
+            $result = OrderService::simulateMockPayment(
+                (int) $user['id'],
+                $orderId,
+                (string) Request::post('status', 'paid')
+            );
+        } catch (Throwable $exception) {
+            Logger::error('student.mock_pay_failed', [
+                'user_id'  => (int) $user['id'],
+                'order_id' => $orderId,
+                'message'  => $exception->getMessage(),
+            ]);
+
+            return $this->jsonError('server', __('student.errors.server'), 500);
+        }
+
+        if (($result['ok'] ?? false) !== true) {
+            return $this->jsonError(
+                (string) ($result['reason'] ?? 'server'),
+                __('student.errors.' . (string) ($result['reason'] ?? 'server')),
+                422
+            );
+        }
+
+        return $this->json([
+            'ok'   => true,
+            'data' => [
+                'order_id' => $orderId,
+                'status'   => (string) ($result['status'] ?? ''),
+                'message'  => (string) __('student.orders.mock_result'),
+            ],
+        ]);
+    }
+
+    /**
+     * Validate a coupon against one paid course for the signed-in student and
+     * return the recomputed total. The discount is never computed in the
+     * browser: this endpoint and order creation use the same server code.
+     */
+    public function previewCoupon(): Response
+    {
+        if (!OrderService::available()) {
+            return $this->couponError('not_found', __('student.errors.not_found'), 404);
+        }
+
+        $user = $this->student();
+
+        if ($user === null) {
+            return $this->couponError('guest', __('student.errors.guest'), 401);
+        }
+
+        $code = trim((string) Request::post('coupon_code', ''));
+
+        if ($code === '') {
+            return $this->couponError('coupon_required', __('student.errors.coupon_required'), 422);
+        }
+
+        $rawCourseId = trim((string) Request::post('course_id', ''));
+        $courseId    = $rawCourseId === '' ? null : $this->positiveId($rawCourseId);
+
+        if ($rawCourseId !== '' && $courseId === null) {
+            return $this->couponError('course_required', __('student.errors.course_required'), 422);
+        }
+
+        try {
+            if ($courseId === null) {
+                // Older checkout markup posts the slug; resolve it the same way
+                // the checkout page does, then continue with the id contract.
+                $slug = strtolower(trim((string) Request::post('slug', '')));
+                $bySlug = $slug !== '' ? AdminCourses::publicBySlug($slug) : null;
+
+                if ($bySlug !== null && ($bySlug['ok'] ?? false) === true) {
+                    $courseId = (int) $bySlug['course']['id'];
+                }
+            }
+
+            if ($courseId === null) {
+                return $this->couponError('course_required', __('student.errors.course_required'), 422);
+            }
+
+            $courseResult = AdminCourses::publicById($courseId);
+
+            if (($courseResult['ok'] ?? false) !== true) {
+                return $this->couponError('course_not_found', __('student.errors.course_not_found'), 404);
+            }
+
+            $course = (array) $courseResult['course'];
+
+            if ((bool) ($course['is_free'] ?? false)) {
+                return $this->couponError('course_free', __('student.errors.free_course'), 422);
+            }
+
+            // Same availability gate OrderService::create() applies, so a
+            // preview can never promise a price the order would refuse.
+            $block = CoursePricing::checkoutBlockReason($course, true);
+
+            if ($block === 'sales_paused') {
+                return $this->couponError('sales_paused', __('student.errors.sales_paused'), 422);
+            }
+
+            if ($block === 'enrollment_closed') {
+                return $this->couponError('enrollment_closed', __('student.errors.enrollment_closed'), 422);
+            }
+
+            if ($block === 'price_missing') {
+                return $this->couponError('price_missing', __('student.errors.price_missing'), 422);
+            }
+
+            $pricing = CoursePricing::effective($course);
+
+            if ($pricing['amount'] === null || (float) $pricing['amount'] <= 0) {
+                return $this->couponError('price_missing', __('student.errors.price_missing'), 422);
+            }
+
+            $preview = CouponService::preview(
+                $code,
+                (int) $user['id'],
+                $courseId,
+                (string) $pricing['amount']
+            );
+        } catch (Throwable $exception) {
+            Logger::error('student.coupon_preview_failed', [
+                'user_id' => (int) $user['id'],
+                'message' => $exception->getMessage(),
+            ]);
+
+            return $this->couponError('server', __('student.errors.server'), 500);
+        }
+
+        if (($preview['ok'] ?? false) !== true) {
+            $reason = (string) ($preview['reason'] ?? 'invalid_code');
+            $errorCode = [
+                'not_found'               => 'coupon_not_found',
+                'invalid_code'            => 'coupon_invalid',
+                'invalid_amount'          => 'coupon_invalid',
+                'inactive'                => 'coupon_inactive',
+                'not_started'             => 'coupon_not_started',
+                'expired'                 => 'coupon_expired',
+                'exhausted'               => 'coupon_exhausted',
+                'per_student_limit'       => 'coupon_per_student_limit',
+                'min_order'               => 'coupon_min_order',
+                'scope'                   => 'coupon_scope',
+                'not_applicable'          => 'coupon_scope',
+                'discount_exceeds_amount' => 'coupon_discount_exceeds_amount',
+                'unavailable'             => 'coupon_unavailable',
+            ][$reason] ?? 'coupon_invalid';
+
+            return $this->couponError($errorCode, __('student.errors.' . $errorCode), 422);
+        }
+
+        $original = (string) $pricing['amount'];
+        $discount = (string) $preview['discount'];
+        $final    = (string) $preview['total'];
+        $currency = (string) ($preview['currency'] ?? CoursePricing::currency());
+
+        return $this->json([
+            'ok'   => true,
+            'data' => [
+                'valid'            => true,
+                'coupon_code'      => (string) $preview['code'],
+                'original_amount'  => $original,
+                'discount_amount'  => $discount,
+                'final_amount'     => $final,
+                'currency'         => $currency,
+                'original_display' => CoursePricing::format($original),
+                'discount_display' => CoursePricing::format($discount),
+                'final_display'    => CoursePricing::format($final),
+                'message'          => (string) __('student.checkout.coupon_applied'),
+                // Kept for markup written before the course_id contract.
+                'code'             => (string) $preview['code'],
+                'discount'         => CoursePricing::format($discount),
+                'total'            => CoursePricing::format($final),
+                'raw_discount'     => $discount,
+                'raw_total'        => $final,
+            ],
+        ]);
+    }
+
+    /**
+     * Coupon preview errors always expose a stable machine code twice: the
+     * project envelope (error.code) plus a flat error_code for simple clients.
+     */
+    private function couponError(string $code, string $message, int $status): Response
+    {
+        return $this->json([
+            'ok'         => false,
+            'error_code' => $code,
+            'error'      => ['code' => $code, 'message' => $message],
+        ], $status);
     }
 
     public function orders(): Response
@@ -497,6 +834,7 @@ final class StudentController extends Controller
             'seo'       => $this->seo(__('student.orders.detail_title'), __('student.orders.lead')),
             'active'    => 'orders',
             'order'     => (array) $result['order'],
+            'mockEnabled' => (new \App\Services\Payments\MockPaymentProvider())->isConfigured(),
             'bodyClass' => 'page-student page-student-order',
         ]);
     }
@@ -718,7 +1056,10 @@ final class StudentController extends Controller
         $result = StudentLearning::savePosition(
             (int) $user['id'],
             $lessonId,
-            Request::post('position', '')
+            Request::post('position', ''),
+            Request::post('watched', 0),
+            Request::post('duration', 0),
+            Request::post('media_key', '')
         );
 
         if (($result['ok'] ?? false) !== true) {
@@ -727,11 +1068,24 @@ final class StudentController extends Controller
             return $this->jsonError($code, (string) __('student.errors.' . $code), self::STATUS_BY_ERROR[$code] ?? 500);
         }
 
+        $progress = $result['progress'] ?? null;
+
         return $this->json([
             'ok'   => true,
             'data' => [
-                'lesson_id' => $lessonId,
-                'position'  => (int) ($result['position'] ?? 0),
+                'lesson_id'        => $lessonId,
+                'position'         => (int) ($result['position'] ?? 0),
+                'watched_seconds'  => (int) ($result['watched_seconds'] ?? 0),
+                'watch_percent'    => (int) ($result['watch_percent'] ?? 0),
+                'completed'        => (bool) ($result['completed'] ?? false),
+                'auto_completed'   => (bool) ($result['auto_completed'] ?? false),
+                'auto_complete_at' => LearningRules::autoCompletePercent(),
+                'progress'         => is_array($progress) ? [
+                    'percent'   => (int) ($progress['percent'] ?? 0),
+                    'completed' => (int) ($progress['completed'] ?? 0),
+                    'total'     => (int) ($progress['total'] ?? 0),
+                    'status'    => (string) ($progress['status'] ?? ''),
+                ] : null,
             ],
         ]);
     }
@@ -749,7 +1103,7 @@ final class StudentController extends Controller
             return $this->redirect(url('login'));
         }
 
-        $roleLabel = locale() === 'ar' ? $role['label_ar'] : $role['label_en'];
+        $roleLabel = (string) $role['label_ar'];
         $old       = $old ?? [
             'first_name' => (string) $user['first_name'],
             'last_name'  => (string) $user['last_name'],
@@ -886,7 +1240,7 @@ final class StudentController extends Controller
         }
 
         try {
-            $course = Database::fetch('SELECT title_ar, title_en FROM nv_courses WHERE id = ?', [$courseId]);
+            $course = Database::fetch('SELECT title_ar FROM nv_courses WHERE id = ?', [$courseId]);
         } catch (Throwable $exception) {
             $course = null;
         }
@@ -894,9 +1248,7 @@ final class StudentController extends Controller
         $title = '';
 
         if ($course !== null) {
-            $ar = (string) ($course['title_ar'] ?? '');
-            $en = (string) ($course['title_en'] ?? '');
-            $title = locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
+            $title = (string) ($course['title_ar'] ?? '');
         }
 
         Notifications::notify(

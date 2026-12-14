@@ -9,7 +9,7 @@ $status = (array) ($user['status'] ?? []);
 $tone   = (string) ($status['tone'] ?? '');
 $phone  = $user['phone'] ?? null;
 $bio    = $user['bio'] ?? null;
-$arrow  = is_rtl() ? '→' : '←';
+$arrow  = '→';
 ?>
 <section class="account-page admin-users-page admin-detail-page">
     <div class="nv-container admin-shell">

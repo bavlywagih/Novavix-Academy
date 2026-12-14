@@ -1,0 +1,489 @@
+/* ============================================================
+   Public homepage — hero spotlight, how-it-works, instructors
+   and real-review sections. Loaded only on the homepage after
+   app.css, so it refines the base home styles without touching
+   any other page. Static surfaces only: no motion or hover lift.
+   ============================================================ */
+
+.home-hero-inner {
+    max-width: 1180px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    align-items: center;
+    gap: clamp(1.8rem, 4vw, 3.4rem);
+    text-align: start;
+}
+
+.home-hero-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.home-hero-solo {
+    grid-template-columns: minmax(0, 860px);
+    justify-content: center;
+}
+
+.home-hero-solo .home-hero-copy {
+    align-items: center;
+    text-align: center;
+}
+
+.home-hero-solo .home-hero-lead {
+    margin-inline: auto;
+}
+
+.home-hero-solo .home-hero-actions,
+.home-hero-solo .home-hero-points {
+    justify-content: center;
+}
+
+.home-hero-copy .home-search {
+    max-width: 100%;
+    margin-top: 0.4rem;
+}
+
+.home-hero-points {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.3rem;
+    margin: 0.2rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.home-hero-points li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--nv-muted);
+    font-size: 0.86rem;
+}
+
+.home-point-icon {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    color: var(--nv-accent);
+}
+
+/* Spotlight course */
+
+.home-spotlight {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--nv-surface);
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+}
+
+.home-spotlight > .eyebrow {
+    padding: 1rem 1.15rem 0;
+}
+
+.home-spotlight-cover {
+    display: block;
+    margin-top: 0.65rem;
+    color: var(--nv-faint);
+}
+
+.home-spotlight-cover img,
+.home-spotlight-cover-empty {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    background: var(--nv-chip-bg);
+}
+
+.home-spotlight-cover-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--nv-accent);
+}
+
+.home-spotlight-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 1rem 1.15rem 1.15rem;
+}
+
+.home-spotlight-body h2 {
+    margin: 0;
+    font-size: 1.12rem;
+    line-height: 1.45;
+}
+
+.home-spotlight-body h2 a {
+    color: var(--nv-heading);
+    text-decoration: none;
+}
+
+.home-spotlight-body h2 a:hover {
+    color: var(--nv-accent);
+}
+
+.home-spotlight-body p {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    color: var(--nv-muted);
+    font-size: 0.88rem;
+    line-height: 1.7;
+}
+
+.home-spotlight-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--nv-muted);
+    font-size: 0.8rem;
+}
+
+.home-spotlight-meta li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.home-spotlight-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-top: 0.35rem;
+}
+
+.home-spotlight-price {
+    color: var(--nv-heading);
+    font-size: 1rem;
+}
+
+.home-spotlight-price.is-free {
+    color: var(--nv-success);
+}
+
+/* How it works */
+
+.home-how-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+    margin: 1.6rem 0 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: none;
+}
+
+.home-how-step {
+    position: relative;
+    padding: 1.35rem 1.2rem 1.3rem;
+    background: var(--nv-surface);
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+}
+
+.home-how-number {
+    position: absolute;
+    top: 1rem;
+    inset-inline-end: 1rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 27px;
+    height: 27px;
+    color: var(--nv-accent);
+    background: var(--nv-chip-bg);
+    border: 1px solid var(--nv-border);
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.home-how-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    margin-bottom: 0.8rem;
+    color: var(--nv-accent);
+    background: var(--nv-chip-bg);
+    border-radius: 13px;
+}
+
+.home-how-step h3 {
+    margin: 0 0 0.4rem;
+    color: var(--nv-heading);
+    font-size: 1rem;
+    line-height: 1.5;
+}
+
+.home-how-step p {
+    margin: 0;
+    color: var(--nv-muted);
+    font-size: 0.9rem;
+    line-height: 1.7;
+}
+
+.home-how-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+}
+
+/* Instructors */
+
+.home-instructor-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.home-instructor-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    min-width: 0;
+    padding: 1.3rem 1.25rem;
+    background: var(--nv-surface);
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+}
+
+.home-instructor-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 54px;
+    height: 54px;
+    flex: 0 0 auto;
+    color: var(--nv-accent);
+    background: var(--nv-chip-bg);
+    border: 1px solid var(--nv-border);
+    border-radius: 999px;
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.home-instructor-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    min-width: 0;
+}
+
+.home-instructor-body h3 {
+    margin: 0;
+    font-size: 1.03rem;
+}
+
+.home-instructor-body h3 a {
+    color: var(--nv-heading);
+    text-decoration: none;
+}
+
+.home-instructor-body h3 a:hover {
+    color: var(--nv-accent);
+}
+
+.home-instructor-body p {
+    margin: 0;
+    color: var(--nv-muted);
+    font-size: 0.88rem;
+    line-height: 1.65;
+}
+
+.home-instructor-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--nv-muted);
+    font-size: 0.8rem;
+}
+
+.home-instructor-meta li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.home-instructor-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.15rem;
+    color: var(--nv-accent);
+    font-size: 0.86rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+/* Real reviews */
+
+.home-review-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.home-review-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    min-width: 0;
+    padding: 1.3rem 1.25rem;
+    background: var(--nv-surface);
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius);
+}
+
+.home-review-card > header {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+}
+
+.home-review-card > header > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+}
+
+.home-review-card > header strong {
+    color: var(--nv-heading);
+    font-size: 0.92rem;
+}
+
+.home-review-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    flex: 0 0 auto;
+    color: var(--nv-accent);
+    background: var(--nv-chip-bg);
+    border-radius: 999px;
+    font-size: 0.9rem;
+    font-weight: 700;
+}
+
+.home-review-stars {
+    color: #b45309;
+    font-size: 0.82rem;
+    letter-spacing: 0.1em;
+}
+
+html[data-bs-theme="dark"] .home-review-stars {
+    color: #fbbf24;
+}
+
+.home-review-card blockquote {
+    margin: 0;
+    color: var(--nv-text);
+    font-size: 0.92rem;
+    line-height: 1.8;
+}
+
+.home-review-card > footer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-top: auto;
+    padding-top: 0.35rem;
+    color: var(--nv-muted);
+    font-size: 0.8rem;
+}
+
+.home-review-card > footer a {
+    color: var(--nv-accent);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+/* Responsive */
+
+@media (max-width: 991.98px) {
+    .home-hero-inner {
+        grid-template-columns: 1fr;
+        justify-items: center;
+        text-align: center;
+    }
+
+    .home-hero-copy {
+        align-items: center;
+        text-align: center;
+    }
+
+    .home-hero-lead {
+        margin-inline: auto;
+    }
+
+    .home-hero-actions,
+    .home-hero-points {
+        justify-content: center;
+    }
+
+    .home-spotlight {
+        width: 100%;
+        max-width: 520px;
+    }
+
+    .home-how-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .home-review-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 767.98px) {
+    .home-instructor-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .home-instructor-link,
+    .home-review-card > footer a {
+        display: flex;
+        align-items: center;
+        min-height: 34px;
+    }
+}
+
+@media (max-width: 599.98px) {
+    .home-how-grid,
+    .home-review-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .home-how-actions .btn,
+    .home-spotlight-foot .btn {
+        width: 100%;
+        text-align: center;
+    }
+
+    .home-spotlight-foot {
+        align-items: stretch;
+        flex-direction: column;
+    }
+}

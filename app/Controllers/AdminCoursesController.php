@@ -27,12 +27,9 @@ final class AdminCoursesController extends Controller
     /** @var array<int, string> */
     private const FORM_FIELDS = [
         'title_ar',
-        'title_en',
         'slug',
         'summary_ar',
-        'summary_en',
         'description_ar',
-        'description_en',
         'level',
         'duration',
         'price',
@@ -498,12 +495,10 @@ final class AdminCoursesController extends Controller
         $coverUrl   = (string) ($item['cover_url'] ?? '');
 
         $titleAr = (string) ($item['title_ar'] ?? '');
-        $titleEn = (string) ($item['title_en'] ?? '');
-        $title   = locale() === 'ar' ? $titleAr : ($titleEn !== '' ? $titleEn : $titleAr);
+        $title   = $titleAr;
 
         $summaryAr = (string) ($item['summary_ar'] ?? '');
-        $summaryEn = (string) ($item['summary_en'] ?? '');
-        $summary   = locale() === 'ar' ? $summaryAr : ($summaryEn !== '' ? $summaryEn : $summaryAr);
+        $summary   = $summaryAr;
 
         $tones = [
             AdminCourses::STATUS_PUBLISHED => 'ok',
@@ -515,7 +510,6 @@ final class AdminCoursesController extends Controller
             'id'               => (int) ($item['id'] ?? 0),
             'title'            => $title,
             'title_ar'         => $titleAr,
-            'title_en'         => $titleEn,
             'slug'             => (string) ($item['slug'] ?? ''),
             'summary'          => $summary,
             'level'            => $level,

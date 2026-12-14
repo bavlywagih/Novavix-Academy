@@ -133,6 +133,17 @@
         return map[value] || value;
     }
 
+    function providerStatusLabel(value) {
+        var map = {
+            initiated: attr('data-provider-status-initiated'),
+            pending: attr('data-provider-status-pending'),
+            paid: attr('data-provider-status-paid'),
+            failed: attr('data-provider-status-failed')
+        };
+
+        return map[value] || value;
+    }
+
     function eventLabel(value) {
         var map = {
             'created': attr('data-event-created'),
@@ -587,6 +598,24 @@
         var payments = Array.isArray(order.payments) ? order.payments : [];
 
         payments.forEach(function (payment) {
+            var providerMeta = [];
+
+            if (payment.provider_transaction_id) {
+                providerMeta.push(attr('data-label-provider-transaction') + ': ' + String(payment.provider_transaction_id));
+            }
+
+            if (payment.provider_status) {
+                providerMeta.push(attr('data-label-provider-status') + ': ' + providerStatusLabel(String(payment.provider_status)));
+            }
+
+            if (payment.failure_reason) {
+                providerMeta.push(attr('data-label-provider-failure') + ': ' + String(payment.failure_reason));
+            }
+
+            if (providerMeta.length > 0) {
+                detailProofs.appendChild(element('li', 'admin-order-proof admin-order-payment-meta', providerMeta.join(' · ')));
+            }
+
             var proofs = Array.isArray(payment.proofs) ? payment.proofs : [];
 
             proofs.forEach(function (proof) {
@@ -731,6 +760,19 @@
             setField('course', String((order.course && order.course.title) || ''));
             setField('amount', String(order.amount_display || ''));
             setField('discount', order.discount_price === null || order.discount_price === undefined ? '' : String(order.discount_price));
+
+            var coupon = order.coupon || null;
+            var couponText = '';
+
+            if (coupon && coupon.code) {
+                couponText = String(coupon.code);
+
+                if (coupon.discount_display) {
+                    couponText += ' − ' + String(coupon.discount_display);
+                }
+            }
+
+            setField('coupon', couponText);
             setField('method', String(order.method_name || ''));
             setField('created', formatDate(order.created_at));
             setField('paid_at', order.paid_at ? formatDate(order.paid_at) : '');

@@ -21,10 +21,17 @@ require dirname(__DIR__) . '/app/bootstrap.php';
 
 use App\Core\Database;
 use App\Core\Lang;
+use App\Core\RuntimeGuard;
 use App\Services\Auth;
 
 if (!is_installed()) {
     fwrite(STDERR, "Installation is not complete. Run install.php first.\n");
+    exit(1);
+}
+
+// Writing a privileged account into the live database is deliberate work, so the
+// exact target is printed and confirmed first (see app/Core/RuntimeGuard.php).
+if (!RuntimeGuard::authorizeInteractive('create a privileged account in ' . RuntimeGuard::describeTarget())) {
     exit(1);
 }
 

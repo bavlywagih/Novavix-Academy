@@ -5,12 +5,7 @@ declare(strict_types=1);
 /** @var array<string, mixed> $profile */
 /** @var string $headline */
 
-$localizedProfile = static function (string $field): string {
-    $ar = (string) ($profile['profile'][$field . '_ar'] ?? '');
-    $en = (string) ($profile['profile'][$field . '_en'] ?? '');
-
-    return locale() === 'ar' ? $ar : ($en !== '' ? $en : $ar);
-};
+$localizedProfile = static fn (string $field): string => (string) ($profile['profile'][$field . '_ar'] ?? '');
 $specialties = $localizedProfile('specialties');
 $experience  = $localizedProfile('experience');
 $specialtyList = array_values(array_filter(array_map(
@@ -91,6 +86,88 @@ $pathCount   = count((array) ($profile['paths'] ?? []));
                 </div>
             <?php endif; ?>
         </section>
+
+        <?php if (($ratingsAvailable ?? false)): ?>
+            <?php
+            $ratingSummary = (array) ($instructorRatingSummary ?? ['average' => 0.0, 'count' => 0, 'distribution' => []]);
+            $own = $ownInstructorRating ?? null;
+            $instructorRatingStars = static function (float $average): string {
+                $rounded = (int) round($average);
+
+                return str_repeat('★', max(0, min(5, $rounded))) . str_repeat('☆', max(0, 5 - $rounded));
+            };
+            ?>
+            <section class="workspace-section instructor-ratings" id="instructor-ratings" aria-labelledby="instructor-ratings-title">
+                <header class="workspace-section-head">
+                    <div>
+                        <h2 id="instructor-ratings-title"><?= e(__('phase21.instructor_rating.title')) ?></h2>
+                        <p class="section-lead"><?= e(__('phase21.instructor_rating.lead')) ?></p>
+                    </div>
+                    <div class="review-summary">
+                        <span class="review-average" aria-hidden="true"><?= e($instructorRatingStars((float) $ratingSummary['average'])) ?></span>
+                        <strong><?= e(number_format((float) $ratingSummary['average'], 1)) ?></strong>
+                        <span><?= e(__('phase21.instructor_rating.count', ['count' => (int) $ratingSummary['count']])) ?></span>
+                    </div>
+                </header>
+
+                <?php if ((array) ($instructorRatings ?? []) === []): ?>
+                    <p class="course-feedback-empty"><?= e(__('phase21.instructor_rating.empty')) ?></p>
+                <?php else: ?>
+                    <div class="review-list">
+                        <?php foreach ((array) $instructorRatings as $rating): ?>
+                            <?php
+                            $initial = mb_strtoupper(mb_substr(trim((string) ($rating['first_name'] ?? '')), 0, 1));
+                            ?>
+                            <article class="review-card">
+                                <header>
+                                    <span class="review-avatar" aria-hidden="true"><?= e($initial !== '' ? $initial : '?') ?></span>
+                                    <div>
+                                        <strong><?= e(__('phase21.instructor_rating.student_initial', ['initial' => $initial !== '' ? $initial : '?'])) ?></strong>
+                                        <span class="review-stars" aria-label="<?= e(__('phase14.reviews.rating', ['rating' => (int) $rating['rating']])) ?>">
+                                            <?= e($instructorRatingStars((float) $rating['rating'])) ?>
+                                        </span>
+                                    </div>
+                                    <time datetime="<?= e((string) $rating['created_at']) ?>"><?= e(date('d/m/Y', strtotime((string) $rating['created_at']))) ?></time>
+                                </header>
+                                <?php if (trim((string) $rating['body']) !== ''): ?>
+                                    <p><?= nl2br(e((string) $rating['body'])) ?></p>
+                                <?php endif; ?>
+                            </article>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+
+                <?php if (($canRateInstructor ?? false)): ?>
+                    <form class="feedback-form" method="post" action="<?= e(url('instructors/' . (int) $profile['id'] . '/rating')) ?>">
+                        <?= csrf_field() ?>
+                        <h3><?= e($own !== null ? __('phase21.instructor_rating.edit_title') : __('phase21.instructor_rating.write_title')) ?></h3>
+                        <div class="rating-input" role="radiogroup" aria-label="<?= e(__('phase21.instructor_rating.rating_label')) ?>">
+                            <?php for ($score = 5; $score >= 1; $score--): ?>
+                                <label class="rating-option">
+                                    <input type="radio" name="rating" value="<?= $score ?>" <?= (int) ($own['rating'] ?? 0) === $score ? 'checked' : '' ?> required>
+                                    <span aria-hidden="true">★</span>
+                                    <span class="visually-hidden"><?= e(__('phase14.reviews.rating', ['rating' => $score])) ?></span>
+                                </label>
+                            <?php endfor; ?>
+                        </div>
+                        <label class="form-label" for="instructor-rating-body"><?= e(__('phase21.instructor_rating.body')) ?></label>
+                        <textarea class="form-control" id="instructor-rating-body" name="body" rows="3" maxlength="1000"
+                                  placeholder="<?= e(__('phase21.instructor_rating.body_placeholder')) ?>"><?= e((string) ($own['body'] ?? '')) ?></textarea>
+                        <p class="form-hint"><?= e(__('phase21.instructor_rating.privacy')) ?></p>
+                        <?php if ($own !== null && (string) ($own['status'] ?? '') === 'hidden'): ?>
+                            <p class="form-hint instructor-rating-hidden-note"><?= e(__('phase21.instructor_rating.hidden_note')) ?></p>
+                        <?php endif; ?>
+                        <div class="feedback-form-actions">
+                            <button class="btn btn-nv" type="submit"><?= e($own !== null ? __('phase14.reviews.update') : __('phase21.instructor_rating.submit')) ?></button>
+                        </div>
+                    </form>
+                <?php elseif ((int) (\App\Services\Auth::id() ?? 0) > 0): ?>
+                    <p class="course-feedback-empty"><?= e(__('phase21.instructor_rating.enrolled_only')) ?></p>
+                <?php else: ?>
+                    <p class="course-feedback-empty"><a class="link-btn" href="<?= e(url('login')) ?>"><?= e(__('phase21.instructor_rating.sign_in')) ?></a></p>
+                <?php endif; ?>
+            </section>
+        <?php endif; ?>
 
         <?php if ((array) $profile['paths'] !== []): ?>
             <section class="workspace-section" aria-labelledby="instructor-public-paths-title">

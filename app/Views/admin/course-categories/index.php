@@ -94,13 +94,6 @@ $baseUrl = url('admin/course-categories');
                             </div>
 
                             <div class="field-nv">
-                                <label for="admin-category-title-en"><?= e(__('admin.categories.form.title_en')) ?></label>
-                                <input type="text" id="admin-category-title-en" name="title_en" data-category-field="title_en"
-                                       maxlength="<?= (int) \App\Services\AdminCourseCategories::MAX_TITLE_LENGTH ?>">
-                                <p class="field-error" data-error-for="title_en" hidden></p>
-                            </div>
-
-                            <div class="field-nv">
                                 <label for="admin-category-slug"><?= e(__('admin.categories.form.slug')) ?></label>
                                 <input type="text" id="admin-category-slug" name="slug" data-category-field="slug"
                                        dir="ltr" maxlength="<?= (int) \App\Services\AdminCourseCategories::MAX_SLUG_LENGTH ?>"
@@ -125,14 +118,6 @@ $baseUrl = url('admin/course-categories');
                                        data-category-field="description_ar"
                                        maxlength="<?= (int) \App\Services\AdminCourseCategories::MAX_DESCRIPTION_LENGTH ?>">
                                 <p class="field-error" data-error-for="description_ar" hidden></p>
-                            </div>
-
-                            <div class="field-nv">
-                                <label for="admin-category-description-en"><?= e(__('admin.categories.form.description_en')) ?></label>
-                                <input type="text" id="admin-category-description-en" name="description_en"
-                                       data-category-field="description_en"
-                                       maxlength="<?= (int) \App\Services\AdminCourseCategories::MAX_DESCRIPTION_LENGTH ?>">
-                                <p class="field-error" data-error-for="description_en" hidden></p>
                             </div>
 
                             <div class="field-nv">
@@ -178,10 +163,8 @@ $baseUrl = url('admin/course-categories');
                         <?php foreach ($items as $category): ?>
                             <tr class="admin-course-row" data-category-id="<?= (int) $category['id'] ?>"
                                 data-title-ar="<?= e((string) $category['title_ar']) ?>"
-                                data-title-en="<?= e((string) $category['title_en']) ?>"
                                 data-slug="<?= e((string) $category['slug']) ?>"
                                 data-description-ar="<?= e((string) $category['description_ar']) ?>"
-                                data-description-en="<?= e((string) $category['description_en']) ?>"
                                 data-icon="<?= e((string) $category['icon']) ?>"
                                 data-sort-order="<?= (int) $category['sort_order'] ?>"
                                 data-is-active="<?= $category['is_active'] ? '1' : '0' ?>">

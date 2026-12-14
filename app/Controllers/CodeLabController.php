@@ -225,6 +225,39 @@ final class CodeLabController extends Controller
         return $this->json(['ok' => true, 'data' => ['id' => $projectId]]);
     }
 
+    public function duplicateProject(array $params): Response
+    {
+        $user = $this->user();
+
+        if ($user === null) {
+            return $this->jsonError('guest', __('code_lab.errors.guest'), 401);
+        }
+
+        $projectId = $this->positiveId($params['id'] ?? null);
+
+        if ($projectId === null) {
+            return $this->jsonError('not_found', __('code_lab.errors.not_found'), 404);
+        }
+
+        if (!$this->limit('code-lab-duplicate', (int) $user['id'], 20, 60, 10)) {
+            return $this->jsonError('rate_limited', __('code_lab.errors.rate_limited'), 429);
+        }
+
+        try {
+            $project = CodeLab::duplicateProject((int) $user['id'], $projectId);
+        } catch (RuntimeException $exception) {
+            return $this->serviceError($exception);
+        }
+
+        Logger::info('code_lab.project_duplicated', [
+            'user_id'    => (int) $user['id'],
+            'source_id'  => $projectId,
+            'project_id' => $project['id'],
+        ]);
+
+        return $this->json(['ok' => true, 'data' => ['project' => $project]], 201);
+    }
+
     public function createFile(array $params): Response
     {
         $user = $this->user();
@@ -386,6 +419,38 @@ final class CodeLabController extends Controller
         return $this->json(['ok' => true, 'data' => ['result' => $result, 'tables' => $tables]]);
     }
 
+    public function sqlReset(array $params): Response
+    {
+        $user = $this->user();
+
+        if ($user === null) {
+            return $this->jsonError('guest', __('code_lab.errors.guest'), 401);
+        }
+
+        if (!CodeLabSql::isAvailable()) {
+            return $this->jsonError('unavailable', __('code_lab.errors.unavailable'), 503);
+        }
+
+        if (!$this->limit('code-lab-sql-reset', (int) $user['id'], 10, 30, 10)) {
+            return $this->jsonError('rate_limited', __('code_lab.errors.rate_limited'), 429);
+        }
+
+        try {
+            $dropped = CodeLabSql::reset((int) $user['id']);
+            $tables = CodeLabSql::tables((int) $user['id']);
+        } catch (CodeLabSqlException $exception) {
+            return $this->sqlError($exception);
+        } catch (Throwable $exception) {
+            Logger::error('code_lab.sql_reset_failed', ['user_id' => (int) $user['id']]);
+
+            return $this->jsonError('server', __('code_lab.errors.server'), 500);
+        }
+
+        Logger::info('code_lab.sql_reset', ['user_id' => (int) $user['id'], 'dropped' => $dropped]);
+
+        return $this->json(['ok' => true, 'data' => ['dropped' => $dropped, 'tables' => $tables]]);
+    }
+
     /**
      * Bare preview shell. The student document is assembled in the browser and
      * passed through the URL fragment, so it never touches the server. The
@@ -411,24 +476,51 @@ final class CodeLabController extends Controller
             . '<body>' . "\n"
             . '<script>' . "\n"
             . '(function () {' . "\n"
-            . '  function send(type, message) {' . "\n"
-            . '    try { parent.postMessage({ type: type, message: String(message) }, "*"); } catch (e) {}' . "\n"
+            . '  function send(type, payload) {' . "\n"
+            . '    try { parent.postMessage(Object.assign({ type: type }, payload || {}), "*"); } catch (e) {}' . "\n"
             . '  }' . "\n"
+            . '  function describe(value) {' . "\n"
+            . '    try {' . "\n"
+            . '      if (typeof value === "string") { return value; }' . "\n"
+            . '      if (value instanceof Error) { return value.message; }' . "\n"
+            . '      if (value === undefined) { return "undefined"; }' . "\n"
+            . '      return JSON.stringify(value);' . "\n"
+            . '    } catch (e) { return String(value); }' . "\n"
+            . '  }' . "\n"
+            . '  ["log", "info", "warn", "error", "debug"].forEach(function (level) {' . "\n"
+            . '    var original = console[level] ? console[level].bind(console) : null;' . "\n"
+            . '    console[level] = function () {' . "\n"
+            . '      var parts = [];' . "\n"
+            . '      for (var i = 0; i < arguments.length; i++) { parts.push(describe(arguments[i])); }' . "\n"
+            . '      send("nv-lab-console", { level: level, message: parts.join(" ") });' . "\n"
+            . '      if (original) { original.apply(null, arguments); }' . "\n"
+            . '    };' . "\n"
+            . '  });' . "\n"
             . '  window.onerror = function (message, source, line) {' . "\n"
-            . '    send("nv-lab-error", message + (line ? " (line " + line + ")" : ""));' . "\n"
+            . '    send("nv-lab-console", { level: "error", message: String(message) + (line ? " (line " + line + ")" : "") });' . "\n"
             . '    return false;' . "\n"
             . '  };' . "\n"
             . '  window.addEventListener("unhandledrejection", function (event) {' . "\n"
-            . '    send("nv-lab-error", event.reason && event.reason.message ? event.reason.message : "Unhandled promise rejection");' . "\n"
+            . '    var reason = event.reason;' . "\n"
+            . '    send("nv-lab-console", { level: "error", message: reason && reason.message ? reason.message : "Unhandled promise rejection" });' . "\n"
             . '  });' . "\n"
+            . '  function render(html) {' . "\n"
+            . '    if (typeof html !== "string" || !html) { return; }' . "\n"
+            . '    document.open();' . "\n"
+            . '    document.write(html);' . "\n"
+            . '    document.close();' . "\n"
+            . '  }' . "\n"
+            . '  window.addEventListener("message", function (event) {' . "\n"
+            . '    if (event.source !== parent) { return; }' . "\n"
+            . '    var data = event.data || {};' . "\n"
+            . '    if (data.type === "nv-lab-run") { render(data.html); }' . "\n"
+            . '  });' . "\n"
+            . '  send("nv-lab-ready");' . "\n"
             . '  var hash = window.location.hash.slice(1);' . "\n"
             . '  if (!hash) { return; }' . "\n"
             . '  var html = "";' . "\n"
             . '  try { html = new URLSearchParams(hash).get("html") || ""; } catch (e) { html = ""; }' . "\n"
-            . '  if (!html) { return; }' . "\n"
-            . '  document.open();' . "\n"
-            . '  document.write(html);' . "\n"
-            . '  document.close();' . "\n"
+            . '  if (html) { render(html); }' . "\n"
             . '})();' . "\n"
             . '</script>' . "\n"
             . '</body>' . "\n"
