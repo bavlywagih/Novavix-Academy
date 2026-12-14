@@ -1,0 +1,243 @@
+/* Phase 24 — learning timeline, notification filters, instructor analytics
+   and admin audit log. Static, theme-aware, RTL-first and phone-safe. */
+
+/* ---------------------------------------------------- Notification filters */
+.notification-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+.notification-filter-chips,
+.timeline-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.notification-chip,
+.timeline-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 40px;
+    padding: 0.4rem 0.8rem;
+    border: 1px solid var(--nv-border);
+    border-radius: 999px;
+    background: var(--nv-surface-solid, #fff);
+    color: var(--nv-text);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.notification-chip.is-active,
+.timeline-filter.is-active {
+    border-color: var(--nv-primary, #5b5bf5);
+    background: var(--nv-primary, #5b5bf5);
+    color: #fff;
+}
+
+.notification-chip.is-active:hover,
+.timeline-filter.is-active:hover {
+    color: #fff;
+}
+
+.notification-type-filter {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.notification-type-filter .form-select {
+    min-width: 170px;
+    width: auto;
+}
+
+/* ------------------------------------------------------- Learning timeline */
+.timeline-total {
+    margin: 0 0 0.75rem;
+    color: var(--nv-muted);
+}
+
+.timeline-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.65rem;
+}
+
+.timeline-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius, 14px);
+    background: var(--nv-surface-solid, #fff);
+}
+
+.timeline-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--nv-primary, #5b5bf5) 12%, transparent);
+    color: var(--nv-primary, #5b5bf5);
+    flex: none;
+}
+
+[data-theme="dark"] .timeline-icon {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.timeline-copy {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
+}
+
+.timeline-type {
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+.timeline-title {
+    color: var(--nv-text);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.timeline-course {
+    color: var(--nv-primary, #5b5bf5);
+    font-size: 0.88rem;
+    overflow-wrap: anywhere;
+}
+
+.timeline-detail {
+    color: var(--nv-muted);
+    font-size: 0.85rem;
+}
+
+.timeline-time {
+    color: var(--nv-muted);
+    font-size: 0.82rem;
+    white-space: nowrap;
+}
+
+.student-quiz-results {
+    margin-top: 0.65rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--nv-border);
+}
+
+@media (max-width: 640px) {
+    .notification-filters {
+        align-items: stretch;
+    }
+
+    .notification-type-filter,
+    .notification-type-filter .form-select {
+        width: 100%;
+    }
+
+    .notification-type-filter .btn {
+        min-height: 44px;
+    }
+
+    .timeline-item {
+        grid-template-columns: auto minmax(0, 1fr);
+        padding: 0.75rem;
+    }
+
+    .timeline-time {
+        grid-column: 2;
+        white-space: normal;
+    }
+
+    .timeline-filter,
+    .notification-chip {
+        min-height: 44px;
+    }
+}
+
+/* -------------------------------------------------- Instructor analytics */
+.analytics-lesson-list {
+    display: grid;
+    gap: 0.65rem;
+}
+
+.analytics-lesson-row {
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.75rem;
+    border: 1px solid var(--nv-border);
+    border-radius: var(--nv-radius, 14px);
+    background: var(--nv-surface-solid, #fff);
+}
+
+.analytics-lesson-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.analytics-lesson-meta {
+    color: var(--nv-muted);
+    font-size: 0.84rem;
+}
+
+/* -------------------------------------------------------- Admin audit log */
+.audit-meta {
+    max-width: 460px;
+    overflow-wrap: anywhere;
+    font-size: 0.82rem;
+    color: var(--nv-muted);
+    direction: ltr;
+    text-align: start;
+}
+
+.audit-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    align-items: flex-end;
+    margin-bottom: 1rem;
+}
+
+.audit-filters .audit-field {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 150px;
+}
+
+.audit-table td {
+    vertical-align: top;
+}
+
+.audit-note,
+.audit-summary {
+    color: var(--nv-muted);
+    font-size: 0.9rem;
+    margin-bottom: 0.75rem;
+}
+
+@media (max-width: 640px) {
+    .audit-filters,
+    .audit-filters .audit-field {
+        width: 100%;
+    }
+
+    .audit-filters .btn {
+        min-height: 44px;
+    }
+}

@@ -23,6 +23,22 @@ $hasCourses = $dashboard['courses'] !== [];
 $myCourses = array_slice($dashboard['courses'], 0, 6);
 $assignmentsDashboard = $assignmentsDashboard ?? ['supported' => false, 'upcoming' => [], 'grades' => []];
 $notifications = $notifications ?? ['unread' => 0, 'items' => []];
+$quizzesDashboard = $quizzesDashboard ?? ['supported' => false, 'available' => [], 'results' => []];
+$timelineRecent = $timelineRecent ?? [];
+$timelineTotal = (int) ($timelineTotal ?? 0);
+$timelineIcon = static function (string $type): string {
+    return match ($type) {
+        'lesson_completed', 'course_completed' => 'check',
+        'lesson_watched' => 'play',
+        'assignment_submitted', 'assignment_graded' => 'receipt',
+        'quiz_submitted' => 'target',
+        'course_enrolled' => 'layers',
+        'certificate_issued' => 'award',
+        'note_added' => 'book',
+        'bookmark_added' => 'bookmark',
+        default => 'clock',
+    };
+};
 $localizedRow = static function (array $row, string $field): string {
     return (string) ($row[$field . '_ar'] ?? '');
 };
@@ -223,6 +239,11 @@ $noticeIcon = static function (string $type): string {
                     <strong><?= (int) $stats['completed_lessons'] ?></strong>
                     <span><?= e(__('student.stats.completed_lessons')) ?></span>
                 </div>
+                <div class="student-stat">
+                    <span class="student-stat-icon"><?= icon('clock') ?></span>
+                    <strong><?= (int) max(0, (int) $stats['total_lessons'] - (int) $stats['completed_lessons']) ?></strong>
+                    <span><?= e(__('phase24.dashboard.remaining_lessons')) ?></span>
+                </div>
                 <div class="student-stat student-stat-progress">
                     <span class="student-stat-icon"><?= icon('chart') ?></span>
                     <strong><?= (int) $stats['percent'] ?>%</strong>
@@ -301,6 +322,97 @@ $noticeIcon = static function (string $type): string {
                                         <span class="student-mini-score" dir="ltr">
                                             <?= e($fmtScore($grade['best_score'])) ?> / <?= e($fmtScore($grade['max_score'])) ?>
                                         </span>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        <?php endif; ?>
+                    </section>
+                </div>
+            <?php endif; ?>
+
+            <?php if (($quizzesDashboard['supported'] ?? false) && ($quizzesDashboard['available'] !== [] || $quizzesDashboard['results'] !== [])): ?>
+                <div class="student-dashboard-split">
+                    <section class="student-block student-split-panel" aria-labelledby="student-quizzes-title">
+                        <header class="student-block-head">
+                            <div>
+                                <h2 id="student-quizzes-title" class="section-title"><?= e(__('phase24.dashboard.quizzes_title')) ?></h2>
+                                <p class="section-lead"><?= e(__('phase24.dashboard.quizzes_lead')) ?></p>
+                            </div>
+                            <a class="student-block-link" href="<?= e(url('student/quizzes')) ?>">
+                                <span><?= e(__('phase24.dashboard.quizzes_all')) ?></span>
+                                <?= icon('arrow-left', 'btn-icon') ?>
+                            </a>
+                        </header>
+                        <?php if ($quizzesDashboard['available'] === []): ?>
+                            <p class="student-muted"><?= e(__('phase24.dashboard.quizzes_empty')) ?></p>
+                        <?php else: ?>
+                            <ul class="student-mini-list">
+                                <?php foreach ($quizzesDashboard['available'] as $quiz): ?>
+                                    <li class="student-mini-item">
+                                        <span class="student-mini-icon"><?= icon('target') ?></span>
+                                        <div class="student-mini-copy">
+                                            <a class="student-mini-title" href="<?= e((string) $quiz['url']) ?>"><?= e((string) $quiz['title_ar']) ?></a>
+                                            <span class="student-mini-meta">
+                                                <?= e((string) $quiz['course_title_ar']) ?>
+                                                <span aria-hidden="true">·</span>
+                                                <?= e(__('phase24.dashboard.quiz_remaining', ['count' => (int) $quiz['attempts_left']])) ?>
+                                            </span>
+                                        </div>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        <?php endif; ?>
+                        <?php if ($quizzesDashboard['results'] !== []): ?>
+                            <ul class="student-mini-list student-quiz-results">
+                                <?php foreach ($quizzesDashboard['results'] as $quizResult): ?>
+                                    <li class="student-mini-item">
+                                        <span class="student-mini-icon"><?= icon('chart') ?></span>
+                                        <div class="student-mini-copy">
+                                            <a class="student-mini-title" href="<?= e((string) $quizResult['url']) ?>"><?= e((string) $quizResult['title_ar']) ?></a>
+                                            <span class="student-mini-meta">
+                                                <?= e($fmtDateTime($quizResult['submitted_at'])) ?>
+                                                <?php if ($quizResult['passed'] !== null): ?>
+                                                    <span aria-hidden="true">·</span>
+                                                    <?= e(__($quizResult['passed'] ? 'phase24.dashboard.quiz_passed' : 'phase24.dashboard.quiz_failed')) ?>
+                                                <?php endif; ?>
+                                            </span>
+                                        </div>
+                                        <span class="student-mini-score" dir="ltr"><?= e($fmtScore($quizResult['percent'])) ?>%</span>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        <?php endif; ?>
+                    </section>
+
+                    <section class="student-block student-split-panel" aria-labelledby="student-timeline-title">
+                        <header class="student-block-head">
+                            <div>
+                                <h2 id="student-timeline-title" class="section-title"><?= e(__('phase24.timeline.title')) ?></h2>
+                                <p class="section-lead"><?= e(__('phase24.dashboard.timeline_lead')) ?></p>
+                            </div>
+                            <a class="student-block-link" href="<?= e(url('student/activity')) ?>">
+                                <span><?= e(__('phase24.dashboard.timeline_all')) ?></span>
+                                <?= icon('arrow-left', 'btn-icon') ?>
+                            </a>
+                        </header>
+                        <?php if ($timelineRecent === []): ?>
+                            <p class="student-muted"><?= e(__('phase24.timeline.empty')) ?></p>
+                        <?php else: ?>
+                            <ul class="student-mini-list">
+                                <?php foreach ($timelineRecent as $event): ?>
+                                    <li class="student-mini-item">
+                                        <span class="student-mini-icon"><?= icon($timelineIcon((string) $event['type'])) ?></span>
+                                        <div class="student-mini-copy">
+                                            <a class="student-mini-title" href="<?= e((string) $event['url']) ?>"><?= e((string) $event['title']) ?></a>
+                                            <span class="student-mini-meta">
+                                                <?= e(__('phase24.timeline.events.' . (string) $event['type'])) ?>
+                                                <?php if ((string) $event['course_title'] !== ''): ?>
+                                                    <span aria-hidden="true">·</span>
+                                                    <?= e((string) $event['course_title']) ?>
+                                                <?php endif; ?>
+                                            </span>
+                                        </div>
+                                        <time class="student-mini-meta" dir="ltr" datetime="<?= e(str_replace(' ', 'T', (string) $event['occurred_at'])) ?>"><?= e($fmtDateTime($event['occurred_at'])) ?></time>
                                     </li>
                                 <?php endforeach; ?>
                             </ul>

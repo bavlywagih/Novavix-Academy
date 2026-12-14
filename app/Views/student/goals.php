@@ -61,7 +61,7 @@ $targetLessons = (int) ($goal['weekly_lessons'] ?? 0);
                     <header class="workspace-section-head">
                         <h2 id="goal-form-title"><?= e($goal === null ? __('phase14.goals.set') : __('phase14.goals.update')) ?></h2>
                     </header>
-                    <form class="feedback-form feedback-form-compact" method="post" action="<?= e(url('student/goals')) ?>">
+                    <form class="feedback-form feedback-form-compact" method="post" action="<?= e(url($goal === null ? 'student/goals' : 'student/goals/update')) ?>">
                         <?= csrf_field() ?>
                         <label class="form-label" for="weekly-minutes"><?= e(__('phase14.goals.minutes_label')) ?></label>
                         <input class="form-control" id="weekly-minutes" type="number" name="weekly_minutes" min="0" max="10080" value="<?= e((string) $targetMinutes) ?>">

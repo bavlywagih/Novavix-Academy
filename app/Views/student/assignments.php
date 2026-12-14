@@ -54,6 +54,24 @@ $num = static fn ($value): string => rtrim(rtrim(number_format((float) $value, 2
                     $canSubmit = (bool) ($item['can_submit'] ?? false);
                     $isOpen = (bool) ($item['is_open'] ?? false);
                     $attemptCount = (int) ($item['attempt_count'] ?? count($attempts));
+                    $allowedTypes = (array) ($item['allowed_types'] ?? []);
+                    $maxFileMb = $item['max_file_mb'] ?? null;
+                    $allowResubmission = (bool) ($item['allow_resubmission'] ?? true);
+                    $effectiveMaxMb = is_int($maxFileMb) && $maxFileMb > 0
+                        ? $maxFileMb
+                        : max(1, (int) config('uploads.max_submission_mb', 20));
+                    $typeLabels = array_map(
+                        static fn (string $extension): string => (string) __('admin.assignments.file_types.' . $extension),
+                        $allowedTypes
+                    );
+                    $filesHint = __('student.assignments.files_limit', ['max' => \App\Services\Assignments::MAX_FILES]);
+                    $filesHint .= ' ' . ($allowedTypes === []
+                        ? __('student.assignments.all_types') . '.'
+                        : __('student.assignments.types_allowed', ['types' => implode('، ', $typeLabels)]));
+                    $filesHint .= ' ' . __('student.assignments.max_mb', ['mb' => $effectiveMaxMb]);
+                    $acceptAttr = $allowedTypes === []
+                        ? ''
+                        : '.' . implode(',.', $allowedTypes);
                     ?>
                     <article class="student-assignment-card" id="assignment-<?= $assignmentId ?>">
                         <header class="student-assignment-head">
@@ -99,6 +117,9 @@ $num = static fn ($value): string => rtrim(rtrim(number_format((float) $value, 2
                             <h3 class="student-assignment-subtitle">
                                 <?= e(__('student.assignments.attempts')) ?>
                                 <span dir="ltr">(<?= $attemptCount ?>/<?= (int) \App\Services\Assignments::MAX_ATTEMPTS ?>)</span>
+                                <?php if (!$allowResubmission): ?>
+                                    <span class="badge-nv warn"><?= e(__('student.assignments.single_attempt')) ?></span>
+                                <?php endif; ?>
                             </h3>
 
                             <?php if ($attempts === []): ?>
@@ -150,8 +171,9 @@ $num = static fn ($value): string => rtrim(rtrim(number_format((float) $value, 2
                                            id="assignment-files-<?= $assignmentId ?>"
                                            name="files[]"
                                            multiple
+                                           <?php if ($acceptAttr !== ''): ?>accept="<?= e($acceptAttr) ?>"<?php endif; ?>
                                            required>
-                                    <span class="admin-create-hint"><?= e(__('student.assignments.files_hint')) ?></span>
+                                    <span class="admin-create-hint"><?= e($filesHint) ?></span>
                                 </div>
                                 <button class="btn btn-nv" type="submit">
                                     <?= icon('upload', 'btn-icon') ?><?= e(__('student.assignments.submit')) ?>
@@ -159,6 +181,8 @@ $num = static fn ($value): string => rtrim(rtrim(number_format((float) $value, 2
                             </form>
                         <?php elseif (!$isOpen): ?>
                             <p class="student-assignment-closed"><?= e(__('student.assignments.closed_lead')) ?></p>
+                        <?php elseif (!$allowResubmission && $attemptCount > 0): ?>
+                            <p class="student-assignment-closed"><?= e(__('student.assignments.resubmission_closed')) ?></p>
                         <?php elseif ($attemptCount >= \App\Services\Assignments::MAX_ATTEMPTS): ?>
                             <p class="student-assignment-closed"><?= e(__('student.assignments.attempts_limit')) ?></p>
                         <?php endif; ?>

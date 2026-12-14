@@ -16,8 +16,18 @@ use Throwable;
  * courses.view; writes need courses.manage and are re-authorized in the
  * service under row locks.
  */
-final class AdminAssignmentsController extends Controller
+class AdminAssignmentsController extends Controller
 {
+    protected function area(): string
+    {
+        return "admin";
+    }
+
+    protected function basePath(): string
+    {
+        return "admin/assignments";
+    }
+
     public function index(): Response
     {
         return $this->renderIndex();
@@ -36,6 +46,9 @@ final class AdminAssignmentsController extends Controller
                 'course_id'       => Request::post('course_id', '0'),
                 'title_ar'        => Request::post('title_ar', ''),
                 'instructions_ar' => Request::post('instructions_ar', ''),
+                'allowed_types'   => Request::post('allowed_types', []),
+                'max_file_mb'     => Request::post('max_file_mb', ''),
+                'allow_resubmission' => Request::post('allow_resubmission', '1'),
                 'max_score'       => Request::post('max_score', '100'),
                 'due_at'          => Request::post('due_at', ''),
                 'is_published'    => Request::post('is_published', '0'),
@@ -54,6 +67,9 @@ final class AdminAssignmentsController extends Controller
                         'course_id'       => Request::post('course_id', ''),
                         'title_ar'        => Request::post('title_ar', ''),
                         'instructions_ar' => Request::post('instructions_ar', ''),
+                        'allowed_types'   => Request::post('allowed_types', []),
+                        'max_file_mb'     => Request::post('max_file_mb', ''),
+                        'allow_resubmission' => Request::post('allow_resubmission', '1'),
                         'max_score'       => Request::post('max_score', ''),
                         'due_at'          => Request::post('due_at', ''),
                         'is_published'    => Request::post('is_published', '0'),
@@ -65,7 +81,7 @@ final class AdminAssignmentsController extends Controller
         }
 
         flash_set('success', 'admin.assignments.flash.created');
-        return $this->redirect(url('admin/assignments'));
+        return $this->redirect(url($this->basePath()));
     }
 
     /** @param array<string, string> $params */
@@ -97,8 +113,11 @@ final class AdminAssignmentsController extends Controller
             'assignment'  => (array) ($result['assignment'] ?? []),
             'attempts'    => (array) ($result['attempts'] ?? []),
             'flash'       => flash_get(),
-            'canManage'   => Auth::check() && Auth::can('courses.manage'),
-            'bodyClass'   => 'page-admin page-admin-assignments',
+            'canManage'   => $this->canManage(),
+            'supportsPolicy' => Assignments::supportsPolicy(),
+            'area'        => $this->area(),
+            'base'        => $this->basePath(),
+            'bodyClass'   => 'page-' . $this->area() . ' page-admin-assignments',
         ]));
     }
 
@@ -133,11 +152,11 @@ final class AdminAssignmentsController extends Controller
                 flash_set('error', 'admin.assignments.flash.grade_failed');
             }
 
-            return $this->redirect(url('admin/assignments/' . $assignmentId));
+            return $this->redirect(url($this->basePath() . '/' . $assignmentId));
         }
 
         flash_set('success', 'admin.assignments.flash.graded');
-        return $this->redirect(url('admin/assignments/' . $assignmentId));
+        return $this->redirect(url($this->basePath() . '/' . $assignmentId));
     }
 
     /** @param array<string, string> $params */
@@ -162,7 +181,7 @@ final class AdminAssignmentsController extends Controller
         }
 
         flash_set('success', 'admin.assignments.flash.deleted');
-        return $this->redirect(url('admin/assignments'));
+        return $this->redirect(url($this->basePath()));
     }
 
     /**
@@ -198,9 +217,26 @@ final class AdminAssignmentsController extends Controller
             'errors'     => $errors,
             'old'        => $old,
             'flash'      => flash_get(),
-            'canManage'  => Auth::check() && Auth::can('courses.manage'),
-            'bodyClass'  => 'page-admin page-admin-assignments',
+            'canManage'  => $this->canManage(),
+            'supportsPolicy' => Assignments::supportsPolicy(),
+            'globalMaxFileMb' => max(1, (int) config('uploads.max_submission_mb', 20)),
+            'area'       => $this->area(),
+            'base'       => $this->basePath(),
+            'bodyClass'  => 'page-' . $this->area() . ' page-admin-assignments',
         ]));
+    }
+
+    protected function canManage(): bool
+    {
+        if (!Auth::check()) {
+            return false;
+        }
+
+        if (Auth::can('courses.manage')) {
+            return true;
+        }
+
+        return (string) (Auth::user()['role_name'] ?? '') === 'instructor';
     }
 
     /** @param array<string, string> $errors @return array<string, string> */

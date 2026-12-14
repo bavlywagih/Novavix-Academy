@@ -120,22 +120,132 @@ final class Notifications
     }
 
     /**
+     * Derive "assignment due soon" notifications on demand so the platform does
+     * not depend on cron (shared hosts such as InfinityFree throttle cron).
+     * Dedupe keys include the assignment id and due timestamp.
+     */
+    public static function syncDueSoon(int $userId, int $days = 3): int
+    {
+        if ($userId <= 0 || !self::available()
+            || !Schema::hasTable('nv_assignments')
+            || !Schema::hasTable('nv_assignment_submissions')
+            || !Schema::hasTable('nv_course_enrollments')
+        ) {
+            return 0;
+        }
+
+        $days = max(1, min(14, $days));
+        $sent = 0;
+
+        try {
+            $rows = Database::fetchAll(
+                'SELECT a.id, a.title_ar, a.due_at, c.title_ar AS course_title_ar
+                 FROM nv_assignments a
+                 INNER JOIN nv_courses c ON c.id = a.course_id
+                 INNER JOIN nv_course_enrollments e
+                     ON e.course_id = a.course_id AND e.user_id = ?
+                    AND e.status IN ("active", "completed")
+                 WHERE a.is_published = 1 AND c.status = "published"
+                   AND a.due_at IS NOT NULL
+                   AND a.due_at >= NOW()
+                   AND a.due_at <= DATE_ADD(NOW(), INTERVAL ' . $days . ' DAY)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM nv_assignment_submissions s
+                       WHERE s.assignment_id = a.id AND s.user_id = ?
+                   )
+                 ORDER BY a.due_at ASC
+                 LIMIT 20',
+                [$userId, $userId]
+            );
+        } catch (Throwable $exception) {
+            return 0;
+        }
+
+        foreach ($rows as $row) {
+            $dueTs = strtotime((string) $row['due_at']);
+
+            if ($dueTs === false) {
+                continue;
+            }
+
+            $ok = self::notify(
+                $userId,
+                'assignment',
+                'phase24.notify.due_title',
+                ['assignment' => (string) $row['title_ar']],
+                'phase24.notify.due_body',
+                [
+                    'course'     => (string) $row['course_title_ar'],
+                    'assignment' => (string) $row['title_ar'],
+                    'due'        => date('d/m/Y H:i', $dueTs),
+                ],
+                url('student/assignments') . '#assignment-' . (int) $row['id'],
+                'assignment.due.' . (int) $row['id'] . '.' . date('YmdHi', $dueTs)
+            );
+
+            if ($ok) {
+                $sent++;
+            }
+        }
+
+        return $sent;
+    }
+
+    /**
+     * @param array{type?: string, status?: string} $filters
      * @return array{
      *   items: array<int, array<string, mixed>>,
      *   pagination: array{page: int, pages: int, total: int},
-     *   unread: int
+     *   unread: int,
+     *   types: array<int, string>,
+     *   status: string,
+     *   type: string
      * }
      */
-    public static function page(int $userId, int $page = 1, int $perPage = self::PER_PAGE): array
+    public static function page(int $userId, int $page = 1, int $perPage = self::PER_PAGE, array $filters = []): array
     {
-        $empty = ['items' => [], 'pagination' => ['page' => 1, 'pages' => 0, 'total' => 0], 'unread' => 0];
+        $empty = [
+            'items'      => [],
+            'pagination' => ['page' => 1, 'pages' => 0, 'total' => 0],
+            'unread'     => 0,
+            'types'      => [],
+            'status'     => 'all',
+            'type'       => '',
+        ];
 
         if ($userId <= 0 || !self::available()) {
             return $empty;
         }
 
+        $type   = strtolower(trim((string) ($filters['type'] ?? '')));
+        $status = strtolower(trim((string) ($filters['status'] ?? 'all')));
+
+        if (preg_match('/^[a-z0-9_]{1,40}$/', $type) !== 1) {
+            $type = '';
+        }
+
+        if (!in_array($status, ['all', 'unread', 'read'], true)) {
+            $status = 'all';
+        }
+
+        $where  = ['user_id = ?'];
+        $params = [$userId];
+
+        if ($type !== '') {
+            $where[] = 'type = ?';
+            $params[] = $type;
+        }
+
+        if ($status === 'unread') {
+            $where[] = 'read_at IS NULL';
+        } elseif ($status === 'read') {
+            $where[] = 'read_at IS NOT NULL';
+        }
+
+        $whereSql = implode(' AND ', $where);
+
         try {
-            $total  = (int) Database::scalar('SELECT COUNT(*) FROM nv_notifications WHERE user_id = ?', [$userId]);
+            $total  = (int) Database::scalar('SELECT COUNT(*) FROM nv_notifications WHERE ' . $whereSql, $params);
             $unread = self::unread($userId);
             $pages  = $total > 0 ? (int) ceil($total / $perPage) : 0;
             $page   = $pages > 0 ? min(max(1, $page), $pages) : 1;
@@ -144,16 +254,27 @@ final class Notifications
             $items = Database::fetchAll(
                 'SELECT id, type, title_ar, body_ar, url, read_at, created_at
                  FROM nv_notifications
-                 WHERE user_id = ?
+                 WHERE ' . $whereSql . '
                  ORDER BY created_at DESC, id DESC
                  LIMIT ' . $perPage . ' OFFSET ' . $offset,
-                [$userId]
+                $params
+            );
+
+            $types = array_map(
+                static fn (array $row): string => (string) $row['type'],
+                Database::fetchAll(
+                    'SELECT DISTINCT type FROM nv_notifications WHERE user_id = ? ORDER BY type ASC',
+                    [$userId]
+                )
             );
 
             return [
                 'items'      => $items,
                 'pagination' => ['page' => $page, 'pages' => $pages, 'total' => $total],
                 'unread'     => $unread,
+                'types'      => $types,
+                'status'     => $status,
+                'type'       => $type,
             ];
         } catch (Throwable $exception) {
             return $empty;

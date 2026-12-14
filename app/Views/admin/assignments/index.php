@@ -9,6 +9,22 @@ declare(strict_types=1);
 /** @var array<string, mixed> $old */
 /** @var array{type: string, key: string, replace: array<string, string|int>}|null $flash */
 /** @var bool $canManage */
+/** @var string $area */
+/** @var string $base */
+
+$area = $area ?? "admin";
+$base = $base ?? "admin/assignments";
+$isAdmin = $area === "admin";
+$supportsPolicy = (bool) ($supportsPolicy ?? false);
+$globalMaxFileMb = max(1, (int) ($globalMaxFileMb ?? 20));
+$oldTypes = $supportsPolicy
+    ? \App\Services\SubmissionMedia::normalizeTypes($old['allowed_types'] ?? [])
+    : [];
+$oldMaxMb = (string) ($old['max_file_mb'] ?? '');
+$oldResubmission = array_key_exists('allow_resubmission', $old)
+    ? (string) $old['allow_resubmission']
+    : '1';
+$fileTypeLabel = static fn (string $extension): string => (string) __('admin.assignments.file_types.' . $extension);
 
 $title = static fn (array $row): string => (string) ($row['title_ar'] ?? '');
 $courseTitle = static fn (array $row): string => (string) ($row['course_title_ar'] ?? '');
@@ -24,14 +40,15 @@ $fmtDate = static function ($value): string {
 $oldValue = static fn (string $key, string $default = ''): string => (string) ($old[$key] ?? $default);
 $hasErrors = $errors !== [];
 ?>
-<section class="account-page admin-assignments-page">
-    <div class="nv-container admin-shell">
-        <?php
-        $active = 'assignments';
-        require __DIR__ . '/../partials/nav.php';
-        ?>
+<section class="<?= $isAdmin ? 'account-page' : 'section' ?> admin-assignments-page instructor-assignments-page">
+    <div class="nv-container<?= $isAdmin ? ' admin-shell' : '' ?>">
+        <?php if ($isAdmin): ?>
+            <?php $active = 'assignments'; require __DIR__ . '/../partials/nav.php'; ?>
+        <?php else: ?>
+            <?php $active = 'assignments'; require __DIR__ . '/../../instructor/_nav.php'; ?>
+        <?php endif; ?>
 
-        <header class="account-head admin-users-head">
+        <header class="<?= $isAdmin ? 'account-head admin-users-head' : 'student-hero' ?>">
             <div>
                 <span class="eyebrow"><?= e(__('admin.assignments.eyebrow')) ?></span>
                 <h1 class="section-title"><?= e(__('admin.assignments.title')) ?></h1>
@@ -52,7 +69,7 @@ $hasErrors = $errors !== [];
                 <form class="admin-create-form admin-assignment-form"
                       id="admin-assignment-form"
                       method="post"
-                      action="<?= e(url('admin/assignments')) ?>"
+                      action="<?= e(url($base)) ?>"
                       novalidate>
                     <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
 
@@ -138,6 +155,60 @@ $hasErrors = $errors !== [];
                         <?php endif; ?>
                     </div>
 
+                    <?php if ($supportsPolicy): ?>
+                    <div class="admin-create-grid">
+                        <div class="field-nv">
+                            <fieldset class="admin-assignment-types">
+                                <legend><?= e(__('admin.assignments.form.allowed_types')) ?></legend>
+                                <span class="admin-create-hint"><?= e(__('admin.assignments.form.allowed_types_hint')) ?></span>
+                                <div class="admin-assignment-type-grid">
+                                    <?php foreach (\App\Services\SubmissionMedia::ALLOWED_EXTENSIONS as $extension): ?>
+                                        <label class="check-nv">
+                                            <input type="checkbox"
+                                                   name="allowed_types[]"
+                                                   value="<?= e($extension) ?>"
+                                                   <?= in_array($extension, $oldTypes, true) ? 'checked' : '' ?>>
+                                            <span><?= e($fileTypeLabel($extension)) ?></span>
+                                        </label>
+                                    <?php endforeach; ?>
+                                </div>
+                                <?php if (isset($errors['allowed_types'])): ?>
+                                    <span class="field-error" role="alert"><?= e($errors['allowed_types']) ?></span>
+                                <?php endif; ?>
+                            </fieldset>
+                        </div>
+
+                        <div class="field-nv">
+                            <label for="admin-assignment-max-file-mb"><?= e(__('admin.assignments.form.max_file_mb')) ?></label>
+                            <input type="text"
+                                   id="admin-assignment-max-file-mb"
+                                   name="max_file_mb"
+                                   inputmode="numeric"
+                                   dir="ltr"
+                                   placeholder="<?= (int) $globalMaxFileMb ?>"
+                                   value="<?= e($oldMaxMb) ?>">
+                            <span class="admin-create-hint">
+                                <?= e(__('admin.assignments.form.max_file_mb_hint', ['max' => $globalMaxFileMb])) ?>
+                            </span>
+                            <?php if (isset($errors['max_file_mb'])): ?>
+                                <span class="field-error" role="alert"><?= e($errors['max_file_mb']) ?></span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
+                    <div class="field-nv">
+                        <input type="hidden" name="allow_resubmission" value="0">
+                        <label class="check-nv">
+                            <input type="checkbox"
+                                   name="allow_resubmission"
+                                   value="1"
+                                   <?= $oldResubmission === '1' ? 'checked' : '' ?>>
+                            <span><?= e(__('admin.assignments.form.allow_resubmission')) ?></span>
+                        </label>
+                        <span class="admin-create-hint"><?= e(__('admin.assignments.form.allow_resubmission_hint')) ?></span>
+                    </div>
+                    <?php endif; ?>
+
                     <label class="check-nv">
                         <input type="checkbox"
                                name="is_published"
@@ -176,7 +247,7 @@ $hasErrors = $errors !== [];
                                 <?php $assignmentId = (int) ($item['id'] ?? 0); ?>
                                 <tr>
                                     <td>
-                                        <a href="<?= e(url('admin/assignments/' . $assignmentId)) ?>">
+                                        <a href="<?= e(url($base . '/' . $assignmentId)) ?>">
                                             <?= e($title($item)) ?>
                                         </a>
                                     </td>
@@ -195,7 +266,7 @@ $hasErrors = $errors !== [];
                                     <td><?= (int) ($item['pending_count'] ?? 0) ?></td>
                                     <td >
                                         <a class="btn btn-ghost"
-                                           href="<?= e(url('admin/assignments/' . $assignmentId)) ?>">
+                                           href="<?= e(url($base . '/' . $assignmentId)) ?>">
                                             <?= e(__('admin.assignments.open')) ?>
                                         </a>
                                     </td>

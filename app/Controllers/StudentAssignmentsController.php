@@ -75,7 +75,8 @@ final class StudentAssignmentsController extends Controller
                 $code = (string) (reset($errors) ?: 'upload_failed');
                 $key = in_array($code, [
                     'required', 'too_many', 'closed', 'too_many_attempts',
-                    'too_large', 'invalid_type', 'upload_failed', 'store_failed',
+                    'resubmission_closed', 'too_large', 'invalid_type',
+                    'upload_failed', 'store_failed',
                 ], true) ? $code : 'upload_failed';
                 flash_set('error', 'student.assignments.flash.' . $key);
             } else {

@@ -10,6 +10,7 @@ use App\Services\Achievements;
 use App\Services\Auth;
 use App\Services\CodeLab;
 use App\Services\Goals;
+use App\Services\LearningTimeline;
 use App\Services\Notifications;
 use App\Services\Study;
 use Throwable;
@@ -73,7 +74,26 @@ final class GrowthController extends Controller
         }
 
         $page   = (int) Request::query('page', '1');
-        $result = Notifications::page((int) $user['id'], $page);
+        $type   = strtolower(trim((string) Request::query('type', '')));
+        $status = strtolower(trim((string) Request::query('status', 'all')));
+        if (!in_array($status, ['all', 'unread', 'read'], true)) {
+            $status = 'all';
+        }
+
+        if (preg_match('/^[a-z0-9_]{1,40}$/', $type) !== 1) {
+            $type = '';
+        }
+
+        try {
+            Notifications::syncDueSoon((int) $user['id']);
+        } catch (Throwable $ignored) {
+            // Reminder generation is best-effort and never blocks the page.
+        }
+
+        $result = Notifications::page((int) $user['id'], $page, Notifications::PER_PAGE, [
+            'type'   => $type,
+            'status' => $status,
+        ]);
 
         return $this->privateView('student.notifications', [
             'seo'        => $this->seo(__('phase14.notifications.title'), __('phase14.notifications.lead')),
@@ -81,7 +101,35 @@ final class GrowthController extends Controller
             'items'      => (array) ($result['items'] ?? []),
             'pagination' => (array) ($result['pagination'] ?? []),
             'unread'     => (int) ($result['unread'] ?? 0),
+            'types'      => (array) ($result['types'] ?? []),
+            'type'       => (string) ($result['type'] ?? ''),
+            'status'     => (string) ($result['status'] ?? 'all'),
             'bodyClass'  => 'page-student page-student-notifications',
+        ]);
+    }
+
+    public function activity(): Response
+    {
+        $user = $this->student();
+
+        if ($user === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $filter = LearningTimeline::normalizeFilter((string) Request::query('type', 'all'));
+        $page   = max(1, (int) Request::query('page', '1'));
+        $result = LearningTimeline::page((int) $user['id'], $filter, $page);
+
+        return $this->privateView('student.activity', [
+            'seo'        => $this->seo(__('phase24.timeline.title'), __('phase24.timeline.lead')),
+            'active'     => 'activity',
+            'items'      => (array) ($result['items'] ?? []),
+            'pagination' => (array) ($result['pagination'] ?? []),
+            'filter'     => (string) ($result['filter'] ?? 'all'),
+            'summary'    => (array) ($result['summary'] ?? []),
+            'filters'    => LearningTimeline::FILTERS,
+            'available'  => LearningTimeline::available(),
+            'bodyClass'  => 'page-student page-student-activity',
         ]);
     }
 
@@ -192,6 +240,31 @@ final class GrowthController extends Controller
         }
 
         flash_set('success', 'phase14.goals.saved');
+
+        return $this->redirect(url('student/goals'));
+    }
+
+    public function updateGoal(): Response
+    {
+        $user = $this->student();
+
+        if ($user === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $result = Goals::update(
+            (int) $user['id'],
+            Request::post('weekly_minutes', '0'),
+            Request::post('weekly_lessons', '0')
+        );
+
+        if (($result['ok'] ?? false) !== true) {
+            flash_set('error', 'phase14.goals.errors.' . (string) ($result['error'] ?? 'server'));
+
+            return $this->redirect(url('student/goals'));
+        }
+
+        flash_set('success', 'phase14.goals.updated');
 
         return $this->redirect(url('student/goals'));
     }

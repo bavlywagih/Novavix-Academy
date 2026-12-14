@@ -17,6 +17,9 @@ $canManageSettings = (bool) ($canManageSettings ?? (
     \App\Services\Auth::check() && \App\Services\Auth::can('settings.manage')
 ));
 $ordersAvailable = \App\Services\OrderService::available();
+$canViewAudit = (bool) ($canViewAudit ?? (
+    \App\Services\Auth::check() && \App\Services\Auth::can('admin.access')
+));
 ?>
 <nav class="admin-subnav" aria-label="<?= e(__('admin.nav.label')) ?>">
     <a class="admin-subnav-link<?= $active === 'dashboard' ? ' is-active' : '' ?>"
@@ -96,6 +99,14 @@ $ordersAvailable = \App\Services\OrderService::available();
                <?= $active === 'instructor-ratings' ? 'aria-current="page"' : '' ?>>
                 <?= icon('award', 'admin-subnav-icon') ?>
                 <span><?= e(__('phase21.admin.nav_ratings')) ?></span>
+            </a>
+        <?php endif; ?>
+        <?php if ($canViewAudit && \App\Services\AdminAudit::available()): ?>
+            <a class="admin-subnav-link<?= $active === 'activity-log' ? ' is-active' : '' ?>"
+               href="<?= e(url('admin/activity-log')) ?>"
+               <?= $active === 'activity-log' ? 'aria-current="page"' : '' ?>>
+                <?= icon('clock', 'admin-subnav-icon') ?>
+                <span><?= e(__('phase24.audit.nav')) ?></span>
             </a>
         <?php endif; ?>
     <?php endif; ?>

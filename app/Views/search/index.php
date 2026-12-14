@@ -9,7 +9,9 @@ declare(strict_types=1);
 /** @var array<int, string> $recent */
 /** @var array<int, string> $levels */
 /** @var array<int, array<string, mixed>> $categories */
+/** @var bool $signedIn */
 
+$signedIn = (bool) ($signedIn ?? false);
 $groups = (array) ($result['groups'] ?? []);
 $types  = [
     'all'         => __('phase14.search.types.all'),
@@ -19,6 +21,10 @@ $types  = [
     'categories'  => __('phase14.search.types.categories'),
     'lessons'     => __('phase14.search.types.lessons'),
 ];
+
+if ($signedIn) {
+    $types['questions'] = __('phase14.search.types.questions');
+}
 $queryUrl = static function (array $overrides = []) use ($query, $type, $filters): string {
     $params = array_merge([
         'q'        => $query,

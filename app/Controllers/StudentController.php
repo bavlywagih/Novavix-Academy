@@ -18,10 +18,12 @@ use App\Services\CouponService;
 use App\Services\CoursePricing;
 use App\Services\InstructorRatings;
 use App\Services\LearningRules;
+use App\Services\LearningTimeline;
 use App\Services\Notifications;
 use App\Services\OrderService;
 use App\Services\PaymentMethodsService;
 use App\Services\PurchaseRequests;
+use App\Services\Quizzes;
 use App\Services\Reviews;
 use App\Services\StudentLearning;
 use Throwable;
@@ -88,7 +90,16 @@ final class StudentController extends Controller
         }
 
         $userId = (int) $user['id'];
+
+        try {
+            Notifications::syncDueSoon($userId);
+        } catch (Throwable $ignored) {
+            // Derived reminders must never block the dashboard.
+        }
+
         $data = StudentLearning::dashboard($userId);
+        $timeline = LearningTimeline::page($userId, 'all', 1, 5);
+        $quizzesDashboard = Quizzes::dashboardForStudent($userId);
 
         return $this->privateView('student.dashboard', [
             'seo'        => $this->seo(__('student.dashboard.title'), __('student.dashboard.lead')),
@@ -99,6 +110,9 @@ final class StudentController extends Controller
             'ordersSummary' => OrderService::studentSummary($userId),
             'codeLab'    => CodeLab::summary((int) $user['id']),
             'assignmentsDashboard' => Assignments::dashboardForStudent($userId),
+            'quizzesDashboard' => $quizzesDashboard,
+            'timelineRecent' => (array) ($timeline['items'] ?? []),
+            'timelineTotal' => (int) (($timeline['summary']['total'] ?? 0)),
             'notifications' => [
                 'unread' => Notifications::unread($userId),
                 'items'  => Notifications::recent($userId, 3),

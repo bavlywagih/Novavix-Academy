@@ -145,6 +145,62 @@ final class Goals
         return ['ok' => true];
     }
 
+    /**
+     * Edit the active goal in place so its start date and history row stay
+     * intact. Falls back to creating a goal when none is active.
+     *
+     * @return array{ok: bool, error?: string}
+     */
+    public static function update(int $userId, $minutes, $lessons): array
+    {
+        if ($userId <= 0 || !self::available()) {
+            return ['ok' => false, 'error' => 'unavailable'];
+        }
+
+        $minutes = Growth::clampInt($minutes, 0, self::MAX_MINUTES);
+        $lessons = Growth::clampInt($lessons, 0, self::MAX_LESSONS);
+
+        if ($minutes <= 0 && $lessons <= 0) {
+            return ['ok' => false, 'error' => 'empty'];
+        }
+
+        if (self::current($userId) === null) {
+            return self::save($userId, $minutes, $lessons);
+        }
+
+        try {
+            Database::transaction(static function () use ($userId, $minutes, $lessons): void {
+                $goal = Database::fetch(
+                    'SELECT id FROM nv_student_goals
+                     WHERE user_id = ? AND is_active = 1
+                     ORDER BY started_on DESC, id DESC LIMIT 1 FOR UPDATE',
+                    [$userId]
+                );
+
+                if ($goal === null) {
+                    Database::execute(
+                        'INSERT INTO nv_student_goals (user_id, weekly_minutes, weekly_lessons, started_on, is_active)
+                         VALUES (?, ?, ?, CURDATE(), 1)',
+                        [$userId, $minutes, $lessons]
+                    );
+
+                    return;
+                }
+
+                Database::execute(
+                    'UPDATE nv_student_goals
+                     SET weekly_minutes = ?, weekly_lessons = ?, updated_at = NOW()
+                     WHERE id = ? AND user_id = ?',
+                    [$minutes, $lessons, (int) $goal['id'], $userId]
+                );
+            });
+        } catch (Throwable $exception) {
+            return ['ok' => false, 'error' => 'server'];
+        }
+
+        return ['ok' => true];
+    }
+
     public static function stop(int $userId): bool
     {
         if ($userId <= 0 || !self::available()) {

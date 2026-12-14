@@ -6,6 +6,12 @@ declare(strict_types=1);
 /** @var array<int, array<string, mixed>> $attempts */
 /** @var array{type: string, key: string, replace: array<string, string|int>}|null $flash */
 /** @var bool $canManage */
+/** @var string $area */
+/** @var string $base */
+
+$area = $area ?? "admin";
+$base = $base ?? "admin/assignments";
+$isAdmin = $area === "admin";
 
 $title = (string) ($assignment['title_ar'] ?? '');
 $courseTitle = (string) ($assignment['course_title_ar'] ?? '');
@@ -21,22 +27,36 @@ $fmtDate = static function ($value): string {
 };
 $assignmentId = (int) ($assignment['id'] ?? 0);
 $statusLabel = static fn (string $status): string => __('admin.assignments.status.' . $status);
+$supportsPolicy = (bool) ($supportsPolicy ?? false);
+$policyTypes = $supportsPolicy ? (array) ($assignment['allowed_types'] ?? []) : [];
+$policyMaxMb = $supportsPolicy && ($assignment['max_file_mb'] ?? null) !== null
+    ? (int) $assignment['max_file_mb']
+    : null;
+$policyResubmission = (bool) ($assignment['allow_resubmission'] ?? true);
+$globalMaxFileMb = max(1, (int) config('uploads.max_submission_mb', 20));
+$policyTypesLabel = $policyTypes === []
+    ? __('admin.assignments.policy.all_types')
+    : implode('، ', array_map(
+        static fn (string $extension): string => (string) __('admin.assignments.file_types.' . $extension),
+        $policyTypes
+    ));
 ?>
-<section class="account-page admin-assignments-page">
-    <div class="nv-container admin-shell">
-        <?php
-        $active = 'assignments';
-        require __DIR__ . '/../partials/nav.php';
-        ?>
+<section class="<?= $isAdmin ? 'account-page' : 'section' ?> admin-assignments-page instructor-assignments-page">
+    <div class="nv-container<?= $isAdmin ? ' admin-shell' : '' ?>">
+        <?php if ($isAdmin): ?>
+            <?php $active = 'assignments'; require __DIR__ . '/../partials/nav.php'; ?>
+        <?php else: ?>
+            <?php $active = 'assignments'; require __DIR__ . '/../../instructor/_nav.php'; ?>
+        <?php endif; ?>
 
-        <header class="account-head admin-users-head">
+        <header class="<?= $isAdmin ? 'account-head admin-users-head' : 'student-hero' ?>">
             <div>
                 <span class="eyebrow"><?= e(__('admin.assignments.eyebrow')) ?></span>
                 <h1 class="section-title"><?= e($title) ?></h1>
                 <p class="section-lead"><?= e($courseTitle) ?></p>
             </div>
             <div class="account-actions">
-                <a class="btn btn-ghost" href="<?= e(url('admin/assignments')) ?>">
+                <a class="btn btn-ghost" href="<?= e(url($base)) ?>">
                     <?= icon('arrow-left', 'btn-icon') ?><?= e(__('admin.assignments.back')) ?>
                 </a>
             </div>
@@ -65,6 +85,28 @@ $statusLabel = static fn (string $status): string => __('admin.assignments.statu
                         : __('admin.assignments.draft')) ?>
                 </span>
             </p>
+            <?php if ($supportsPolicy): ?>
+                <p>
+                    <strong><?= e(__('admin.assignments.policy.allowed_types')) ?>:</strong>
+                    <span><?= e($policyTypesLabel) ?></span>
+                </p>
+                <p>
+                    <strong><?= e(__('admin.assignments.policy.max_file_mb')) ?>:</strong>
+                    <span>
+                        <?= e($policyMaxMb !== null
+                            ? __('admin.assignments.policy.max_file_value', ['mb' => $policyMaxMb])
+                            : __('admin.assignments.policy.max_file_default', ['max' => $globalMaxFileMb])) ?>
+                    </span>
+                </p>
+                <p>
+                    <strong><?= e(__('admin.assignments.policy.resubmission')) ?>:</strong>
+                    <span class="badge-nv <?= $policyResubmission ? 'ok' : 'warn' ?>">
+                        <?= e($policyResubmission
+                            ? __('admin.assignments.policy.resubmission_yes')
+                            : __('admin.assignments.policy.resubmission_no')) ?>
+                    </span>
+                </p>
+            <?php endif; ?>
         </div>
 
         <?php if ($instructions !== ''): ?>
@@ -128,7 +170,7 @@ $statusLabel = static fn (string $status): string => __('admin.assignments.statu
                                     <?php if ($canManage): ?>
                                         <form class="admin-assignment-grade"
                                               method="post"
-                                              action="<?= e(url('admin/assignments/' . $assignmentId . '/submissions/' . $submissionId . '/grade')) ?>">
+                                              action="<?= e(url($base . '/' . $assignmentId . '/submissions/' . $submissionId . '/grade')) ?>">
                                             <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
                                             <label class="visually-hidden" for="admin-grade-score-<?= $submissionId ?>">
                                                 <?= e(__('admin.assignments.columns.score')) ?>
@@ -168,7 +210,7 @@ $statusLabel = static fn (string $status): string => __('admin.assignments.statu
         <?php if ($canManage): ?>
             <form class="admin-assignment-delete"
                   method="post"
-                  action="<?= e(url('admin/assignments/' . $assignmentId . '/delete')) ?>"
+                  action="<?= e(url($base . '/' . $assignmentId . '/delete')) ?>"
                   data-confirm="<?= e(__('admin.assignments.delete_confirm')) ?>">
                 <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
                 <button class="btn btn-ghost" type="submit">

@@ -14,7 +14,7 @@ return [
         'name'      => 'Novavix Academy',
         'short'     => 'Novavix',
         'tagline'   => 'Learn. Build. Create.',
-        'version'   => '0.6.0',
+        'version'   => '0.7.0',
         'env'       => 'local',             // local | production
         'debug'     => true,
         'url'       => null,                // null = auto-detect (XAMPP subfolder safe)
@@ -103,9 +103,16 @@ return [
     ],
 
     'mail' => [
-        'driver'     => 'log',              // log | smtp (configure SMTP on cPanel)
+        'driver'     => 'log',              // log | mock (testing only) | smtp
         'from_name'  => 'Novavix Academy',
         'from_email' => 'no-reply@novavix.academy',
+        // Real SMTP credentials belong ONLY in config/config.local.php.
+        'host'       => '',
+        'port'       => 587,
+        'encryption' => 'tls',              // tls | ssl | none
+        'username'   => '',
+        'password'   => '',
+        'timeout'    => 10,
     ],
 
     // Google OpenID Connect. Leave the credentials empty here and put the real

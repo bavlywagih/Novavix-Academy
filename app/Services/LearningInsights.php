@@ -71,12 +71,18 @@ final class LearningInsights
             'top'         => [],
             'behind'      => [],
             'pending'     => [],
+            'most_viewed' => [],
+            'dropoff'     => [],
             'metrics'     => [
                 'courses'        => 0,
                 'students'       => 0,
+                'active_students'=> 0,
                 'completions'    => 0,
                 'pending_grading'=> 0,
                 'avg_score'      => null,
+                'avg_quiz_score' => null,
+                'submission_rate'=> null,
+                'late_students'  => null,
                 'progress'       => 0,
             ],
             'assignments' => $assignments,
@@ -250,6 +256,169 @@ final class LearningInsights
             }
         }
 
+        $mostViewed = [];
+        $dropoff = [];
+
+        if (Schema::hasTable('nv_lesson_progress')) {
+            try {
+                $mostViewed = Database::fetchAll(
+                    'SELECT l.id, l.title_ar, c.id AS course_id, c.slug, c.title_ar AS course_title_ar,
+                            COUNT(DISTINCT p.user_id) AS viewers,
+                            COUNT(DISTINCT CASE WHEN p.completed_at IS NOT NULL THEN p.user_id END) AS completions
+                     FROM nv_lesson_progress p
+                     INNER JOIN nv_course_lessons l ON l.id = p.lesson_id
+                     INNER JOIN nv_courses c ON c.id = l.course_id
+                     WHERE 1 = 1' . $scopeSql . '
+                     GROUP BY l.id, l.title_ar, c.id, c.slug, c.title_ar
+                     ORDER BY viewers DESC, l.id DESC
+                     LIMIT 5',
+                    $scopeParams
+                );
+            } catch (Throwable $exception) {
+                $mostViewed = [];
+            }
+
+            try {
+                $rows = Database::fetchAll(
+                    'SELECT d.id, d.title_ar, d.course_id, d.slug, d.course_title_ar,
+                            d.started, d.completed
+                     FROM (
+                         SELECT l.id, l.title_ar, c.id AS course_id, c.slug,
+                                c.title_ar AS course_title_ar,
+                                COUNT(DISTINCT p.user_id) AS started,
+                                COUNT(DISTINCT CASE WHEN p.completed_at IS NOT NULL THEN p.user_id END) AS completed
+                         FROM nv_lesson_progress p
+                         INNER JOIN nv_course_lessons l ON l.id = p.lesson_id
+                         INNER JOIN nv_courses c ON c.id = l.course_id
+                         WHERE 1 = 1' . $scopeSql . '
+                         GROUP BY l.id, l.title_ar, c.id, c.slug, c.title_ar
+                     ) d
+                     WHERE d.started > d.completed
+                     ORDER BY (d.started - d.completed) DESC, d.id DESC
+                     LIMIT 5',
+                    $scopeParams
+                );
+
+                foreach ($rows as $row) {
+                    $started = (int) $row['started'];
+                    $completed = (int) $row['completed'];
+                    $row['started'] = $started;
+                    $row['completed'] = $completed;
+                    $row['dropped'] = max(0, $started - $completed);
+                    $row['drop_percent'] = $started > 0
+                        ? (int) round($row['dropped'] * 100 / $started)
+                        : 0;
+                    $dropoff[] = $row;
+                }
+            } catch (Throwable $exception) {
+                $dropoff = [];
+            }
+        }
+
+        foreach ($mostViewed as &$viewedRow) {
+            $viewedRow['viewers'] = (int) $viewedRow['viewers'];
+            $viewedRow['completions'] = (int) $viewedRow['completions'];
+        }
+        unset($viewedRow);
+
+        $activeStudents = 0;
+
+        try {
+            $activeStudents = (int) Database::scalar(
+                'SELECT COUNT(DISTINCT e.user_id)
+                 FROM nv_course_enrollments e
+                 INNER JOIN nv_courses c ON c.id = e.course_id
+                 WHERE COALESCE(e.last_activity_at, e.updated_at, e.created_at) >= DATE_SUB(NOW(), INTERVAL 30 DAY)'
+                . $scopeSql,
+                $scopeParams
+            );
+        } catch (Throwable $exception) {
+            $activeStudents = 0;
+        }
+
+        $avgQuizScore = null;
+
+        if (Schema::hasTable('nv_quiz_attempts') && Schema::hasTable('nv_quizzes')) {
+            try {
+                $quizAvg = Database::scalar(
+                    'SELECT ROUND(AVG(qa.percent), 1)
+                     FROM nv_quiz_attempts qa
+                     INNER JOIN nv_quizzes q ON q.id = qa.quiz_id
+                     INNER JOIN nv_courses c ON c.id = q.course_id
+                     WHERE qa.submitted_at IS NOT NULL' . $scopeSql,
+                    $scopeParams
+                );
+                $avgQuizScore = $quizAvg !== null ? (float) $quizAvg : null;
+            } catch (Throwable $exception) {
+                $avgQuizScore = null;
+            }
+        }
+
+        $submissionRate = null;
+        $lateStudents = null;
+
+        if ($assignments) {
+            try {
+                $expected = (int) Database::scalar(
+                    'SELECT COALESCE(SUM((
+                                SELECT COUNT(*) FROM nv_course_enrollments e
+                                WHERE e.course_id = a.course_id
+                                  AND e.status IN ("active", "completed")
+                             )), 0)
+                     FROM nv_assignments a
+                     INNER JOIN nv_courses c ON c.id = a.course_id
+                     WHERE a.is_published = 1' . $scopeSql,
+                    $scopeParams
+                );
+
+                if ($expected > 0) {
+                    $submitted = (int) Database::scalar(
+                        'SELECT COUNT(DISTINCT s.assignment_id, s.user_id)
+                         FROM nv_assignment_submissions s
+                         INNER JOIN nv_assignments a ON a.id = s.assignment_id
+                         INNER JOIN nv_courses c ON c.id = a.course_id
+                         INNER JOIN nv_course_enrollments e
+                             ON e.course_id = a.course_id AND e.user_id = s.user_id
+                            AND e.status IN ("active", "completed")
+                         WHERE a.is_published = 1' . $scopeSql,
+                        $scopeParams
+                    );
+                    $submissionRate = min(100, (int) round($submitted * 100 / $expected));
+                } else {
+                    $submissionRate = 0;
+                }
+            } catch (Throwable $exception) {
+                $submissionRate = null;
+            }
+
+            try {
+                $lateStudents = (int) Database::scalar(
+                    'SELECT COUNT(DISTINCT late.user_id) FROM (
+                        SELECT s.user_id
+                        FROM nv_assignment_submissions s
+                        INNER JOIN nv_assignments a ON a.id = s.assignment_id
+                        INNER JOIN nv_courses c ON c.id = a.course_id
+                        WHERE a.is_published = 1 AND a.due_at IS NOT NULL
+                          AND s.submitted_at > a.due_at' . $scopeSql . '
+                        UNION
+                        SELECT e.user_id
+                        FROM nv_assignments a
+                        INNER JOIN nv_courses c ON c.id = a.course_id
+                        INNER JOIN nv_course_enrollments e
+                            ON e.course_id = a.course_id AND e.status IN ("active", "completed")
+                        WHERE a.is_published = 1 AND a.due_at IS NOT NULL AND a.due_at < NOW()
+                          AND NOT EXISTS (
+                              SELECT 1 FROM nv_assignment_submissions s2
+                              WHERE s2.assignment_id = a.id AND s2.user_id = e.user_id
+                          )' . $scopeSql . '
+                     ) late',
+                    array_merge($scopeParams, $scopeParams)
+                );
+            } catch (Throwable $exception) {
+                $lateStudents = null;
+            }
+        }
+
         $distinctStudents = 0;
 
         try {
@@ -277,12 +446,18 @@ final class LearningInsights
             'top'         => $top,
             'behind'      => $behind,
             'pending'     => $pending,
+            'most_viewed' => $mostViewed,
+            'dropoff'     => $dropoff,
             'metrics'     => [
                 'courses'         => count($courses),
                 'students'        => $distinctStudents,
+                'active_students' => $activeStudents,
                 'completions'     => $totalCompletions,
                 'pending_grading' => $pendingTotal,
                 'avg_score'       => $avgScore,
+                'avg_quiz_score'  => $avgQuizScore,
+                'submission_rate' => $submissionRate,
+                'late_students'   => $lateStudents,
                 'progress'        => $lessonUnits > 0
                     ? min(100, (int) round($completedUnits * 100 / $lessonUnits))
                     : 0,

@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
+use App\Services\Auth;
 use App\Services\CourseCatalog;
 use App\Services\Search;
 use Throwable;
@@ -24,7 +25,8 @@ final class SearchController extends Controller
         $page    = max(1, (int) Request::query('page', '1'));
         $filters = $this->filters($type);
 
-        $result = Search::run($query, $filters, $page);
+        $viewerId = (int) (Auth::id() ?? 0);
+        $result = Search::run($query, $filters, $page, $viewerId);
 
         if ($query !== '') {
             Search::remember($query);
@@ -39,6 +41,7 @@ final class SearchController extends Controller
             'recent'     => Search::recent(),
             'levels'     => Search::LEVELS,
             'categories' => CourseCatalog::categories(),
+            'signedIn'   => $viewerId > 0,
             'bodyClass'  => 'page-search',
         ]));
     }
@@ -57,7 +60,7 @@ final class SearchController extends Controller
             $type    = Search::normalizeType(Request::query('type', 'all'));
             $page    = max(1, (int) Request::query('page', '1'));
             $filters = $this->filters($type);
-            $result  = Search::run($query, $filters, $page);
+            $result  = Search::run($query, $filters, $page, (int) (Auth::id() ?? 0));
 
             if ($query !== '') {
                 Search::remember($query);

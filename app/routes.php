@@ -94,7 +94,9 @@ $router->post('/student/notifications/{id}/delete', 'GrowthController@deleteNoti
 $router->get('/student/achievements', 'GrowthController@achievements', [$auth]);
 $router->get('/student/goals', 'GrowthController@goals', [$auth]);
 $router->post('/student/goals', 'GrowthController@saveGoal', [$auth, $csrf]);
+$router->post('/student/goals/update', 'GrowthController@updateGoal', [$auth, $csrf]);
 $router->post('/student/goals/stop', 'GrowthController@stopGoal', [$auth, $csrf]);
+$router->get('/student/activity', 'GrowthController@activity', [$auth]);
 $router->post('/student/workspace/notes', 'GrowthController@addNote', [$auth, $csrf]);
 $router->post('/student/workspace/notes/{id}/delete', 'GrowthController@deleteNote', [$auth, $csrf]);
 $router->post('/student/workspace/bookmarks', 'GrowthController@toggleBookmark', [$auth, $csrf]);
@@ -179,6 +181,30 @@ $router->post('/instructor/announcements/{id}', 'EngagementController@updateAnno
     $csrf,
 ]);
 $router->post('/instructor/announcements/{id}/delete', 'EngagementController@deleteAnnouncement', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+
+$router->get('/instructor/assignments', 'InstructorAssignmentsController@index', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->post('/instructor/assignments', 'InstructorAssignmentsController@create', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->get('/instructor/assignments/{id}', 'InstructorAssignmentsController@detail', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->post('/instructor/assignments/{id}/delete', 'InstructorAssignmentsController@delete', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/assignments/{id}/submissions/{submissionId}/grade', 'InstructorAssignmentsController@grade', [
     $auth,
     new Role(['instructor', 'admin', 'super_admin']),
     $csrf,
@@ -885,6 +911,12 @@ $router->post('/admin/instructor-ratings/{id}/status', 'AdminGrowthController@se
 ]);
 
 $router->get('/admin/questions', 'AdminGrowthController@questions', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+]);
+
+$router->get('/admin/activity-log', 'AdminGrowthController@activityLog', [
     $auth,
     new Role(['super_admin', 'admin']),
     new Permission('admin.access'),

@@ -60,6 +60,22 @@ $num = static fn ($value): string => rtrim(rtrim(number_format((float) $value, 2
             <span class="metric-label"><?= e(__('phase14.insights.metrics.avg_score')) ?></span>
             <strong><?= e(($metrics['avg_score'] ?? null) === null ? $na : $num($metrics['avg_score'])) ?></strong>
         </article>
+        <article class="metric-card">
+            <span class="metric-label"><?= e(__('phase24.analytics.active_students')) ?></span>
+            <strong><?= e((string) (int) ($metrics['active_students'] ?? 0)) ?></strong>
+        </article>
+        <article class="metric-card">
+            <span class="metric-label"><?= e(__('phase24.analytics.avg_quiz_score')) ?></span>
+            <strong><?= e(($metrics['avg_quiz_score'] ?? null) === null ? $na : $num($metrics['avg_quiz_score']) . '%') ?></strong>
+        </article>
+        <article class="metric-card">
+            <span class="metric-label"><?= e(__('phase24.analytics.submission_rate')) ?></span>
+            <strong><?= e(($metrics['submission_rate'] ?? null) === null ? $na : (int) $metrics['submission_rate'] . '%') ?></strong>
+        </article>
+        <article class="metric-card">
+            <span class="metric-label"><?= e(__('phase24.analytics.late_students')) ?></span>
+            <strong><?= e(($metrics['late_students'] ?? null) === null ? $na : (string) (int) $metrics['late_students']) ?></strong>
+        </article>
     </div>
 
     <?php if ($courses === []): ?>
@@ -192,6 +208,84 @@ $num = static fn ($value): string => rtrim(rtrim(number_format((float) $value, 2
                                     </span>
                                 </td>
                                 <td><small><?= e($fmtDate($row['last_seen'])) ?></small></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </section>
+</div>
+
+<div class="insight-grid">
+    <section class="workspace-section" aria-labelledby="insights-viewed-title">
+        <header class="workspace-section-head">
+            <h2 id="insights-viewed-title"><?= e(__('phase24.analytics.most_viewed')) ?></h2>
+        </header>
+        <?php $mostViewed = (array) ($insights['most_viewed'] ?? []); ?>
+        <?php if ($mostViewed === []): ?>
+            <p class="insight-empty"><?= e(__('phase24.analytics.lessons_empty')) ?></p>
+        <?php else: ?>
+            <div class="insight-table-wrap">
+                <table class="nv-table">
+                    <thead>
+                        <tr>
+                            <th scope="col"><?= e(__('phase24.analytics.lesson')) ?></th>
+                            <th scope="col"><?= e(__('phase24.analytics.course')) ?></th>
+                            <th scope="col"><?= e(__('phase24.analytics.viewers')) ?></th>
+                            <th scope="col"><?= e(__('phase24.analytics.completions')) ?></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($mostViewed as $viewed): ?>
+                            <tr>
+                                <td><?= e($localized($viewed, 'title')) ?></td>
+                                <td>
+                                    <a class="insight-course-link" href="<?= e(url('courses/' . (string) $viewed['slug'])) ?>">
+                                        <?= e($localized($viewed, 'course_title')) ?>
+                                    </a>
+                                </td>
+                                <td><?= (int) $viewed['viewers'] ?></td>
+                                <td><?= (int) $viewed['completions'] ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </section>
+
+    <section class="workspace-section" aria-labelledby="insights-dropoff-title">
+        <header class="workspace-section-head">
+            <h2 id="insights-dropoff-title"><?= e(__('phase24.analytics.dropoff')) ?></h2>
+        </header>
+        <?php $dropoff = (array) ($insights['dropoff'] ?? []); ?>
+        <?php if ($dropoff === []): ?>
+            <p class="insight-empty"><?= e(__('phase24.analytics.dropoff_empty')) ?></p>
+        <?php else: ?>
+            <div class="insight-table-wrap">
+                <table class="nv-table">
+                    <thead>
+                        <tr>
+                            <th scope="col"><?= e(__('phase24.analytics.lesson')) ?></th>
+                            <th scope="col"><?= e(__('phase24.analytics.course')) ?></th>
+                            <th scope="col"><?= e(__('phase24.analytics.started')) ?></th>
+                            <th scope="col"><?= e(__('phase24.analytics.completed')) ?></th>
+                            <th scope="col"><?= e(__('phase24.analytics.drop_percent')) ?></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($dropoff as $dropped): ?>
+                            <tr>
+                                <td><?= e($localized($dropped, 'title')) ?></td>
+                                <td>
+                                    <a class="insight-course-link" href="<?= e(url('courses/' . (string) $dropped['slug'])) ?>">
+                                        <?= e($localized($dropped, 'course_title')) ?>
+                                    </a>
+                                </td>
+                                <td><?= (int) $dropped['started'] ?></td>
+                                <td><?= (int) $dropped['completed'] ?></td>
+                                <td><span class="badge-nv warn"><?= (int) $dropped['drop_percent'] ?>%</span></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>

@@ -132,7 +132,7 @@ final class CertificateService
         }
 
         try {
-            return Database::transaction(
+            $result = Database::transaction(
                 static fn (): array => self::issueLocked($userId, $courseId)
             );
         } catch (Throwable $exception) {
@@ -144,6 +144,36 @@ final class CertificateService
 
             return self::failure('server');
         }
+
+        if (($result['ok'] ?? false) === true
+            && ($result['already'] ?? false) !== true
+            && (int) ($result['id'] ?? 0) > 0
+        ) {
+            try {
+                $course = Database::fetch(
+                    'SELECT title_ar FROM nv_courses WHERE id = ?',
+                    [$courseId]
+                );
+                $title = (string) ($course['title_ar'] ?? '');
+
+                if ($title !== '') {
+                    Notifications::notify(
+                        $userId,
+                        'certificate',
+                        'phase24.notify.certificate_title',
+                        ['course' => $title],
+                        'phase24.notify.certificate_body',
+                        ['course' => $title],
+                        url('student/certificates'),
+                        'certificate.issued.' . (int) $result['id']
+                    );
+                }
+            } catch (Throwable $ignored) {
+                // Notification failure never rolls back an issued certificate.
+            }
+        }
+
+        return $result;
     }
 
     /**

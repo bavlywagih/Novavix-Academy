@@ -645,6 +645,87 @@ final class Quizzes
     }
 
     /**
+     * Compact dashboard widget data: quizzes the student can still take and
+     * their latest submitted results. Everything is scoped to the student id
+     * passed by the controller from the session.
+     *
+     * @return array{
+     *   supported: bool,
+     *   available: array<int, array<string, mixed>>,
+     *   results: array<int, array<string, mixed>>
+     * }
+     */
+    public static function dashboardForStudent(int $userId, int $limit = 4): array
+    {
+        $empty = ['supported' => false, 'available' => [], 'results' => []];
+
+        if ($userId <= 0 || !self::available()) {
+            return $empty;
+        }
+
+        $limit = max(1, min(10, $limit));
+
+        try {
+            $available = Database::fetchAll(
+                'SELECT q.id, q.course_id, q.title_ar, q.max_attempts,
+                        c.slug AS course_slug, c.title_ar AS course_title_ar,
+                        (SELECT COUNT(*) FROM nv_quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
+                        (SELECT COUNT(*) FROM nv_quiz_attempts qa
+                         WHERE qa.quiz_id = q.id AND qa.user_id = ?) AS attempt_count
+                 FROM nv_quizzes q
+                 INNER JOIN nv_courses c ON c.id = q.course_id
+                 INNER JOIN nv_course_enrollments e
+                     ON e.course_id = q.course_id AND e.user_id = ? AND e.status = ?
+                 WHERE q.is_published = 1 AND c.status = ?
+                   AND (SELECT COUNT(*) FROM nv_quiz_questions qq WHERE qq.quiz_id = q.id) > 0
+                   AND (SELECT COUNT(*) FROM nv_quiz_attempts qa
+                        WHERE qa.quiz_id = q.id AND qa.user_id = ?) < q.max_attempts
+                 ORDER BY q.id DESC
+                 LIMIT ' . $limit,
+                [$userId, $userId, 'active', 'published', $userId]
+            );
+
+            $results = Database::fetchAll(
+                'SELECT qa.id, qa.quiz_id, qa.attempt_no, qa.score, qa.max_score, qa.percent,
+                        qa.passed, qa.submitted_at, q.title_ar, q.course_id,
+                        c.slug AS course_slug, c.title_ar AS course_title_ar
+                 FROM nv_quiz_attempts qa
+                 INNER JOIN nv_quizzes q ON q.id = qa.quiz_id
+                 INNER JOIN nv_courses c ON c.id = q.course_id
+                 WHERE qa.user_id = ? AND qa.submitted_at IS NOT NULL
+                 ORDER BY qa.submitted_at DESC, qa.id DESC
+                 LIMIT ' . $limit,
+                [$userId]
+            );
+        } catch (Throwable $exception) {
+            return $empty;
+        }
+
+        foreach ($available as &$row) {
+            $row['id'] = (int) $row['id'];
+            $row['course_id'] = (int) $row['course_id'];
+            $row['question_count'] = (int) $row['question_count'];
+            $row['attempt_count'] = (int) $row['attempt_count'];
+            $row['attempts_left'] = max(0, (int) $row['max_attempts'] - (int) $row['attempt_count']);
+            $row['url'] = url('student/quizzes/' . (int) $row['id']);
+        }
+        unset($row);
+
+        foreach ($results as &$row) {
+            $row['id'] = (int) $row['id'];
+            $row['quiz_id'] = (int) $row['quiz_id'];
+            $row['score'] = (int) $row['score'];
+            $row['max_score'] = (int) $row['max_score'];
+            $row['percent'] = (float) $row['percent'];
+            $row['passed'] = $row['passed'] === null ? null : ((int) $row['passed'] === 1);
+            $row['url'] = url('student/quizzes/' . (int) $row['quiz_id']);
+        }
+        unset($row);
+
+        return ['supported' => true, 'available' => $available, 'results' => $results];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public static function studentQuiz(int $userId, int $quizId): array
@@ -880,8 +961,10 @@ final class Quizzes
             return self::failure('unavailable');
         }
 
+        $result = null;
+
         try {
-            return Database::transaction(static function () use ($userId, $quizId, $attemptId, $answers): array {
+            $result = Database::transaction(static function () use ($userId, $quizId, $attemptId, $answers): array {
                 $attempt = Database::fetch(
                     'SELECT a.*, q.title_ar, q.duration_minutes, q.pass_percent, q.show_answers,
                             q.is_published, q.course_id, c.status AS course_status
@@ -925,6 +1008,42 @@ final class Quizzes
 
             return self::failure('server');
         }
+
+        if (is_array($result) && ($result['ok'] ?? false) === true) {
+            try {
+                $meta = Database::fetch(
+                    'SELECT q.title_ar, c.title_ar AS course_title_ar
+                     FROM nv_quizzes q
+                     INNER JOIN nv_courses c ON c.id = q.course_id
+                     WHERE q.id = ?',
+                    [$quizId]
+                );
+
+                if ($meta !== null) {
+                    $percentText = rtrim(rtrim(number_format((float) $result['percent'], 2, '.', ''), '0'), '.');
+                    $passed = ($result['passed'] ?? false) === true;
+
+                    Notifications::notify(
+                        $userId,
+                        'quiz',
+                        'phase24.notify.quiz_title',
+                        ['quiz' => (string) $meta['title_ar']],
+                        $passed ? 'phase24.notify.quiz_passed_body' : 'phase24.notify.quiz_failed_body',
+                        [
+                            'quiz'    => (string) $meta['title_ar'],
+                            'course'  => (string) $meta['course_title_ar'],
+                            'percent' => $percentText,
+                        ],
+                        url('student/quizzes/' . $quizId),
+                        'quiz.result.' . $attemptId
+                    );
+                }
+            } catch (Throwable $ignored) {
+                // Notification failure must never affect a saved attempt.
+            }
+        }
+
+        return is_array($result) ? $result : self::failure('server');
     }
 
     /**

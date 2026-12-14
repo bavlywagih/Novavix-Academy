@@ -95,6 +95,7 @@ $bootstrap  = 'assets/vendor/bootstrap/bootstrap.rtl.min.css';
          override (touch targets, minimum control heights) that has to beat the
          page-specific stylesheets above, which are linked conditionally. -->
     <link rel="stylesheet" href="<?= e(asset('assets/css/phase21.css')) ?>">
+    <link rel="stylesheet" href="<?= e(asset('assets/css/phase24.css')) ?>">
 </head>
 <body class="<?= e($bodyClass) ?>">
     <a class="skip-link" href="#main"><?= e(__('common.skip')) ?></a>

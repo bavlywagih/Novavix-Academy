@@ -5,12 +5,62 @@ declare(strict_types=1);
 /** @var array<int, array<string, mixed>> $items */
 /** @var array{page: int, pages: int, total: int} $pagination */
 /** @var int $unread */
+/** @var array<int, string> $types */
+/** @var string $type */
+/** @var string $status */
+
+$types = $types ?? [];
+$type = $type ?? '';
+$status = $status ?? 'all';
+$typeLabels = [
+    'assignment' => 'phase24.notifications.types.assignment',
+    'grade' => 'phase24.notifications.types.grade',
+    'quiz' => 'phase24.notifications.types.quiz',
+    'announcement' => 'phase24.notifications.types.announcement',
+    'answer' => 'phase24.notifications.types.answer',
+    'certificate' => 'phase24.notifications.types.certificate',
+    'course_completed' => 'phase24.notifications.types.course_completed',
+    'enrollment' => 'phase24.notifications.types.enrollment',
+    'achievement' => 'phase24.notifications.types.achievement',
+    'path' => 'phase24.notifications.types.path',
+    'review_reply' => 'phase24.notifications.types.review_reply',
+    'purchase_request' => 'phase24.notifications.types.purchase_request',
+    'purchase_update' => 'phase24.notifications.types.purchase_update',
+    'general' => 'phase24.notifications.types.general',
+];
+$typeLabel = static fn (string $key): string => __($typeLabels[$key] ?? 'phase24.notifications.types.other');
 
 $localized = static function (array $row, string $field): string {
     return (string) ($row[$field . '_ar'] ?? '');
 };
 $fmtDate = static fn ($date): string => $date !== null && $date !== '' ? date('d/m/Y H:i', strtotime((string) $date)) : '';
-$pageUrl = static fn (int $page): string => url('student/notifications') . ($page > 1 ? '?page=' . $page : '');
+$filterQuery = static function (int $page = 1) use ($type, $status): array {
+    $query = [];
+    if ($status !== 'all') {
+        $query['status'] = $status;
+    }
+    if ($type !== '') {
+        $query['type'] = $type;
+    }
+    if ($page > 1) {
+        $query['page'] = $page;
+    }
+    return $query;
+};
+$pageUrl = static function (int $page) use ($filterQuery): string {
+    $query = $filterQuery($page);
+    return url('student/notifications') . ($query !== [] ? '?' . http_build_query($query) : '');
+};
+$filterUrl = static function (string $nextStatus, string $nextType) use ($typeLabels): string {
+    $query = [];
+    if ($nextStatus !== 'all') {
+        $query['status'] = $nextStatus;
+    }
+    if ($nextType !== '') {
+        $query['type'] = $nextType;
+    }
+    return url('student/notifications') . ($query !== [] ? '?' . http_build_query($query) : '');
+};
 $typeIcon = static function (string $type): string {
     return match ($type) {
         'achievement'     => 'award',
@@ -54,10 +104,35 @@ $typeIcon = static function (string $type): string {
             <p class="notifications-summary"><?= e(__('phase14.notifications.unread_count', ['count' => $unread])) ?></p>
         <?php endif; ?>
 
+        <div class="notification-filters" role="region" aria-label="<?= e(__('phase24.notifications.filters')) ?>">
+            <div class="notification-filter-chips">
+                <?php foreach (['all' => 'phase24.notifications.filter_all', 'unread' => 'phase24.notifications.filter_unread', 'read' => 'phase24.notifications.filter_read'] as $statusKey => $labelKey): ?>
+                    <a class="notification-chip<?= $status === $statusKey ? ' is-active' : '' ?>"
+                       href="<?= e($filterUrl($statusKey, $type)) ?>"
+                       <?= $status === $statusKey ? 'aria-current="true"' : '' ?>>
+                        <?= e(__($labelKey)) ?>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+            <form class="notification-type-filter" method="get" action="<?= e(url('student/notifications')) ?>">
+                <?php if ($status !== 'all'): ?>
+                    <input type="hidden" name="status" value="<?= e($status) ?>">
+                <?php endif; ?>
+                <label class="visually-hidden" for="notification-type"><?= e(__('phase24.notifications.type')) ?></label>
+                <select class="form-select" id="notification-type" name="type">
+                    <option value=""><?= e(__('phase24.notifications.all_types')) ?></option>
+                    <?php foreach ($types as $typeKey): ?>
+                        <option value="<?= e($typeKey) ?>"<?= $type === $typeKey ? ' selected' : '' ?>><?= e($typeLabel($typeKey)) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <button class="btn btn-ghost btn-sm" type="submit"><?= e(__('phase24.notifications.apply')) ?></button>
+            </form>
+        </div>
+
         <?php if ($items === []): ?>
             <div class="course-feedback-empty">
                 <?= icon('bell') ?>
-                <p><?= e(__('phase14.notifications.empty')) ?></p>
+                <p><?= e(__($type !== '' || $status !== 'all' ? 'phase24.notifications.no_matches' : 'phase14.notifications.empty')) ?></p>
             </div>
         <?php else: ?>
             <ul class="notification-list">

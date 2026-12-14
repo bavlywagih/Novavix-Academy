@@ -7,6 +7,7 @@ $active = $active ?? 'dashboard';
 
 $tabs = [
     'dashboard' => ['url' => url('student'), 'icon' => 'chart', 'label' => 'student.nav.dashboard'],
+    'activity'  => ['url' => url('student/activity'), 'icon' => 'clock', 'label' => 'phase24.timeline.nav'],
     'workspace' => ['url' => url('student/workspace'), 'icon' => 'book', 'label' => 'phase14.workspace.title'],
     'goals'     => ['url' => url('student/goals'), 'icon' => 'target', 'label' => 'phase14.goals.title'],
     'achievements' => ['url' => url('student/achievements'), 'icon' => 'award', 'label' => 'phase14.achievements.title'],

@@ -14,6 +14,9 @@ final class SubmissionMedia
     private const STORAGE_ROOT = 'storage/private/uploads';
     public const PATH_PATTERN = '/^submissions\/[1-9][0-9]*\/[1-9][0-9]*\/[a-f0-9]{32}\.(?:pdf|jpg|png|webp|zip|doc|docx|txt|xls|xlsx)$/';
 
+    /** Supported extensions in canonical order. */
+    public const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'png', 'webp', 'zip', 'doc', 'docx', 'xls', 'xlsx', 'txt'];
+
     /** @var array<string, string> */
     private const TYPES = [
         'application/pdf' => 'pdf',
@@ -28,8 +31,14 @@ final class SubmissionMedia
         'text/plain'      => 'txt',
     ];
 
-    /** @return array<string, mixed> */
-    public static function store(array $file, int $assignmentId, int $userId): array
+    /**
+     * Optional $policy keys: max_mb (positive int, clamped to the global
+     * limit) and allowed_types (list of extensions; empty means all).
+     *
+     * @param array<string, mixed> $policy
+     * @return array<string, mixed>
+     */
+    public static function store(array $file, int $assignmentId, int $userId, array $policy = []): array
     {
         if ($assignmentId <= 0 || $userId <= 0) {
             return self::failure('invalid_target');
@@ -51,7 +60,14 @@ final class SubmissionMedia
             return self::failure('upload_failed');
         }
 
-        $limit = (int) config('uploads.max_submission_mb', 20) * 1024 * 1024;
+        $limitMb = (int) config('uploads.max_submission_mb', 20);
+        $policyMb = isset($policy['max_mb']) ? (int) $policy['max_mb'] : 0;
+
+        if ($policyMb > 0 && ($limitMb <= 0 || $policyMb < $limitMb)) {
+            $limitMb = $policyMb;
+        }
+
+        $limit = $limitMb * 1024 * 1024;
         $size = (int) ($file['size'] ?? 0);
 
         if ($size <= 0) {
@@ -69,6 +85,11 @@ final class SubmissionMedia
         }
 
         $extension = self::TYPES[$mime];
+        $allowed = self::normalizeTypes($policy['allowed_types'] ?? []);
+
+        if ($allowed !== [] && !in_array($extension, $allowed, true)) {
+            return self::failure('invalid_type');
+        }
         $name = bin2hex(random_bytes(16));
         $relative = 'submissions/' . $assignmentId . '/' . $userId . '/' . $name . '.' . $extension;
         $absolute = self::storageRoot() . DIRECTORY_SEPARATOR
@@ -94,6 +115,47 @@ final class SubmissionMedia
                 'size_bytes'    => (int) filesize($absolute),
             ],
         ];
+    }
+
+    /**
+     * Canonical list of allowed extensions. Unknown tokens are dropped; an
+     * empty list means every supported type is allowed.
+     *
+     * @param mixed $value
+     * @return array<int, string>
+     */
+    public static function normalizeTypes($value): array
+    {
+        if (is_string($value)) {
+            $value = explode(',', $value);
+        }
+
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $picked = [];
+
+        foreach ($value as $token) {
+            if (!is_scalar($token)) {
+                continue;
+            }
+
+            $token = strtolower(trim((string) $token));
+
+            if ($token === 'jpeg') {
+                $token = 'jpg';
+            }
+
+            if (in_array($token, self::ALLOWED_EXTENSIONS, true)) {
+                $picked[$token] = true;
+            }
+        }
+
+        return array_values(array_filter(
+            self::ALLOWED_EXTENSIONS,
+            static fn (string $extension): bool => isset($picked[$extension])
+        ));
     }
 
     public static function isPath(string $path): bool

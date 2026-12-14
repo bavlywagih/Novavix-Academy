@@ -72,6 +72,8 @@ final class AdminAudit
     public const STATUS_ACTIVE    = 'active';
     public const STATUS_SUSPENDED = 'suspended';
 
+    public const PER_PAGE = 30;
+
     /** @var array<string, array{target: string, metadata: string}> */
     private const ACTIONS = [
         self::USER_CREATED            => ['target' => 'user', 'metadata' => 'none'],
@@ -218,6 +220,146 @@ final class AdminAudit
 
     /** @var array<int, string> */
     private const STATUSES = [self::STATUS_ACTIVE, self::STATUS_SUSPENDED];
+
+    public static function available(): bool
+    {
+        return Schema::hasTable('nv_activity_log');
+    }
+
+    /**
+     * Read-only, paginated audit trail. Only safe display fields are returned;
+     * passwords, tokens and full IP addresses never live in this table.
+     *
+     * Supported filters: action (exact), actor (user id), from/to (YYYY-MM-DD).
+     *
+     * @param array<string, mixed> $filters
+     * @return array{items: array<int, array<string, mixed>>, pagination: array{page: int, pages: int, total: int, per_page: int}, filters: array{action: string, actor: int, from: string, to: string}, actions: array<int, string>, actors: array<int, array{id: int, name: string}>}
+     */
+    public static function page(int $page = 1, int $perPage = self::PER_PAGE, array $filters = []): array
+    {
+        $empty = [
+            'items'      => [],
+            'pagination' => ['page' => 1, 'pages' => 1, 'total' => 0, 'per_page' => $perPage],
+            'filters'    => ['action' => '', 'actor' => 0, 'from' => '', 'to' => ''],
+            'actions'    => [],
+            'actors'     => [],
+        ];
+
+        if (!self::available()) {
+            return $empty;
+        }
+
+        $page    = max(1, $page);
+        $perPage = max(1, min(100, $perPage));
+
+        $action = strtolower(trim((string) ($filters['action'] ?? '')));
+        if (preg_match('/^[a-z][a-z0-9._]{1,79}$/', $action) !== 1) {
+            $action = '';
+        }
+
+        $actor = (int) ($filters['actor'] ?? 0);
+        if ($actor < 0) {
+            $actor = 0;
+        }
+
+        $from = self::normalizeDate((string) ($filters['from'] ?? ''));
+        $to   = self::normalizeDate((string) ($filters['to'] ?? ''));
+        if ($from !== '' && $to !== '' && $from > $to) {
+            [$from, $to] = [$to, $from];
+        }
+
+        $where  = [];
+        $params = [];
+
+        if ($action !== '') {
+            $where[]  = 'l.action = ?';
+            $params[] = $action;
+        }
+        if ($actor > 0) {
+            $where[]  = 'l.actor_user_id = ?';
+            $params[] = $actor;
+        }
+        if ($from !== '') {
+            $where[]  = 'l.created_at >= ?';
+            $params[] = $from . ' 00:00:00';
+        }
+        if ($to !== '') {
+            $where[]  = 'l.created_at < ?';
+            $params[] = date('Y-m-d', strtotime($to . ' +1 day')) . ' 00:00:00';
+        }
+
+        $whereSql = $where === [] ? '' : ' WHERE ' . implode(' AND ', $where);
+
+        $total = (int) Database::scalar(
+            'SELECT COUNT(*) FROM nv_activity_log l' . $whereSql,
+            $params
+        );
+        $pages = max(1, (int) ceil($total / $perPage));
+        if ($page > $pages) {
+            $page = $pages;
+        }
+        $offset = ($page - 1) * $perPage;
+
+        $items = Database::fetchAll(
+            'SELECT l.id, l.actor_user_id, l.action, l.target_type, l.target_id,
+                    l.metadata, l.ip, l.created_at,
+                    u.first_name, u.last_name
+             FROM nv_activity_log l
+             LEFT JOIN nv_users u ON u.id = l.actor_user_id' . $whereSql . '
+             ORDER BY l.id DESC
+             LIMIT ' . $perPage . ' OFFSET ' . $offset,
+            $params
+        );
+
+        $actions = array_map(
+            static fn (array $row): string => (string) $row['action'],
+            Database::fetchAll('SELECT DISTINCT action FROM nv_activity_log ORDER BY action ASC')
+        );
+
+        $actors = array_map(
+            static function (array $row): array {
+                $name = trim((string) ($row['first_name'] ?? '') . ' ' . (string) ($row['last_name'] ?? ''));
+
+                return [
+                    'id'   => (int) $row['actor_user_id'],
+                    'name' => $name !== '' ? $name : '#' . (int) $row['actor_user_id'],
+                ];
+            },
+            Database::fetchAll(
+                'SELECT l.actor_user_id, u.first_name, u.last_name
+                 FROM nv_activity_log l
+                 LEFT JOIN nv_users u ON u.id = l.actor_user_id
+                 WHERE l.actor_user_id IS NOT NULL
+                 GROUP BY l.actor_user_id, u.first_name, u.last_name
+                 ORDER BY u.first_name ASC, u.last_name ASC
+                 LIMIT 200'
+            )
+        );
+
+        return [
+            'items' => $items,
+            'pagination' => [
+                'page'     => $page,
+                'pages'    => $pages,
+                'total'    => $total,
+                'per_page' => $perPage,
+            ],
+            'filters' => ['action' => $action, 'actor' => $actor, 'from' => $from, 'to' => $to],
+            'actions' => $actions,
+            'actors'  => $actors,
+        ];
+    }
+
+    private static function normalizeDate(string $value): string
+    {
+        $value = trim($value);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+            return '';
+        }
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+
+        return $date !== false && $date->format('Y-m-d') === $value ? $value : '';
+    }
 
     /**
      * Persist one audit row and return its id.

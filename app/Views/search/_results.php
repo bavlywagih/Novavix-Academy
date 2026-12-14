@@ -15,8 +15,11 @@ $labels   = [
     'paths'       => __('phase14.search.types.paths'),
     'categories'  => __('phase14.search.types.categories'),
     'lessons'     => __('phase14.search.types.lessons'),
+    'questions'   => __('phase14.search.types.questions'),
 ];
-$typeKeys = $type === 'all' ? ['courses', 'instructors', 'paths', 'categories', 'lessons'] : [$type];
+$typeKeys = $type === 'all'
+    ? ['courses', 'instructors', 'paths', 'categories', 'lessons', 'questions']
+    : [$type];
 $baseUrl  = static function (array $overrides = []) use ($query, $type, $filters): string {
     $params = array_merge([
         'q'        => $query,

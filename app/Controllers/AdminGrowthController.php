@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Logger;
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\AdminAudit;
 use App\Services\Analytics;
 use App\Services\Auth;
 use App\Services\InstructorRatings;
@@ -123,6 +124,57 @@ final class AdminGrowthController extends Controller
             'status' => $back,
             'q'      => $backQuery !== '' ? $backQuery : null,
         ]));
+    }
+
+    public function activityLog(): Response
+    {
+        $page   = max(1, (int) Request::query('page', '1'));
+        $action = strtolower(trim((string) Request::query('action', '')));
+        $actor  = max(0, (int) Request::query('actor', '0'));
+        $from   = $this->auditDate((string) Request::query('from', ''));
+        $to     = $this->auditDate((string) Request::query('to', ''));
+
+        $result = AdminAudit::page($page, AdminAudit::PER_PAGE, [
+            'action' => $action,
+            'actor'  => $actor,
+            'from'   => $from,
+            'to'     => $to,
+        ]);
+
+        return $this->privateView('admin.activity-log', [
+            'seo'        => $this->seo(__('phase24.audit.title'), __('phase24.audit.lead')),
+            'active'     => 'activity-log',
+            'items'      => (array) ($result['items'] ?? []),
+            'pagination' => (array) ($result['pagination'] ?? []),
+            'filters'    => (array) ($result['filters'] ?? []),
+            'actions'    => (array) ($result['actions'] ?? []),
+            'actors'     => (array) ($result['actors'] ?? []),
+            'available'  => AdminAudit::available(),
+            'bodyClass'  => 'page-admin page-admin-audit',
+        ]);
+    }
+
+    private function auditDate(string $value): string
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return '';
+        }
+        if (preg_match('/^\d{1,2}\/\d{1,2}\/\d{4}$/', $value) === 1) {
+            [$day, $month, $year] = array_map('intval', explode('/', $value));
+            if (checkdate($month, $day, $year)) {
+                return sprintf('%04d-%02d-%02d', $year, $month, $day);
+            }
+
+            return '';
+        }
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1) {
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+
+            return $date !== false && $date->format('Y-m-d') === $value ? $value : '';
+        }
+
+        return '';
     }
 
     public function questions(): Response
