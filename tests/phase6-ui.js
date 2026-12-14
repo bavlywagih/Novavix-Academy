@@ -31,7 +31,6 @@ const layout = read('app/Views/layouts/app.php');
 const header = read('app/Views/partials/header.php');
 const adminNav = read('app/Views/admin/partials/nav.php');
 const langAr = read('lang/ar.php');
-const langEn = read('lang/en.php');
 const css = read('assets/css/app.css');
 const pathsCss = css.slice(css.indexOf('.paths-filter-form {'));
 
@@ -91,7 +90,7 @@ check('pagination clicks are intercepted in place', /data-paths-page/.test(catal
 check('busy state toggles aria-busy and the loading line', /setAttribute\('aria-busy'/.test(catalogJs) && /loading\.hidden = !busy/.test(catalogJs));
 check('the error state never replaces the results markup', /showError\(true\)/.test(catalogJs) && /results\.innerHTML = payload\.data\.html/.test(catalogJs));
 check('the grid keeps empty, filtered-empty and pagination states', /paths-empty/.test(grid) && /paths\.empty_all_title/.test(grid) && /data-paths-page/.test(grid));
-check('pagination arrows follow the reading direction', /is_rtl\(\) \? 'chevron-right' : 'chevron-left'/.test(grid) && /is_rtl\(\) \? 'chevron-left' : 'chevron-right'/.test(grid));
+check('pagination arrows follow the reading direction', /\$prevIcon = 'chevron-right'/.test(grid) && /\$nextIcon = 'chevron-left'/.test(grid));
 check('page links carry accessible labels and a current marker', /aria-label="<\?= e\(__\('paths\.page'/.test(grid) && /aria-current="page"/.test(grid));
 check('the summary line is announced politely', /role="status"/.test(grid));
 
@@ -99,14 +98,14 @@ section('3. Path card');
 
 check('the card exposes cover, level, category, title and summary', /path-card-cover/.test(card) && /path-card-level/.test(card) && /path-card-category/.test(card) && /path-card-title/.test(card) && /path-card-summary/.test(card));
 check('the card meta shows course count and duration', /paths\.course_count/.test(card) && /duration_label/.test(card) && /path-meta-icon/.test(card));
-check('the explore link arrow follows the reading direction', /is_rtl\(\) \? 'arrow-left' : 'arrow-up-right'/.test(card) && /path-card-arrow/.test(card));
+check('the explore link arrow follows the reading direction', /\$arrow = 'arrow-left'/.test(card) && /path-card-arrow/.test(card));
 check('every dynamic string is escaped', /e\(\$item\['title'\]\)/.test(card) && /e\(\$item\['summary'\]\)/.test(card) && /e\(\$item\['url'\]\)/.test(card) && /e\(\$item\['level_label'\]\)/.test(card));
 check('cover images are lazy and sized', /loading="lazy"/.test(card) && /width="640" height="360"/.test(card));
 
 section('4. Path detail roadmap');
 
 check('the breadcrumb is labelled and points home and paths', /course-breadcrumb/.test(detail) && /aria-label="<\?= e\(__\('paths\.breadcrumb_label'\)\) \?>"/.test(detail) && /url\('paths'\)/.test(detail));
-check('breadcrumb chevrons follow the reading direction', /is_rtl\(\) \? 'chevron-left' : 'chevron-right'/.test(detail));
+check('breadcrumb chevrons follow the reading direction', /icon\('chevron-left', 'course-breadcrumb-sep'\)/.test(detail));
 check('the hero shows level, course count and duration facts', /paths\.level_label/.test(detail) && /paths\.courses_label/.test(detail) && /paths\.duration_label/.test(detail) && /path-facts/.test(detail));
 check('the primary CTA starts the path and links back to all paths', /e\(\$startUrl\)/.test(detail) && /e\(\$startLabel\)/.test(detail) && /paths\.all_paths/.test(detail));
 check('the description is escaped before nl2br', /nl2br\(e\(\$description\)\)/.test(detail));
@@ -151,7 +150,7 @@ section('7. Homepage section, navigation and script wiring');
 check('the homepage guards its paths section behind data', /if \(\$paths !== \[\]\):/.test(home) && /\$paths\s+= \[\]/.test(read('app/Controllers/SiteController.php')) && /PathCatalog::home\(3\)/.test(read('app/Controllers/SiteController.php')));
 check('the homepage section is labelled and links to all paths', /id="home-paths" aria-labelledby="home-paths-title"/.test(home) && /home\.paths\.all/.test(home) && /url\('paths'\)/.test(home));
 check('the homepage reuses the shared path card', /View::render\('paths\._card'/.test(home));
-check('the homepage arrow follows the reading direction', /is_rtl\(\) \? 'arrow-left' : 'arrow-up-right'/.test(home));
+check('the homepage arrow follows the reading direction', /icon\('arrow-left', 'btn-icon'\)/.test(home));
 check('header and admin navigation link to paths', /url\('paths'\)/.test(header) && /nav\.paths/.test(header) && /admin\/learning-paths/.test(adminNav) && /admin\.nav\.paths/.test(adminNav));
 check('each admin script loads only on its page', /page-admin-paths/.test(layout) && /admin-paths\.js/.test(layout) && /page-admin-path-courses/.test(layout) && /admin-path-courses\.js/.test(layout) && /page-paths/.test(layout) && /paths-catalog\.js/.test(layout));
 check('public data and detail responses stay out of search indexes', /X-Robots-Tag', 'noindex, nofollow'/.test(pathsController) && /noindex, follow/.test(pathsController));
@@ -166,7 +165,7 @@ check('the picker actions stack on phones', mediaBlock(640).includes('.admin-pic
 check('small phones keep the search usable', mediaBlock(380).includes('.paths-search-bar input') && mediaBlock(380).includes('.path-facts'));
 check('layout uses logical inset properties for RTL', /inset-inline-start/.test(pathsCss) && /padding-inline-start/.test(pathsCss));
 check('cards only shift border and shadow on hover', /\.path-card:hover,[\s\S]{0,160}border-color: var\(--nv-border-strong\);[\s\S]{0,120}box-shadow: var\(--nv-card-shadow\)/.test(pathsCss) && !/\banimation\b|\btransition:|(?<!text-)\btransform:/.test(pathsCss));
-check('translations exist in Arabic and English at parity', (langAr.match(/'paths' => \[/g) || []).length === 3 && (langEn.match(/'paths' => \[/g) || []).length === 3);
+check('translations exist in Arabic', (langAr.match(/'paths' => \[/g) || []).length === 3);
 check('dark theme overrides exist for danger controls', /\[data-bs-theme="dark"\] \.admin-icon-btn\.is-danger/.test(pathsCss));
 check('no fixed colours leak into the path views', ![index, card, grid, detail, adminIndex, adminCourses, home].some(function (view) {
     return /#[0-9a-f]{3,6}\b/i.test(view);

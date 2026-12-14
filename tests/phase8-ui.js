@@ -34,7 +34,6 @@ const layout = read('app/Views/layouts/app.php');
 const css = read('assets/css/app.css');
 const certCss = read('assets/css/certificate.css');
 const langAr = read('lang/ar.php');
-const langEn = read('lang/en.php');
 const migration = read('database/migrations/011_certificates.sql');
 
 const phase8Css = css.slice(css.indexOf('Phase 8 — Certificates'));
@@ -71,7 +70,7 @@ section('2. Student certificates page');
 
 check('the page lists owned certificates with a course title and status badge', /student-certificate-grid/.test(studentView) && /student-certificate-course/.test(studentView) && /badge-nv <\?= \$valid \? 'ok' : 'warn' \?>/.test(studentView));
 check('each valid card links to the sheet and to print in a new tab', /student\.certificates\.view/.test(studentView) && /student\.certificates\.print/.test(studentView) && /target="_blank"/.test(studentView) && /rel="noopener noreferrer"/.test(studentView));
-check('the number and issue date are shown with LTR isolation', /dir="ltr" lang="en"/.test(studentView) && /issued_label/.test(studentView));
+check('the number and issue date are shown with LTR isolation', /dir="ltr"/.test(studentView) && /issued_label/.test(studentView));
 check('the empty state is friendly and offers an explore CTA', /student-certificates-empty/.test(studentView) && /student\.certificates\.empty_title/.test(studentView) && /student\.certificates\.empty_lead/.test(studentView) && /student\.certificates\.explore/.test(studentView));
 check('revoked certificates show a note instead of actions', /student\.certificates\.revoked_note/.test(studentView) && /is-revoked/.test(studentView));
 check('the fourth tab is wired in the shared student navigation', /'certificates' => \['url' => url\('student\/certificates'\), 'icon' => 'award'/.test(studentNav));
@@ -80,10 +79,14 @@ section('3. Printable sheet');
 
 check('the sheet renders the academy logo, title and student name', /nv_logo_mark/.test(sheet) && /certificate\.sheet\.title/.test(sheet) && /certificate-name/.test(sheet) && /\$certificate\['student_name'\]/.test(sheet));
 check('the sheet shows course, instructor, issue date, number and signature', /certificate\.sheet\.completed/.test(sheet) && /certificate\.sheet\.instructor/.test(sheet) && /issued_label/.test(sheet) && /certificate\.sheet\.number/.test(sheet) && /certificate\.sheet\.signature_role/.test(sheet));
-check('the sheet always links to public verification', /verification_url/.test(sheet) && /certificate\.sheet\.verify/.test(sheet) && /href="<\?= e\(\$verify\) \?>"/.test(sheet));
+check('the sheet points to public verification through a hidden-data QR only', /verification_url/.test(sheet) && /data-certificate-qr="<\?= e\(\$verify\) \?>"/.test(sheet) && /certificate\.sheet\.qr_alt/.test(sheet) && !/href="<\?= e\(\$verify\) \?>"/.test(sheet) && !/certificate-verify/.test(sheet));
+check('the printable sheet is reachable by the random verification code, not a sequential id', /get\('\/verify\/\{code\}\/print', 'CertificateController@printable'\)/.test(routes) && /function printable/.test(read('app/Controllers/CertificateController.php')));
 check('the sheet is rendered through a standalone layout', /Response::view\('certificates\.show'/.test(read('app/Controllers/CertificateController.php')) && /, 200, 'layouts\.certificate'\)/.test(read('app/Controllers/CertificateController.php')));
 check('the certificate layout omits the site header, footer and Bootstrap', !/partials\/header/.test(certLayout) && !/partials\/footer/.test(certLayout) && !/bootstrap/.test(certLayout));
 check('the certificate layout loads only fonts, certificate CSS and the print script', /assets\/css\/certificate\.css/.test(certLayout) && /assets\/js\/certificates\.js/.test(certLayout));
+check('the QR generator is vendored locally, never a CDN', /assets\/js\/vendor\/qrcode\.min\.js/.test(certLayout) && !/cdn|unpkg|jsdelivr|googleapis/i.test(certLayout));
+check('the QR is generated client-side and its tooltip URL is removed', /data-certificate-qr/.test(certJs) && /removeAttribute\('title'\)/.test(certJs) && /QRCode\.CorrectLevel/.test(certJs));
+check('the certificate CSS sizes the QR for screen and print', /\.certificate-qr-box/.test(certCss) && /\.certificate-qr-caption/.test(certCss) && /\.certificate-qr \{[\s\S]{0,120}24mm/.test(certCss));
 check('the layout is noindex and has a print toolbar and hint', /noindex, nofollow/.test(certLayout) && /data-certificate-print/.test(certLayout) && /certificate\.view\.print_hint/.test(certLayout));
 check('print mode is driven by ?print=1 on the body', /data-auto-print="1"/.test(certLayout) && /printMode/.test(certLayout));
 check('the print script waits for fonts then prints once', /document\.fonts\.ready/.test(certJs) && /window\.print\(\)/.test(certJs) && /data-certificate-print/.test(certJs));
@@ -126,7 +129,7 @@ check('the certificate prints as A4 landscape on one page', /@page\s*\{[\s\S]{0,
 check('the toolbar and hint are hidden in print', /\.certificate-toolbar,[\s\S]{0,60}\.certificate-hint[\s\S]{0,40}display:\s*none/.test(certCss));
 check('official colours are forced in print', /print-color-adjust:\s*exact/.test(certCss) && /-webkit-print-color-adjust:\s*exact/.test(certCss));
 check('the sheet palette is self-contained and does not use the dark theme', /--cert-paper:/.test(certCss) && /#fbf7ee/.test(certCss) && !/data-bs-theme|var\(--nv-/.test(certCss));
-check('the sheet stacks on narrow screens', /@media \(max-width: 760px\)/.test(certCss) && /\.certificate-seal[\s\S]{0,80}position:\s*static/.test(certCss));
+check('the sheet stacks on narrow screens', /@media \(max-width: 760px\)/.test(certCss) && /\.certificate-foot,[\s\S]{0,80}grid-template-columns:\s*1fr/.test(certCss) && /\.certificate-qr \{[\s\S]{0,60}width:\s*104px/.test(certCss));
 check('the student grid, verify card and admin table have responsive styles', /\.student-certificate-grid/.test(phase8Css) && /\.certificate-verify-card/.test(phase8Css) && /\.admin-certificate-detail-grid/.test(phase8Css));
 check('the four student tabs switch to a 2x2 grid at 390px', /@media \(max-width: 390px\)[\s\S]{0,400}grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/.test(phase8Css));
 check('motion is minimal: no infinite animations in Phase 8 CSS', !/@keyframes/.test(phase8Css) && !/animation:\s*[^;]*infinite/.test(phase8Css));
@@ -146,10 +149,10 @@ check('the public verify result has no e-mail or phone fields', !/student_email|
 
 section('9. Translations');
 
-check('Arabic and English define the same certificate keys', langAr.indexOf("'certificates' => [") !== -1 && langEn.indexOf("'certificates' => [") !== -1 && langAr.indexOf("'certificate' => [") !== -1 && langEn.indexOf("'certificate' => [") !== -1);
-check('the admin and student navigation labels exist in both files', /'certificates' => 'الشهادات'/.test(langAr) && /'certificates' => 'Certificates'/.test(langEn) && /'certificates' => 'شهاداتي'/.test(langAr) && /'certificates' => 'My certificates'/.test(langEn));
-check('the printable sheet strings exist in both languages', /'Certificate of Completion'/.test(langEn) && /'شهادة إتمام'/.test(langAr) && /'presented'/.test(langEn) && /'presented'/.test(langAr));
-check('the revoke dialog strings exist in both languages', /'reason'\s*=>\s*'Revocation reason'/.test(langEn) && /'reason'\s*=>\s*'سبب الإلغاء'/.test(langAr) && /'submit'\s*=>\s*'Confirm revocation'/.test(langEn));
+check('Arabic defines the certificate keys', langAr.indexOf("'certificates' => [") !== -1 && langAr.indexOf("'certificate' => [") !== -1);
+check('the admin and student navigation labels exist', /'certificates' => 'الشهادات'/.test(langAr) && /'certificates' => 'شهاداتي'/.test(langAr));
+check('the printable sheet strings exist in Arabic', /'شهادة إتمام'/.test(langAr) && /'presented'/.test(langAr));
+check('the revoke dialog strings exist in Arabic', /'reason'\s*=>\s*'سبب الإلغاء'/.test(langAr));
 
 console.log('----------------------------------------------------------------');
 console.log((passed + failed) + ' checks: ' + passed + ' passed, ' + failed + ' failed');

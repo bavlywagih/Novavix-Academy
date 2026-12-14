@@ -133,13 +133,11 @@ function cpNoLeak(string $body, string $label): void
     }
 }
 
-function cpCourse(string $slug, string $titleAr, string $titleEn, string $status, int $instructorId, array $overrides = []): int
+function cpCourse(string $slug, string $titleAr, string $status, int $instructorId, array $overrides = []): int
 {
     $fields = array_merge([
         'summary_ar'     => 'ملخص ' . $titleAr,
-        'summary_en'     => 'Summary for ' . $titleEn,
         'description_ar' => 'وصف كامل لـ ' . $titleAr,
-        'description_en' => 'Full description for ' . $titleEn,
         'level'          => 'beginner',
         'duration'       => '2 hours',
         'price'          => null,
@@ -150,18 +148,15 @@ function cpCourse(string $slug, string $titleAr, string $titleEn, string $status
 
     DB::execute(
         'INSERT INTO nv_courses
-            (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+            (title_ar, slug, summary_ar, description_ar,
              instructor_id, level, duration, price, discount_price, is_free, status, sort_order,
              created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
         [
             $titleAr,
-            $titleEn,
             $slug,
             $fields['summary_ar'],
-            $fields['summary_en'],
             $fields['description_ar'],
-            $fields['description_en'],
             $instructorId,
             $fields['level'],
             $fields['duration'],
@@ -176,23 +171,22 @@ function cpCourse(string $slug, string $titleAr, string $titleEn, string $status
     return (int) DB::lastInsertId();
 }
 
-function cpSection(int $courseId, string $titleAr, string $titleEn, int $sort = 0): int
+function cpSection(int $courseId, string $titleAr, int $sort = 0): int
 {
     DB::execute(
         'INSERT INTO nv_course_sections
-            (course_id, title_ar, title_en, summary_ar, summary_en, sort_order, created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)',
-        [$courseId, $titleAr, $titleEn, 'ملخص القسم', 'Section summary', $sort]
+            (course_id, title_ar, summary_ar, sort_order, created_by, updated_by)
+         VALUES (?, ?, ?, ?, NULL, NULL)',
+        [$courseId, $titleAr, 'ملخص القسم', $sort]
     );
 
     return (int) DB::lastInsertId();
 }
 
-function cpLesson(int $courseId, int $sectionId, string $titleAr, string $titleEn, array $overrides = []): int
+function cpLesson(int $courseId, int $sectionId, string $titleAr, array $overrides = []): int
 {
     $fields = array_merge([
         'description_ar'   => 'وصف ' . $titleAr,
-        'description_en'   => 'Description ' . $titleEn,
         'content'          => 'محتوى ' . $titleAr,
         'content_type'     => 'text',
         'duration_seconds' => 95,
@@ -203,17 +197,15 @@ function cpLesson(int $courseId, int $sectionId, string $titleAr, string $titleE
 
     DB::execute(
         'INSERT INTO nv_course_lessons
-            (course_id, section_id, title_ar, title_en, description_ar, description_en,
+            (course_id, section_id, title_ar, description_ar,
              content, content_type, duration_seconds, sort_order, is_free, is_visible,
              created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
         [
             $courseId,
             $sectionId,
             $titleAr,
-            $titleEn,
             $fields['description_ar'],
-            $fields['description_en'],
             $fields['content'],
             $fields['content_type'],
             $fields['duration_seconds'],
@@ -308,7 +300,6 @@ $baselineIntermediate = (int) DB::scalar("SELECT COUNT(*) FROM nv_courses WHERE 
 $paidCourseId = cpCourse(
     $publishedPaidSlug,
     'كورس مدفوع منشور ' . $suffix,
-    'Public paid course ' . $suffix,
     'published',
     $instructorId,
     [
@@ -324,7 +315,6 @@ $courseIds[] = $paidCourseId;
 $freeCourseId = cpCourse(
     $publishedFreeSlug,
     'كورس مجاني منشور ' . $suffix,
-    'Public free course ' . $suffix,
     'published',
     $instructorId,
     [
@@ -339,7 +329,6 @@ $courseIds[] = $freeCourseId;
 $draftCourseId = cpCourse(
     $draftSlug,
     'كورس مسودة ' . $suffix,
-    'Draft course ' . $suffix,
     'draft',
     $instructorId
 );
@@ -348,7 +337,6 @@ $courseIds[] = $draftCourseId;
 $archivedCourseId = cpCourse(
     $archivedSlug,
     'كورس مؤرشف ' . $suffix,
-    'Archived course ' . $suffix,
     'archived',
     $instructorId
 );
@@ -358,21 +346,19 @@ for ($index = 1; $index <= 11; $index++) {
     $courseIds[] = cpCourse(
         $slugBase . '-extra-' . $index,
         'كورس إضافي ' . $index . ' ' . $suffix,
-        'Extra course ' . $index . ' ' . $suffix,
         'published',
         $instructorId,
         ['sort_order' => 100 + $index, 'duration' => $index . ' hours']
     );
 }
 
-$paidSectionId = cpSection($paidCourseId, 'القسم الأول ' . $suffix, 'First section ' . $suffix);
-$freeSectionId = cpSection($freeCourseId, 'قسم الكورس المجاني ' . $suffix, 'Free course section ' . $suffix);
+$paidSectionId = cpSection($paidCourseId, 'القسم الأول ' . $suffix);
+$freeSectionId = cpSection($freeCourseId, 'قسم الكورس المجاني ' . $suffix);
 
 $freeTextLessonId = cpLesson(
     $paidCourseId,
     $paidSectionId,
     'درس مجاني نصي ' . $suffix,
-    'Free text lesson ' . $suffix,
     [
         'content'          => 'FREE-TEXT-CONTENT-' . $suffix,
         'duration_seconds' => 95,
@@ -385,7 +371,6 @@ $paidLessonId = cpLesson(
     $paidCourseId,
     $paidSectionId,
     'درس مدفوع ' . $suffix,
-    'Paid lesson ' . $suffix,
     [
         'content'          => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
         'content_type'     => 'video',
@@ -399,7 +384,6 @@ $youtubeLessonId = cpLesson(
     $paidCourseId,
     $paidSectionId,
     'درس يوتيوب مجاني ' . $suffix,
-    'Free YouTube lesson ' . $suffix,
     [
         'content'      => 'https://youtu.be/dQw4w9WgXcQ',
         'content_type' => 'video',
@@ -412,7 +396,6 @@ $invalidVideoLessonId = cpLesson(
     $paidCourseId,
     $paidSectionId,
     'درس فيديو غير صالح ' . $suffix,
-    'Invalid video lesson ' . $suffix,
     [
         'content'      => 'https://example.com/video',
         'content_type' => 'video',
@@ -425,7 +408,6 @@ cpLesson(
     $paidCourseId,
     $paidSectionId,
     'درس مخفي ' . $suffix,
-    'Hidden lesson ' . $suffix,
     [
         'content'    => 'SENTINEL-HIDDEN-LESSON',
         'sort_order' => 5,
@@ -438,7 +420,6 @@ $freeCourseLessonId = cpLesson(
     $freeCourseId,
     $freeSectionId,
     'درس الكورس المجاني ' . $suffix,
-    'Free course paid-flag lesson ' . $suffix,
     [
         'content'    => 'FREE-COURSE-UNLOCK-' . $suffix,
         'sort_order' => 1,
@@ -504,7 +485,7 @@ cpCheck('guests can open the Arabic catalogue without signing in', function () u
     cpExpect(str_contains($page['body'], 'id="catalog-results"'), 'results root missing');
     cpExpect(str_contains($page['body'], 'كورس مدفوع منشور ' . $suffix), 'Arabic title missing');
     cpExpect(str_contains($page['body'], 'href="' . $base . '/ar/courses/' . $publishedPaidSlug . '"'), 'course link missing');
-    cpExpect(str_contains($page['body'], 'Draft course ' . $suffix) === false, 'draft course leaked into catalogue');
+    cpExpect(str_contains($page['body'], 'كورس مسودة ' . $suffix) === false, 'draft course leaked into catalogue');
     cpExpect(str_contains($page['body'], 'Archived course ' . $suffix) === false, 'archived course leaked into catalogue');
     cpExpect(str_contains($page['body'], '<meta name="robots" content="index,follow">'), 'catalogue is not indexable');
     cpExpect(stripos(cpHeader($page, 'x-robots-tag'), 'noindex') === false, 'catalogue header blocks indexing');
@@ -514,20 +495,24 @@ cpCheck('guests can open the Arabic catalogue without signing in', function () u
     return 'published only';
 });
 
-cpCheck('the English catalogue and navbar expose the course link', function () use ($base, $guestJar, $suffix) {
-    $page = cpHttp($base, $guestJar, 'GET', '/en/courses');
-    cpExpect($page['status'] === 200, 'English catalogue status ' . $page['status']);
-    cpExpect(str_contains($page['body'], 'Public paid course ' . $suffix), 'English title missing');
-    cpExpect(str_contains($page['body'], 'Search by course title'), 'English search label missing');
-    cpExpect(str_contains($page['body'], 'Intermediate'), 'English level label missing');
-    cpExpect(str_contains($page['body'], 'href="' . $base . '/en/courses"'), 'navbar catalogue link missing');
+cpCheck('the English catalogue URL redirects to the Arabic catalogue', function () use ($base, $guestJar, $suffix) {
+    $legacy = cpHttp($base, $guestJar, 'GET', '/en/courses');
+    cpExpect($legacy['status'] === 301, 'legacy catalogue status ' . $legacy['status']);
+    cpExpect(str_ends_with((string) cpHeader($legacy, 'location'), '/ar/courses'), 'legacy catalogue redirect missing');
+
+    $page = cpHttp($base, $guestJar, 'GET', '/ar/courses');
+    cpExpect($page['status'] === 200, 'catalogue status ' . $page['status']);
+    cpExpect(str_contains($page['body'], 'كورس مدفوع منشور ' . $suffix), 'Arabic title missing');
+    cpExpect(str_contains($page['body'], 'ابحث بعنوان الكورس'), 'Arabic search label missing');
+    cpExpect(str_contains($page['body'], 'href="' . $base . '/ar/courses"'), 'navbar catalogue link missing');
+    cpExpect(str_contains($page['body'], 'lang-switch') === false, 'language switch still rendered');
 
     $home = cpHttp($base, $guestJar, 'GET', '/ar');
     cpExpect($home['status'] === 200, 'home status ' . $home['status']);
     cpExpect(str_contains($home['body'], 'href="' . $base . '/ar/courses"'), 'guest navbar link missing');
     cpExpect(str_contains($home['body'], 'الكورسات'), 'guest navbar label missing');
 
-    return 'AR/EN labels';
+    return '301 + Arabic UI';
 });
 
 cpCheck('catalogue JSON searches titles, filters levels and paginates', function () use ($base, $guestJar, $suffix, $publishedPaidSlug, $publishedFreeSlug, $baselinePublished, $baselineIntermediate) {
@@ -537,10 +522,10 @@ cpCheck('catalogue JSON searches titles, filters levels and paginates', function
     cpExpect(($all['data']['pagination']['pages'] ?? 0) === 2, 'pagination pages ' . json_encode($all['data']['pagination'] ?? []));
     cpExpect(($all['data']['pagination']['page'] ?? 0) === 1, 'first page mismatch');
     cpExpect(str_contains((string) ($all['data']['html'] ?? ''), 'كورس مدفوع منشور ' . $suffix), 'HTML fragment missing course');
-    cpExpect(str_contains((string) ($all['data']['html'] ?? ''), 'Draft course ' . $suffix) === false, 'draft in JSON');
+    cpExpect(str_contains((string) ($all['data']['html'] ?? ''), 'كورس مسودة ' . $suffix) === false, 'draft in JSON');
 
     $search = cpJson(
-        cpHttp($base, $guestJar, 'GET', '/ar/courses/data?q=' . rawurlencode('Public paid course ' . $suffix), null, ['Accept: application/json']),
+        cpHttp($base, $guestJar, 'GET', '/ar/courses/data?q=' . rawurlencode('كورس مدفوع منشور ' . $suffix), null, ['Accept: application/json']),
         'search JSON'
     );
     cpExpect(($search['data']['pagination']['total'] ?? 0) === 1, 'search total ' . json_encode($search['data']['pagination'] ?? []));
@@ -581,26 +566,26 @@ cpCheck('published course details are localized and indexable', function () use 
     cpExpect(str_contains($ar['body'], '<meta name="robots" content="index,follow">'), 'details not indexable');
     cpExpect(str_contains($ar['body'], 'application/ld+json'), 'Course structured data missing');
     cpExpect(str_contains($ar['body'], '"@type":"Course"'), 'Course schema type missing');
-    cpExpect(str_contains($ar['body'], 'hreflang="en"'), 'English hreflang missing');
-    cpExpect(str_contains($ar['body'], 'hreflang="ar"'), 'Arabic hreflang missing');
+    cpExpect(str_contains($ar['body'], 'hreflang="en"') === false, 'English hreflang still rendered');
+    cpExpect(str_contains($ar['body'], 'hreflang="ar"') === false, 'hreflang should be gone for a single locale');
+    cpExpect(str_contains($ar['body'], 'lang="ar"'), 'Arabic lang attribute missing');
+    cpExpect(str_contains($ar['body'], 'dir="rtl"'), 'RTL direction missing');
+    cpExpect(str_contains($ar['body'], '<link rel="canonical" href="' . $base . '/ar/courses/' . $publishedPaidSlug . '">'), 'Arabic canonical missing');
     cpNoLeak($ar['body'], 'course details');
 
-    $en = cpHttp($base, $guestJar, 'GET', '/en/courses/' . $publishedPaidSlug);
-    cpExpect($en['status'] === 200, 'EN details status ' . $en['status']);
-    cpExpect(str_contains($en['body'], 'Public paid course ' . $suffix), 'EN title missing');
-    cpExpect(str_contains($en['body'], 'First section ' . $suffix), 'EN section title missing');
-    cpExpect(str_contains($en['body'], 'Free text lesson ' . $suffix), 'EN lesson title missing');
-    cpExpect(str_contains($en['body'], 'Description Free text lesson ' . $suffix), 'EN lesson description missing');
+    $legacy = cpHttp($base, $guestJar, 'GET', '/en/courses/' . $publishedPaidSlug);
+    cpExpect($legacy['status'] === 301, 'legacy details status ' . $legacy['status']);
+    cpExpect(str_ends_with((string) cpHeader($legacy, 'location'), '/ar/courses/' . $publishedPaidSlug), 'legacy details redirect missing');
 
-    return 'AR + EN';
+    return 'Arabic only';
 });
 
 cpCheck('draft and archived courses are not reachable', function () use ($base, $guestJar, $draftSlug, $archivedSlug, $suffix) {
     $draft = cpHttp($base, $guestJar, 'GET', '/ar/courses/' . $draftSlug);
     cpExpect($draft['status'] === 404, 'draft details status ' . $draft['status']);
-    cpExpect(str_contains($draft['body'], 'Draft course ' . $suffix) === false, 'draft title leaked');
+    cpExpect(str_contains($draft['body'], 'كورس مسودة ' . $suffix) === false, 'draft title leaked');
 
-    $archived = cpHttp($base, $guestJar, 'GET', '/en/courses/' . $archivedSlug);
+    $archived = cpHttp($base, $guestJar, 'GET', '/ar/courses/' . $archivedSlug);
     cpExpect($archived['status'] === 404, 'archived details status ' . $archived['status']);
 
     return '404';
@@ -623,11 +608,11 @@ cpCheck('free lessons play without a session and serve free media', function () 
 });
 
 cpCheck('valid YouTube lessons embed the privacy domain only', function () use ($base, $guestJar, $publishedPaidSlug, $youtubeLessonId, $suffix) {
-    $page = cpHttp($base, $guestJar, 'GET', '/en/courses/' . $publishedPaidSlug . '/lesson/' . $youtubeLessonId);
+    $page = cpHttp($base, $guestJar, 'GET', '/ar/courses/' . $publishedPaidSlug . '/lesson/' . $youtubeLessonId);
     cpExpect($page['status'] === 200, 'YouTube player status ' . $page['status']);
     cpExpect(str_contains($page['body'], 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'), 'privacy embed missing');
     cpExpect(str_contains($page['body'], 'youtube.com/watch') === false, 'raw watch URL leaked: ' . cpAround($page['body'], 'youtube.com/watch'));
-    cpExpect(str_contains($page['body'], 'Video is played through YouTube.'), 'YouTube notice missing');
+    cpExpect(str_contains($page['body'], 'يُشغَّل الفيديو عبر YouTube.'), 'YouTube notice missing');
 
     return 'embed + notice';
 });

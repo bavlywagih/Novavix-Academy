@@ -224,12 +224,9 @@ try {
     ) {
         $course = p16bOk(AdminCourses::create($adminId, [
             'title_ar'       => 'كورس مكتبة ' . bin2hex(random_bytes(2)),
-            'title_en'       => 'Library course',
             'slug'           => 'p16b-' . bin2hex(random_bytes(4)),
             'summary_ar'     => 'ملخص',
-            'summary_en'     => 'Summary',
             'description_ar' => 'وصف',
-            'description_en' => 'Description',
             'level'          => 'beginner',
             'duration'       => '1 hour',
             'price'          => '0',
@@ -240,16 +237,12 @@ try {
 
         $section = p16bOk(AdminCourseContent::createSection($adminId, $courseId, [
             'title_ar'   => 'قسم المكتبة',
-            'title_en'   => 'Library section',
             'summary_ar' => '',
-            'summary_en' => '',
         ]), 'create section');
 
         $lesson = p16bOk(AdminCourseContent::createLesson($adminId, $courseId, (int) $section['id'], [
             'title_ar'         => 'درس المكتبة',
-            'title_en'         => 'Library lesson',
             'description_ar'   => '',
-            'description_en'   => '',
             'content'          => '',
             'content_type'     => 'text',
             'duration_seconds' => '60',

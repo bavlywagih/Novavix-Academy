@@ -168,7 +168,7 @@ class Session {
   }
 
   async login() {
-    await this.navigate('/en/login');
+    await this.navigate('/ar/login');
     await this.waitFor("document.querySelector('form.auth-form') !== null");
 
     await this.evaluate(`(function(){
@@ -295,7 +295,7 @@ async function main() {
   process.on('exit', function () { cleanupFixture(statePath); });
   fixture = seedFixture(statePath);
 
-  const contentPath = '/en/admin/courses/' + fixture.course_id + '/content';
+  const contentPath = '/ar/admin/courses/' + fixture.course_id + '/content';
   const dataPath = contentPath + '/data';
 
   const fileCount = () => page.evaluate(`(function(){
@@ -359,14 +359,14 @@ async function main() {
     expect(queue.length === 2, 'expected two queue rows');
     expect(queue[0].name.length > 0 && queue[1].name.length > 0, 'queue rows are missing names');
     expect(queue[0].status !== '' && queue[1].status !== '', 'queue rows are missing statuses');
-    expect(queue.some((row) => ['Uploading and converting…', 'Processing…', 'Waiting'].indexOf(row.status) !== -1),
+    expect(queue.some((row) => ['جارٍ الرفع والتحويل…', 'جارٍ المعالجة…', 'في الانتظار'].indexOf(row.status) !== -1),
       'no row reported an active/queued state: ' + JSON.stringify(queue));
 
     const badge = await page.evaluate(`(function(){
       var node = document.querySelector('[data-upload-badge]');
       return { hidden: node.hidden, text: node.textContent };
     })()`);
-    expect(!badge.hidden && /uploading/.test(badge.text), 'the background upload badge is missing: ' + JSON.stringify(badge));
+    expect(!badge.hidden && /قيد الرفع|جارٍ|رفع/.test(badge.text), 'the background upload badge is missing: ' + JSON.stringify(badge));
     return queue.map((row) => row.status).join(' / ');
   });
 
@@ -517,7 +517,7 @@ async function main() {
     const settled = await page.waitFor(`(function(){
       var rows = Array.from(document.querySelectorAll('#admin-files-dialog .admin-upload-row'));
       return rows.some(function(row){
-        return row.querySelector('[data-field="status"]').textContent === 'Ready';
+        return row.querySelector('[data-field="status"]').textContent === 'جاهز';
       });
     })()`, 30000);
 
@@ -555,12 +555,12 @@ async function main() {
     await sleep(250);
 
     const sizes = await page.evaluate(`(function(){
-      var pick = document.querySelector('.admin-file-pick .btn');
+      var pick = document.querySelector('#admin-files-dialog .admin-file-pick .btn');
       var dialog = document.querySelector('#admin-files-dialog').getBoundingClientRect();
       return {
         pick: pick ? Math.round(pick.getBoundingClientRect().height) : 0,
         width: Math.round(dialog.width),
-        viewport: window.innerWidth
+        viewport: (document.documentElement.clientWidth || window.innerWidth)
       };
     })()`);
 

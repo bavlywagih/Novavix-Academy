@@ -89,12 +89,9 @@ try {
     rpCheck('course creation works with or without the newer columns', function () use ($adminId, $slug, &$courseId) {
         $created = AdminCourses::create($adminId, [
             'title_ar' => 'كورس توافق',
-            'title_en' => 'Parity course',
             'slug' => $slug,
             'summary_ar' => 'ملخص',
-            'summary_en' => 'Summary',
             'description_ar' => 'وصف',
-            'description_en' => 'Description',
             'level' => 'beginner',
             'duration' => '1 hour',
             'price' => '',
@@ -115,16 +112,14 @@ try {
 
     rpCheck('a legacy lesson keeps its plain content and never queries missing tables', function () use ($adminId, &$courseId, &$sectionId, &$lessonId, $slug) {
         $section = AdminCourseContent::createSection($adminId, $courseId, [
-            'title_ar' => 'قسم', 'title_en' => 'Section', 'summary_ar' => '', 'summary_en' => '',
+            'title_ar' => 'قسم', 'summary_ar' => '',
         ]);
         rpExpect(($section['ok'] ?? null) === true, 'section failed: ' . json_encode($section));
         $sectionId = (int) $section['id'];
 
         $lesson = AdminCourseContent::createLesson($adminId, $courseId, $sectionId, [
             'title_ar' => 'درس قديم',
-            'title_en' => 'Legacy lesson',
             'description_ar' => '',
-            'description_en' => '',
             'content' => 'Legacy body text',
             'content_type' => 'text',
             'duration_seconds' => '60',
@@ -144,7 +139,7 @@ try {
 
     rpCheck('block writes behave according to the schema', function () use ($adminId, &$courseId, &$lessonId, $slug) {
         $result = CourseBlocks::create($adminId, $courseId, $lessonId, [
-            'type' => 'text', 'body_ar' => 'بلوك', 'body_en' => 'Block',
+            'type' => 'text', 'body_ar' => 'بلوك',
         ]);
 
         if (!CourseBlocks::supported()) {

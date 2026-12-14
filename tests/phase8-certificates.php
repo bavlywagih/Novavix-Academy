@@ -69,21 +69,21 @@ function p8Course(string $slug, int $lessonCount, string $status = 'published'):
 {
     DB::execute(
         'INSERT INTO nv_courses
-            (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+            (title_ar, slug, summary_ar, description_ar,
              level, duration, price, is_free, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
-            'كورس ' . $slug, 'Course ' . $slug, $slug,
-            'ملخص ' . $slug, 'Summary ' . $slug,
-            'وصف ' . $slug, 'Description ' . $slug,
+            'كورس ' . $slug, $slug,
+            'ملخص ' . $slug,
+            'وصف ' . $slug,
             'beginner', '2 hours', null, 1, $status,
         ]
     );
     $courseId = DB::lastInsertId();
 
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order) VALUES (?, ?, ?, ?)',
-        [$courseId, 'القسم', 'Section', 0]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order) VALUES (?, ?, ?)',
+        [$courseId, 'القسم', 0]
     );
     $sectionId = DB::lastInsertId();
 
@@ -92,9 +92,9 @@ function p8Course(string $slug, int $lessonCount, string $status = 'published'):
     for ($i = 1; $i <= $lessonCount; $i++) {
         DB::execute(
             'INSERT INTO nv_course_lessons
-                (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible, is_free)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [$courseId, $sectionId, 'درس ' . $i, 'Lesson ' . $i, 'text', 600, 1, 1]
+                (course_id, section_id, title_ar, content_type, duration_seconds, is_visible, is_free)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [$courseId, $sectionId, 'درس ' . $i, 'text', 600, 1, 1]
         );
         $lessons[] = DB::lastInsertId();
     }
@@ -137,7 +137,6 @@ function p8CertificateCount(int $userId, int $courseId): int
 // ------------------------------------------------------------------ fixtures
 
 Lang::load('ar');
-Lang::load('en');
 Locale::set('ar');
 
 $adminRole   = p8RoleId('admin');
@@ -300,7 +299,11 @@ try {
         p8Expect(($result['ok'] ?? null) === true, 'valid code rejected');
         p8Expect((string) $result['status'] === CertificateService::STATUS_VALID, 'status ' . $result['status']);
 
-        $allowed = ['ok', 'status', 'certificate_number', 'student_name', 'course_title', 'issued_at', 'issued_label', 'academy'];
+        $allowed = [
+            'ok', 'status', 'certificate_number', 'student_name', 'course_title',
+            'instructor', 'issued_at', 'issued_label', 'academy',
+            'verification_url', 'print_url',
+        ];
         $extra   = array_diff(array_keys($result), $allowed);
         p8Expect($extra === [], 'extra fields: ' . implode(',', $extra));
 
@@ -310,6 +313,35 @@ try {
         }
 
         return 'public fields only';
+    });
+
+    p8Check('student links use the random code and never resolve for another student', function () use ($studentId, $otherId, $eligible) {
+        $row = DB::fetch(
+            'SELECT id, verification_code FROM nv_certificates WHERE user_id = ? AND course_id = ?',
+            [$studentId, $eligible['id']]
+        );
+        $code = (string) $row['verification_code'];
+
+        $sheet = CertificateService::findForStudentByCode($studentId, $code);
+        p8Expect($sheet !== null, 'owner could not open the code link');
+        p8Expect(
+            preg_match('#/student/certificates/[a-f0-9]{48}$#', (string) $sheet['view_url']) === 1,
+            'view link is not tokenised: ' . $sheet['view_url']
+        );
+        p8Expect(
+            strpos((string) $sheet['print_url'], '/verify/' . $code . '/print') !== false,
+            'print link is not tokenised'
+        );
+        p8Expect(
+            CertificateService::findForStudentByCode($otherId, $code) === null,
+            'another student resolved the certificate by code'
+        );
+        p8Expect(
+            CertificateService::findForStudent($studentId, (int) $row['id']) !== null,
+            'legacy numeric link no longer works for the owner'
+        );
+
+        return 'tokenised + owner scoped';
     });
 
     p8Check('unknown and malformed codes are rejected without data', function () {
@@ -487,19 +519,14 @@ try {
             'admin.certificates.revoke.reason',
         ];
 
-        foreach (['ar', 'en'] as $code) {
-            Lang::load($code);
-            Locale::set($code);
+        Lang::load('ar');
+        Locale::set('ar');
 
-            foreach ($keys as $key) {
-                p8Expect((string) __($key) !== $key, $code . ' missing ' . $key);
-            }
+        foreach ($keys as $key) {
+            p8Expect((string) __($key) !== $key, 'ar missing ' . $key);
         }
 
-        Locale::set('ar');
-        Lang::load('ar');
-
-        return 'ar + en';
+        return 'ar';
     });
 
     // Collect ids for cleanup after the assertions (including revoked rows).

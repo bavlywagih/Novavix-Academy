@@ -106,17 +106,17 @@ $pathSlug   = 'seo-path-' . $suffix;
 
 DB::execute(
     'INSERT INTO nv_courses
-        (title_ar, title_en, slug, summary_ar, summary_en, level, duration, is_free, status, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ['دورة فحص', 'SEO fixture', $courseSlug, 'ملخص', 'Summary', 'beginner', '1h', 1, 'published', 0]
+        (title_ar, slug, summary_ar, level, duration, is_free, status, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ['دورة فحص', $courseSlug, 'ملخص', 'beginner', '1h', 1, 'published', 0]
 );
 $courseId = (int) DB::lastInsertId();
 
 DB::execute(
     'INSERT INTO nv_learning_paths
-        (title_ar, title_en, slug, summary_ar, summary_en, level, estimated_duration, status, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ['مسار فحص', 'SEO path', $pathSlug, 'ملخص', 'Summary', 'beginner', '1h', 'published', 0]
+        (title_ar, slug, summary_ar, level, estimated_duration, status, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ['مسار فحص', $pathSlug, 'ملخص', 'beginner', '1h', 'published', 0]
 );
 $pathId = (int) DB::lastInsertId();
 
@@ -162,12 +162,12 @@ seoCheck('sitemap.xml lists only public localized pages', static function () use
         $locations[] = (string) $url->loc;
     }
 
-    foreach (['/ar', '/en', '/ar/courses', '/en/courses', '/ar/paths', '/en/paths'] as $path) {
+    foreach (['/ar', '/ar', '/ar/courses', '/ar/courses', '/ar/paths', '/ar/paths'] as $path) {
         seoExpect(in_array($base . $path, $locations, true), 'missing ' . $path);
     }
 
     seoExpect(in_array($base . '/ar/courses/' . $courseSlug, $locations, true), 'course missing from sitemap');
-    seoExpect(in_array($base . '/en/courses/' . $courseSlug, $locations, true), 'EN course missing from sitemap');
+    seoExpect(in_array($base . '/ar/courses/' . $courseSlug, $locations, true), 'EN course missing from sitemap');
     seoExpect(in_array($base . '/ar/paths/' . $pathSlug, $locations, true), 'path missing from sitemap');
 
     foreach (['/admin', '/login', '/student', '/media/'] as $forbidden) {
@@ -180,7 +180,7 @@ seoCheck('sitemap.xml lists only public localized pages', static function () use
 });
 
 seoCheck('HEAD follows the GET route matrix', static function () use ($base): string {
-    foreach (['/ar', '/en/courses', '/ar/paths'] as $path) {
+    foreach (['/ar', '/ar/courses', '/ar/paths'] as $path) {
         $response = seoHttp($base, 'HEAD', $path);
         seoExpect($response['status'] === 200, $path . ' HEAD status ' . $response['status']);
     }

@@ -25,7 +25,7 @@ const STUDENT = {
   email: 'visual.student@novavix.test',
   password: 'VisualPass123!',
 };
-const COURSE = '/en/courses/visual-web-foundations';
+const COURSE = '/ar/courses/visual-web-foundations';
 const DARK_THEME = 'dark';
 const LIGHT_THEME = 'light';
 const PHP = 'C:/xampp/php/php.exe';
@@ -178,7 +178,7 @@ class Session {
   }
 
   async login() {
-    await this.navigate('/en/login');
+    await this.navigate('/ar/login');
     await this.waitFor("document.querySelector('form.auth-form') !== null");
 
     await this.evaluate(`(function(){
@@ -329,7 +329,7 @@ async function main() {
   let hardening = null;
   process.on('exit', function () { cleanupHardening(hardeningStatePath); });
   hardening = seedHardening(hardeningStatePath);
-  const hardCourse = '/en/courses/' + hardening.slug;
+  const hardCourse = '/ar/courses/' + hardening.slug;
   const hardLesson1 = hardCourse + '/lesson/' + hardening.lesson1.id;
   const hardLesson2 = hardCourse + '/lesson/' + hardening.lesson2.id;
 
@@ -1199,7 +1199,7 @@ async function main() {
       }
     }
 
-    await page.navigate('/en/code-lab');
+    await page.navigate('/ar/code-lab');
     const ready = await page.waitFor(`(function(){
       var wrapper = document.querySelector('.CodeMirror');
       var host = document.querySelector('[data-lab-editor]');
@@ -1465,7 +1465,7 @@ async function main() {
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     const rows = [];
 
-    for (const lang of ['ar', 'en']) {
+    for (const lang of ['ar']) {
       for (const theme of [LIGHT_THEME, DARK_THEME]) {
         for (const width of [320, 360, 390, 430, 768, 992, 1024, 1280, 1440]) {
           await page.viewport(width, width < 768 ? 740 : 900, width < 768);
@@ -1489,7 +1489,7 @@ async function main() {
               overflow: root.scrollWidth - root.clientWidth,
               clientWidth: root.clientWidth,
               scrollWidth: root.scrollWidth,
-              inside: rect.left >= -1 && rect.right <= window.innerWidth + 1,
+              inside: rect.left >= -1 && rect.right <= (document.documentElement.clientWidth || window.innerWidth) + 1,
               layoutOverflow: layout.scrollWidth - layout.clientWidth,
               mobileBar: getComputedStyle(bar).display !== 'none',
               asideDisplay: getComputedStyle(aside).display,
@@ -1499,7 +1499,7 @@ async function main() {
 
           rows.push({ lang, theme, width, ...state });
 
-          const expectedDir = lang === 'ar' ? 'rtl' : 'ltr';
+          const expectedDir = 'rtl';
           expect(state.dir === expectedDir, lang + ' dir is ' + state.dir);
           expect(state.inside, width + 'px root leaves viewport');
           expect(state.overflow <= 2, width + 'px player overflow ' + state.overflow + ' (' + lang + '/' + theme + ' dir ' + state.dir + ', client ' + state.clientWidth + ', scroll ' + state.scrollWidth + ')');
@@ -1513,7 +1513,7 @@ async function main() {
 
     const failures = rows.filter((row) => !row.inside || row.overflow > 2 || row.layoutOverflow > 2);
     expect(failures.length === 0, failures.length + ' responsive failures');
-    return rows.length + ' states (AR/EN, light/dark, 320–1440)';
+    return rows.length + ' states (AR, light/dark, 320–1440)';
   });
 
   await check('no uncaught JavaScript errors during the player session', async () => {

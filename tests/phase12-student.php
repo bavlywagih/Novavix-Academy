@@ -77,12 +77,9 @@ function p12Course(int $adminId, string $slug, array $overrides = []): int
 {
     $form = array_merge([
         'title_ar'       => 'كورس المرحلة ' . $slug,
-        'title_en'       => 'Phase Twelve ' . $slug,
         'slug'           => $slug,
         'summary_ar'     => 'ملخص',
-        'summary_en'     => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level'          => 'beginner',
         'duration'       => '2 hours',
         'price'          => '0',
@@ -106,8 +103,8 @@ function p12Course(int $adminId, string $slug, array $overrides = []): int
 function p12Lessons(int $courseId, int $count, int $seconds = 600): array
 {
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order) VALUES (?, ?, ?, ?)',
-        [$courseId, 'القسم', 'Section', 0]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order) VALUES (?, ?, ?)',
+        [$courseId, 'القسم', 0]
     );
     $sectionId = DB::lastInsertId();
 
@@ -116,9 +113,9 @@ function p12Lessons(int $courseId, int $count, int $seconds = 600): array
     for ($i = 1; $i <= $count; $i++) {
         DB::execute(
             'INSERT INTO nv_course_lessons
-                (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible, is_free)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [$courseId, $sectionId, 'درس ' . $i, 'Lesson ' . $i, 'text', $seconds, 1, 1]
+                (course_id, section_id, title_ar, content_type, duration_seconds, is_visible, is_free)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [$courseId, $sectionId, 'درس ' . $i, 'text', $seconds, 1, 1]
         );
         $lessons[] = DB::lastInsertId();
     }
@@ -144,7 +141,6 @@ function p12BySlug(array $items, string $slug): ?array
 // ------------------------------------------------------------------ fixtures
 
 Lang::load('ar');
-Lang::load('en');
 Locale::set('ar');
 
 $adminRole   = p12RoleId('admin');
@@ -179,9 +175,7 @@ try {
     $catId = AdminCourseCategories::create($adminId, [
         'slug'           => $slugBase . 'cat',
         'title_ar'       => 'تصنيف المرحلة',
-        'title_en'       => 'Phase Twelve Category',
         'description_ar' => '',
-        'description_en' => '',
         'icon'           => 'code',
         'sort_order'     => '10',
         'is_active'      => '1',
@@ -196,7 +190,6 @@ try {
     for ($i = 0; $i < 11; $i++) {
         $overrides = [
             'title_ar'      => $titles[$i]['ar'] ?? ('كورس رقم ' . $i),
-            'title_en'      => $titles[$i]['en'] ?? ('Phase Twelve Queue ' . $i),
             'instructor_id' => (string) $instructorId,
         ];
 
@@ -213,7 +206,6 @@ try {
     // A draft course in the same category must never be recommended.
     $draftId = p12Course($adminId, $slugBase . 'draft', [
         'title_ar'     => 'مسودة',
-        'title_en'     => 'Draft course',
         'status'       => 'draft',
         'category_ids' => [$categoryId],
     ]);
@@ -387,22 +379,22 @@ try {
         return '2/2/7 + counts';
     });
 
-    p12Check('search matches Arabic, English and instructor names case-insensitively', function () use ($studentId, $slugBase) {
+    p12Check('search matches Arabic titles and instructor names case-insensitively', function () use ($studentId, $slugBase) {
         $arabic = StudentLearning::paginatedCourses($studentId, ['search' => 'الجافاسكربت']);
         p12Expect($arabic['pagination']['total'] === 1, 'arabic total ' . $arabic['pagination']['total']);
         p12Expect((string) $arabic['items'][0]['slug'] === $slugBase . 'c2', 'arabic hit ' . $arabic['items'][0]['slug']);
 
-        $english = StudentLearning::paginatedCourses($studentId, ['search' => 'bravo']);
-        p12Expect($english['pagination']['total'] === 1, 'english total ' . $english['pagination']['total']);
-        p12Expect((string) $english['items'][0]['slug'] === $slugBase . 'c1', 'english hit ' . $english['items'][0]['slug']);
+        $design = StudentLearning::paginatedCourses($studentId, ['search' => 'التصميم']);
+        p12Expect($design['pagination']['total'] === 1, 'design total ' . $design['pagination']['total']);
+        p12Expect((string) $design['items'][0]['slug'] === $slugBase . 'c1', 'design hit ' . $design['items'][0]['slug']);
 
         $instructor = StudentLearning::paginatedCourses($studentId, ['search' => 'phase12 tutor']);
         p12Expect($instructor['pagination']['total'] === 11, 'instructor total ' . $instructor['pagination']['total']);
 
-        $trimmed = StudentLearning::paginatedCourses($studentId, ['search' => '  Bravo  ']);
-        p12Expect($trimmed['query']['q'] === 'Bravo', 'trimmed q ' . $trimmed['query']['q']);
+        $trimmed = StudentLearning::paginatedCourses($studentId, ['search' => '  التصميم  ']);
+        p12Expect($trimmed['query']['q'] === 'التصميم', 'trimmed q ' . $trimmed['query']['q']);
 
-        return 'ar + en + instructor';
+        return 'ar + instructor';
     });
 
     p12Check('search input is capped, escaped from SQL and never drops the enrolled total', function () use ($studentId) {
@@ -426,14 +418,14 @@ try {
 
     p12Check('a combined search and filter returns only matching rows', function () use ($studentId, $slugBase) {
         $combined = StudentLearning::paginatedCourses($studentId, [
-            'search' => 'Phase Twelve',
+            'search' => 'كورس',
             'filter' => 'completed',
         ]);
         p12Expect($combined['pagination']['total'] === 2, 'combined total ' . $combined['pagination']['total']);
         p12Expect((int) $combined['counts']['completed'] === 2, 'combined counts.completed ' . $combined['counts']['completed']);
 
         $empty = StudentLearning::paginatedCourses($studentId, [
-            'search' => 'Delta',
+            'search' => 'قواعد',
             'filter' => 'completed',
         ]);
         p12Expect($empty['pagination']['total'] === 0, 'empty combined total ' . $empty['pagination']['total']);
@@ -486,23 +478,18 @@ try {
             'course_public.related_title', 'course_public.related_lead',
         ];
 
-        foreach (['ar', 'en'] as $code) {
-            Lang::load($code);
-            Locale::set($code);
-
-            foreach ($keys as $key) {
-                $line = (string) __($key);
-                p12Expect($line !== $key && $line !== '', $code . ' missing ' . $key);
-            }
-
-            $items = lang_array('home.features.items');
-            p12Expect(is_array($items) && count($items) >= 3, $code . ' home.features.items too small');
-        }
-
         Locale::set('ar');
         Lang::load('ar');
 
-        return count($keys) . ' keys x2';
+        foreach ($keys as $key) {
+            $line = (string) __($key);
+            p12Expect($line !== $key && $line !== '', 'ar missing ' . $key);
+        }
+
+        $items = lang_array('home.features.items');
+        p12Expect(is_array($items) && count($items) >= 3, 'ar home.features.items too small');
+
+        return count($keys) . ' keys';
     });
 
     p12Check('the home view renders features and the closing CTA', function () {

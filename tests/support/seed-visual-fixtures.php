@@ -155,18 +155,15 @@ $now = date('Y-m-d H:i:s');
 
 DB::execute(
     "INSERT INTO nv_courses
-        (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+        (title_ar, slug, summary_ar, description_ar,
          level, duration, price, discount_price, discount_starts_at, discount_ends_at,
          is_free, status, instructor_id, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, ?)",
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, ?)",
     [
         'أساسيات تطوير الويب',
-        'Web Development Foundations',
         'visual-web-foundations',
         'ابدأ رحلتك في بناء مواقع الويب من الصفر.',
-        'Start building for the web from scratch.',
         'كورس عملي يغطي HTML وCSS وجافاسكريبت مع مشاريع حقيقية.',
-        'A hands-on course covering HTML, CSS and JavaScript with real projects.',
         'beginner',
         '8 ساعات',
         800.00,
@@ -183,17 +180,14 @@ $courseId = (int) DB::lastInsertId();
 
 DB::execute(
     "INSERT INTO nv_courses
-        (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+        (title_ar, slug, summary_ar, description_ar,
          level, duration, price, is_free, status, instructor_id, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, ?)",
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, ?)",
     [
         'تصميم واجهات المستخدم',
-        'UI Design Masterclass',
         'visual-ui-design',
         'تعلم مبادئ التصميم البصري وتجربة المستخدم.',
-        'Learn visual design and user-experience principles.',
         'من الفكرة إلى النموذج التفاعلي: ألوان، خطوط، تخطيط، ونماذج.',
-        'From idea to interactive prototype: color, type, layout and prototypes.',
         'intermediate',
         '6 ساعات',
         1200.00,
@@ -215,16 +209,16 @@ DB::execute('UPDATE nv_courses SET image_path = ? WHERE id = ?', [$coverPath, $c
 // Sections and lessons
 // ---------------------------------------------------------------------------
 DB::execute(
-    'INSERT INTO nv_course_sections (course_id, title_ar, title_en, summary_ar, summary_en, sort_order, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
-    [$courseId, 'البداية', 'Getting started', 'تجهيز بيئة العمل وأول صفحة.', 'Set up your tools and first page.', $adminId, $adminId]
+    'INSERT INTO nv_course_sections (course_id, title_ar, summary_ar, sort_order, created_by, updated_by)
+     VALUES (?, ?, ?, 1, ?, ?)',
+    [$courseId, 'البداية', 'تجهيز بيئة العمل وأول صفحة.', $adminId, $adminId]
 );
 $sectionId = (int) DB::lastInsertId();
 
 DB::execute(
-    'INSERT INTO nv_course_sections (course_id, title_ar, title_en, summary_ar, summary_en, sort_order, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, 2, ?, ?)',
-    [$courseId, 'المشروع العملي', 'Hands-on project', 'ابنِ صفحة هبوط كاملة خطوة بخطوة.', 'Build a complete landing page step by step.', $adminId, $adminId]
+    'INSERT INTO nv_course_sections (course_id, title_ar, summary_ar, sort_order, created_by, updated_by)
+     VALUES (?, ?, ?, 2, ?, ?)',
+    [$courseId, 'المشروع العملي', 'ابنِ صفحة هبوط كاملة خطوة بخطوة.', $adminId, $adminId]
 );
 $section2Id = (int) DB::lastInsertId();
 
@@ -233,16 +227,14 @@ $legacy = '<p>مرحبًا بك في الكورس. في هذا الدرس نجه
 
 DB::execute(
     'INSERT INTO nv_course_lessons
-        (course_id, section_id, title_ar, title_en, description_ar, description_en, content, content_type,
+        (course_id, section_id, title_ar, description_ar, content, content_type,
          duration_seconds, sort_order, is_free, is_visible, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1, ?, ?)',
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 1, ?, ?)',
     [
         $courseId,
         $sectionId,
         'مقدمة والبيئة',
-        'Introduction and setup',
         'نظرة عامة على الكورس وتجهيز الأدوات.',
-        'Course overview and tooling setup.',
         $legacy,
         'text',
         420,
@@ -254,16 +246,14 @@ $lesson1Id = (int) DB::lastInsertId();
 
 DB::execute(
     'INSERT INTO nv_course_lessons
-        (course_id, section_id, title_ar, title_en, description_ar, description_en, content, content_type,
+        (course_id, section_id, title_ar, description_ar, content, content_type,
          duration_seconds, sort_order, is_free, is_visible, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 1, ?, ?)',
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, 1, ?, ?)',
     [
         $courseId,
         $section2Id,
         'بناء الصفحة الأولى',
-        'Build your first page',
         'نكتب أول صفحة HTML ونربطها بالتنسيقات.',
-        'Write your first HTML page and connect styles.',
         '<p>في هذا الدرس نبني أول صفحة كاملة.</p>',
         'text',
         630,
@@ -327,10 +317,10 @@ if ($code !== 0 || !is_file($root . '/' . $videoPath)) {
 // ---------------------------------------------------------------------------
 // Content blocks
 // ---------------------------------------------------------------------------
-function vfBlock(int $courseId, int $lessonId, string $type, int $sort, string $titleAr, string $titleEn, array $extra): int
+function vfBlock(int $courseId, int $lessonId, string $type, int $sort, string $titleAr, array $extra): int
 {
-    $columns = ['course_id', 'lesson_id', 'type', 'sort_order', 'is_visible', 'title_ar', 'title_en'];
-    $values = [$courseId, $lessonId, $type, $sort, 1, $titleAr, $titleEn];
+    $columns = ['course_id', 'lesson_id', 'type', 'sort_order', 'is_visible', 'title_ar'];
+    $values = [$courseId, $lessonId, $type, $sort, 1, $titleAr];
 
     foreach ($extra as $column => $value) {
         $columns[] = $column;
@@ -353,55 +343,45 @@ $textAr = '<h2>ماذا ستتعلم؟</h2>'
     . '<p>للمزيد راجع <a href="https://developer.mozilla.org/" target="_blank">توثيق MDN</a>.</p>'
     . '<p><img src="/media/lesson/' . $image1['id'] . '" alt="لقطة من المشروع"></p>';
 
-$textEn = '<h2>What you will build</h2>'
-    . '<p>By the end of this lesson you will have a complete page with <strong>clear headings</strong> and <em>tidy styles</em>.</p>'
-    . '<ol><li>Set up the editor</li><li>Understand the HTML structure</li><li>Add the first styles</li></ol>'
-    . '<table><thead><tr><th>Tool</th><th>Purpose</th></tr></thead><tbody>'
-    . '<tr><td>VS Code</td><td>Editing</td></tr><tr><td>Chrome</td><td>Preview and debugging</td></tr></tbody></table>'
-    . '<pre><code>&lt;h1&gt;Hello&lt;/h1&gt;</code></pre>';
-
-vfBlock($courseId, $lesson1Id, 'text', 1, 'ماذا ستتعلم', 'What you will build', [
+vfBlock($courseId, $lesson1Id, 'text', 1, 'ماذا ستتعلم', [
     'body_ar' => $textAr,
-    'body_en' => $textEn,
 ]);
 
-vfBlock($courseId, $lesson1Id, 'youtube', 2, 'فيديو الشرح', 'Explainer video', [
+vfBlock($courseId, $lesson1Id, 'youtube', 2, 'فيديو الشرح', [
     'youtube_id' => 'M7lc1UVf-VE',
 ]);
 
-$imageBlockId = vfBlock($courseId, $lesson1Id, 'image', 3, 'لقطة من المشروع', 'Project screenshot', [
+$imageBlockId = vfBlock($courseId, $lesson1Id, 'image', 3, 'لقطة من المشروع', [
     'file_id' => $image1['id'],
 ]);
 
 DB::execute(
-    'INSERT INTO nv_course_block_images (block_id, file_id, caption_ar, caption_en, sort_order)
-     VALUES (?, ?, ?, ?, 1)',
-    [$imageBlockId, $image1['id'], '', '']
+    'INSERT INTO nv_course_block_images (block_id, file_id, caption_ar, sort_order)
+     VALUES (?, ?, ?, 1)',
+    [$imageBlockId, $image1['id'], '']
 );
 
-$galleryId = vfBlock($courseId, $lesson1Id, 'gallery', 4, 'معرض الأعمال', 'Project gallery', []);
+$galleryId = vfBlock($courseId, $lesson1Id, 'gallery', 4, 'معرض الأعمال', []);
 
 foreach ([$image1, $image2] as $index => $image) {
     DB::execute(
-        'INSERT INTO nv_course_block_images (block_id, file_id, caption_ar, caption_en, sort_order)
-         VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO nv_course_block_images (block_id, file_id, caption_ar, sort_order)
+         VALUES (?, ?, ?, ?)',
         [
             $galleryId,
             $image['id'],
             $index === 0 ? 'الصفحة الرئيسية' : 'قسم المشاريع',
-            $index === 0 ? 'Home page' : 'Projects section',
             $index + 1,
         ]
     );
 }
 
-vfBlock($courseId, $lesson2Id, 'text', 1, 'خطوات الدرس', 'Lesson steps', [
+vfBlock($courseId, $lesson2Id, 'text', 1, 'خطوات الدرس', [
     'body_ar' => '<p>نبدأ بكتابة البنية ثم نضيف التنسيقات ثم نختبر على الهاتف.</p>',
-    'body_en' => '<p>We start with structure, add styles, then test on mobile.</p>',
 ]);
 
 if ($videoPath !== '') {
-    vfBlock($courseId, $lesson2Id, 'video', 2, 'شرح بالفيديو', 'Video walkthrough', [
+    vfBlock($courseId, $lesson2Id, 'video', 2, 'شرح بالفيديو', [
         'file_id' => $videoFileId,
     ]);
 }
@@ -444,16 +424,13 @@ DB::execute(
 // ---------------------------------------------------------------------------
 DB::execute(
     "INSERT INTO nv_payment_methods
-        (slug, name_ar, name_en, instructions_ar, instructions_en, details_ar, details_en, provider, is_active, sort_order, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', 1, 1, ?, ?)",
+        (slug, name_ar, name_en, instructions_ar, details_ar, provider, is_active, sort_order, created_by, updated_by)
+     VALUES (?, ?, '', ?, ?, 'manual', 1, 1, ?, ?)",
     [
         'visual-manual',
         'تحويل بنكي',
-        'Bank transfer',
         'حوّل المبلغ ثم ارفع صورة الإيصال.',
-        'Transfer the amount then upload the receipt.',
         'بنك مصر - حساب 1234567890',
-        'Banque Misr - account 1234567890',
         $adminId,
         $adminId,
     ]
@@ -470,18 +447,15 @@ $orderId = (int) DB::lastInsertId();
 
 DB::execute(
     "INSERT INTO nv_order_payments
-        (order_id, payment_method_id, provider, method_name_ar, method_name_en, instructions_ar, instructions_en,
-         details_ar, details_en, amount, currency, status, submitted_at)
-     VALUES (?, ?, 'manual', ?, ?, ?, ?, ?, ?, 1200.00, 'EGP', 'submitted', ?)",
+        (order_id, payment_method_id, provider, method_name_ar, method_name_en, instructions_ar,
+         details_ar, amount, currency, status, submitted_at)
+     VALUES (?, ?, 'manual', ?, '', ?, ?, 1200.00, 'EGP', 'submitted', ?)",
     [
         $orderId,
         $methodId,
         'تحويل بنكي',
-        'Bank transfer',
         'حوّل المبلغ ثم ارفع صورة الإيصال.',
-        'Transfer the amount then upload the receipt.',
         'بنك مصر - حساب 1234567890',
-        'Banque Misr - account 1234567890',
         $now,
     ]
 );

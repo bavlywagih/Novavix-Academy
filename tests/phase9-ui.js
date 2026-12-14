@@ -33,12 +33,12 @@ const methodsJs   = read('assets/js/admin-payment-methods.js');
 const layout      = read('app/Views/layouts/app.php');
 const css         = read('assets/css/app.css');
 const langAr      = read('lang/ar.php');
-const langEn      = read('lang/en.php');
 const migration   = read('database/migrations/012_orders_payments.sql');
 const orderService = read('app/Services/OrderService.php');
 const pricing     = read('app/Services/CoursePricing.php');
 const proofStorage = read('app/Services/PaymentProofStorage.php');
 const methodsService = read('app/Services/PaymentMethodsService.php');
+const providerRegistry = read('app/Services/Payments/PaymentProviderRegistry.php');
 const studentController = read('app/Controllers/StudentController.php');
 const adminController = read('app/Controllers/AdminOrdersController.php');
 const methodsController = read('app/Controllers/AdminPaymentMethodsController.php');
@@ -127,7 +127,7 @@ section('8. Pricing and money rules');
 
 check('a discount is only effective inside its window', /strtotime\(\$starts\) <= \$now/.test(pricing) && /strtotime\(\$ends \. ' 23:59:59'\) >= \$now/.test(pricing));
 check('a paid course without a price is never sellable', /price_missing/.test(pricing) && /\(float\) \$amount <= 0/.test(pricing));
-check('checkout snapshots price, discount and amount on the order row', /\$amount = \(string\) \$pricing\['amount'\]/.test(orderService) && /\$price  = \(string\) \$pricing\['price'\]/.test(orderService) && /\$discount = \$pricing\['discount_active'\]/.test(orderService));
+check('checkout snapshots price, discount and amount on the order row', /\$amount\s*=\s*\$baseAmount/.test(orderService) && /\$price\s*=\s*\(string\)\s*\$pricing\['price'\]/.test(orderService) && /\$discount\s*=\s*\$pricing\['discount_active'\]/.test(orderService));
 check('order numbers are retried on a unique collision', /for \(\$attempt = 0; \$attempt < 3/.test(orderService) && /isDuplicateKey/.test(orderService));
 check('there is exactly one open order per student and course', /open_key/.test(migration) && /GENERATED ALWAYS AS/.test(migration) && /uq_course_orders_open/.test(migration));
 
@@ -151,10 +151,10 @@ check('receipt responses are private and not indexable', /no-store, private/.tes
 
 section('11. No fake provider or secret');
 
-check('the only provider is manual', /PROVIDER_MANUAL = 'manual'/.test(methodsService) && /provider = 'manual'/.test(methodsService));
+check('manual payments stay available while other providers must be configured', /PROVIDER_MANUAL = 'manual'/.test(methodsService) && /const MANUAL = 'manual'/.test(providerRegistry) && /PaymentProviderRegistry::isAvailable/.test(methodsService));
 check('no external provider name is offered as working', !/['"](fawry|paymob|stripe)['"]/i.test(methodsService + methodsController) && !/fawry|paymob|stripe/i.test(adminMethods + methodsJs));
 check('no key, token or bank number is hardcoded in the flow', !/api[_-]?key|secret[_-]?key|sk_live|wallet_number\s*=\s*'[^']+'/i.test(methodsService + orderService + studentController));
-check('methods are administrator-configurable in Arabic and English', /name_ar/.test(migration) && /instructions_en/.test(migration) && /details_ar/.test(migration));
+check('methods are administrator-configurable', /name_ar/.test(migration) && /instructions_ar/.test(migration) && /details_ar/.test(migration));
 
 section('12. Schema, styles and languages');
 
@@ -168,10 +168,10 @@ check('status tones exist for every lifecycle state', ['pending_payment', 'payme
     return phase9Css.indexOf('tone-' + state) !== -1;
 }));
 check('the phase 9 scripts are registered per page in the layout', /student-orders\.js/.test(layout) && /admin-orders\.js/.test(layout) && /admin-payment-methods\.js/.test(layout));
-check('both languages define the Phase 9 keys', ['payment_title', 'proof_upload', 'provider_note', 'pending_payment', 'amount_mismatch'].every(function (key) {
-    return langAr.indexOf("'" + key + "' =>") !== -1 && langEn.indexOf("'" + key + "' =>") !== -1;
+check('Arabic defines the Phase 9 keys', ['payment_title', 'proof_upload', 'provider_note', 'pending_payment', 'amount_mismatch'].every(function (key) {
+    return langAr.indexOf("'" + key + "' =>") !== -1;
 }));
-check('the project version stays 0.5.0', /'version'\s*=>\s*'0\.5\.0'/.test(config));
+check('the project version stays 0.6.0', /'version'\s*=>\s*'0\.6\.0'/.test(config));
 
 console.log('----------------------------------------------------------------');
 console.log((passed + failed) + ' checks: ' + passed + ' passed, ' + failed + ' failed');

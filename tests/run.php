@@ -62,7 +62,6 @@ function check(string $name, callable $test): void
 }
 
 Lang::load('ar');
-Lang::load('en');
 
 check('Configuration loads', static function () {
     assert_true(config('app.name') === 'Novavix Academy', 'app.name mismatch');
@@ -124,31 +123,34 @@ check('Settings seeded', static function () {
 
 check('Arabic translations resolve', static function () {
     $value = Lang::line('footer.tagline', [], 'ar');
-    assert_true($value === 'Learn. Build. Create.', 'ar footer.tagline mismatch');
+    assert_true($value === 'تعلّم. ابنِ. أبدِع.', 'ar footer.tagline mismatch');
     assert_true(Lang::line('nav.home', [], 'ar') === 'الرئيسية', 'ar nav.home mismatch');
 
     return 'lang/ar.php';
 });
 
-check('English translations resolve', static function () {
-    assert_true(Lang::line('nav.home', [], 'en') === 'Home', 'en nav.home mismatch');
+check('Only Arabic is a supported interface locale', static function () {
+    $supported = Locale::supported();
+    assert_true(array_keys($supported) === ['ar'], 'unexpected locales: ' . implode(',', array_keys($supported)));
+    assert_true(Locale::default() === 'ar', 'default locale is not Arabic');
 
-    return 'lang/en.php';
+    return 'ar only';
 });
 
 check('Locale split', static function () {
-    assert_true(Locale::split('/en/courses/php') === ['en', '/courses/php'], 'en split failed');
+    assert_true(Locale::split('/ar/courses/php') === ['ar', '/courses/php'], 'ar split failed');
     assert_true(Locale::split('/ar') === ['ar', '/'], 'ar root split failed');
     assert_true(Locale::split('/courses') === [null, '/courses'], 'unprefixed split failed');
+    assert_true(Locale::split('/en/courses') === [null, '/en/courses'], 'legacy prefix must not resolve as a locale');
 
-    return '3 cases';
+    return '4 cases';
 });
 
-check('Directions are RTL/LTR', static function () {
+check('Direction is RTL for every supported locale', static function () {
     assert_true(Locale::dir('ar') === 'rtl', 'ar must be rtl');
-    assert_true(Locale::dir('en') === 'ltr', 'en must be ltr');
+    assert_true(Locale::dir() === 'rtl', 'current direction must be rtl');
 
-    return 'ar=rtl, en=ltr';
+    return 'ar=rtl';
 });
 
 check('HTML escaping', static function () {
@@ -266,8 +268,8 @@ check('Request id is generated and logged', static function () {
 });
 
 check('500 page hides traces and shows the reference', static function () {
-    Locale::set('en');
-    Lang::load('en');
+    Locale::set('ar');
+    Lang::load('ar');
 
     $html = View::render(
         'errors.500',

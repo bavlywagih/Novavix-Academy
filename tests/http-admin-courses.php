@@ -175,14 +175,14 @@ function hcLogin(string $base, string $jar, string $email, string $password): vo
 {
     @unlink($jar);
 
-    $form = hcHttp($base, $jar, 'GET', '/en/login', null, ['Accept: text/html']);
+    $form = hcHttp($base, $jar, 'GET', '/ar/login', null, ['Accept: text/html']);
     hcExpect($form['status'] === 200, 'login page ' . $form['status']);
 
     if (preg_match('/name="_token" value="([a-f0-9]{64})"/', $form['body'], $match) !== 1) {
         throw new RuntimeException('login CSRF token not found');
     }
 
-    $login = hcHttp($base, $jar, 'POST', '/en/login', [
+    $login = hcHttp($base, $jar, 'POST', '/ar/login', [
         '_token'   => $match[1],
         'email'    => $email,
         'password' => $password,
@@ -228,12 +228,9 @@ function hcForm(string $slug, array $overrides = []): array
 {
     return array_merge([
         'title_ar'       => 'كورس HTTP ' . $slug,
-        'title_en'       => 'HTTP course ' . $slug,
         'slug'           => $slug,
         'summary_ar'     => 'ملخص',
-        'summary_en'     => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level'          => 'beginner',
         'duration'       => '3 hours',
         'price'          => '120',
@@ -292,7 +289,7 @@ try {
     // ------------------------------------------------------------ access
 
     hcCheck('a guest is redirected away from the page', function () use ($base, $guestJar) {
-        $response = hcHttp($base, $guestJar, 'GET', '/en/admin/courses', null, ['Accept: text/html']);
+        $response = hcHttp($base, $guestJar, 'GET', '/ar/admin/courses', null, ['Accept: text/html']);
         hcExpect($response['status'] === 302, 'guest page status ' . $response['status']);
         hcExpect(stripos(hcHeader($response, 'location'), 'login') !== false, 'guest must be sent to login');
 
@@ -300,7 +297,7 @@ try {
     });
 
     hcCheck('a guest receives 401 JSON from the list endpoint', function () use ($base, $guestJar) {
-        $response = hcHttp($base, $guestJar, 'GET', '/en/admin/courses/data');
+        $response = hcHttp($base, $guestJar, 'GET', '/ar/admin/courses/data');
         hcExpect($response['status'] === 401, 'guest data status ' . $response['status']);
         $json = hcJson($response, 'guest data');
         hcExpect(($json['ok'] ?? null) === false && ($json['error']['code'] ?? null) === 'unauthenticated', 'guest error shape');
@@ -312,10 +309,10 @@ try {
     });
 
     hcCheck('a student is denied the page and the list', function () use ($base, $studentJar) {
-        $page = hcHttp($base, $studentJar, 'GET', '/en/admin/courses', null, ['Accept: text/html']);
+        $page = hcHttp($base, $studentJar, 'GET', '/ar/admin/courses', null, ['Accept: text/html']);
         hcExpect($page['status'] === 403, 'student page status ' . $page['status']);
 
-        $data = hcHttp($base, $studentJar, 'GET', '/en/admin/courses/data');
+        $data = hcHttp($base, $studentJar, 'GET', '/ar/admin/courses/data');
         hcExpect($data['status'] === 403, 'student data status ' . $data['status']);
         $json = hcJson($data, 'student data');
         hcExpect(($json['error']['code'] ?? null) === 'forbidden', 'student error code');
@@ -324,7 +321,7 @@ try {
     });
 
     hcCheck('an instructor holding courses.manage is denied writes by the role gate', function () use ($base, $instructorJar) {
-        $response = hcHttp($base, $instructorJar, 'POST', '/en/admin/courses', hcForm('p4http-instructor-write'));
+        $response = hcHttp($base, $instructorJar, 'POST', '/ar/admin/courses', hcForm('p4http-instructor-write'));
         hcExpect($response['status'] === 403, 'instructor write status ' . $response['status']);
         $json = hcJson($response, 'instructor write');
         hcExpect(($json['error']['code'] ?? null) === 'forbidden', 'instructor error code');
@@ -335,13 +332,13 @@ try {
     // ------------------------------------------------------------- page
 
     hcCheck('the admin page renders the dialog, create button and CSRF token', function () use ($base, $adminJar, &$adminToken) {
-        $response = hcHttp($base, $adminJar, 'GET', '/en/admin/courses', null, ['Accept: text/html']);
+        $response = hcHttp($base, $adminJar, 'GET', '/ar/admin/courses', null, ['Accept: text/html']);
         hcExpect($response['status'] === 200, 'admin page status ' . $response['status']);
         hcExpect(str_contains($response['body'], 'id="admin-course-dialog"'), 'dialog missing');
         hcExpect(str_contains($response['body'], 'id="admin-course-create-open"'), 'create button missing');
         hcExpect(str_contains($response['body'], 'data-can-manage="1"'), 'manage flag missing');
-        hcExpect(str_contains($response['body'], 'data-endpoint="' . $base . '/en/admin/courses/data"'), 'data endpoint mismatch');
-        hcExpect(str_contains($response['body'], 'href="' . $base . '/en/admin/courses"'), 'subnav link missing');
+        hcExpect(str_contains($response['body'], 'data-endpoint="' . $base . '/ar/admin/courses/data"'), 'data endpoint mismatch');
+        hcExpect(str_contains($response['body'], 'href="' . $base . '/ar/admin/courses"'), 'subnav link missing');
         hcExpect(str_contains($response['body'], 'name="image_url"'), 'image URL field missing');
         hcExpect(str_contains($response['body'], 'name="cover"'), 'cover upload field missing');
         hcExpect(stripos($response['body'], 'type="file"') !== false, 'page must render the cover file input');
@@ -354,23 +351,24 @@ try {
         return 'token ok';
     });
 
-    hcCheck('the admin navbar shows the Courses link in Arabic and English', function () use ($base, $adminJar) {
-        $labels = ['ar' => 'الكورسات', 'en' => 'Courses'];
+    hcCheck('the admin navbar shows the Courses link in Arabic and the legacy English URL redirects', function () use ($base, $adminJar) {
+        $response = hcHttp($base, $adminJar, 'GET', '/ar/admin', null, ['Accept: text/html']);
+        hcExpect($response['status'] === 200, 'admin dashboard status ' . $response['status']);
+        hcExpect(
+            str_contains($response['body'], 'href="' . $base . '/ar/admin/courses"'),
+            'Arabic navbar courses href missing'
+        );
+        hcExpect(
+            str_contains($response['body'], '<span>الكورسات</span>'),
+            'Arabic navbar courses label missing'
+        );
+        hcExpect(strpos($response['body'], '<span>Courses</span>') === false, 'English navbar label still rendered');
 
-        foreach ($labels as $locale => $label) {
-            $response = hcHttp($base, $adminJar, 'GET', '/' . $locale . '/admin', null, ['Accept: text/html']);
-            hcExpect($response['status'] === 200, $locale . ' dashboard status ' . $response['status']);
-            hcExpect(
-                str_contains($response['body'], 'href="' . $base . '/' . $locale . '/admin/courses"'),
-                $locale . ' navbar courses href missing'
-            );
-            hcExpect(
-                str_contains($response['body'], '<span>' . $label . '</span>'),
-                $locale . ' navbar courses label missing'
-            );
-        }
+        $legacy = hcHttp($base, $adminJar, 'GET', '/en/admin', null, ['Accept: text/html']);
+        hcExpect($legacy['status'] === 301, 'legacy admin status ' . $legacy['status']);
+        hcExpect(str_ends_with(hcHeader($legacy, 'location'), '/ar/admin'), 'legacy admin redirect missing');
 
-        return 'ok';
+        return 'Arabic + 301';
     });
 
     hcCheck('the Courses navbar link is hidden without courses.view', function () use ($base, $adminJar, $adminRoleId) {
@@ -383,10 +381,10 @@ try {
         );
 
         try {
-            $dashboard = hcHttp($base, $adminJar, 'GET', '/en/admin', null, ['Accept: text/html']);
+            $dashboard = hcHttp($base, $adminJar, 'GET', '/ar/admin', null, ['Accept: text/html']);
             hcExpect($dashboard['status'] === 200, 'dashboard status ' . $dashboard['status']);
             hcExpect(
-                !str_contains($dashboard['body'], 'href="' . $base . '/en/admin/courses"'),
+                !str_contains($dashboard['body'], 'href="' . $base . '/ar/admin/courses"'),
                 'courses link must be hidden without courses.view'
             );
             hcExpect(
@@ -394,7 +392,7 @@ try {
                 'courses label must be hidden without courses.view'
             );
 
-            $page = hcHttp($base, $adminJar, 'GET', '/en/admin/courses', null, ['Accept: text/html']);
+            $page = hcHttp($base, $adminJar, 'GET', '/ar/admin/courses', null, ['Accept: text/html']);
             hcExpect($page['status'] === 403, 'courses page without courses.view returned ' . $page['status']);
         } finally {
             DB::execute(
@@ -403,9 +401,9 @@ try {
             );
         }
 
-        $restored = hcHttp($base, $adminJar, 'GET', '/en/admin', null, ['Accept: text/html']);
+        $restored = hcHttp($base, $adminJar, 'GET', '/ar/admin', null, ['Accept: text/html']);
         hcExpect(
-            str_contains($restored['body'], 'href="' . $base . '/en/admin/courses"'),
+            str_contains($restored['body'], 'href="' . $base . '/ar/admin/courses"'),
             'courses link must return after restoring courses.view'
         );
 
@@ -429,7 +427,7 @@ try {
     // ------------------------------------------------------------- list
 
     hcCheck('the list endpoint returns the documented shape and private headers', function () use ($base, $adminJar) {
-        $response = hcHttp($base, $adminJar, 'GET', '/en/admin/courses/data');
+        $response = hcHttp($base, $adminJar, 'GET', '/ar/admin/courses/data');
         hcExpect($response['status'] === 200, 'list status ' . $response['status']);
         hcExpectPrivate($response, 'list');
 
@@ -445,7 +443,7 @@ try {
     });
 
     hcCheck('list filters accept q/status/level and stay scoped', function () use ($base, $adminJar, $slugBase) {
-        $response = hcHttp($base, $adminJar, 'GET', '/en/admin/courses/data?q=' . urlencode($slugBase) . '&status=draft&level=advanced');
+        $response = hcHttp($base, $adminJar, 'GET', '/ar/admin/courses/data?q=' . urlencode($slugBase) . '&status=draft&level=advanced');
         hcExpect($response['status'] === 200, 'filtered list status ' . $response['status']);
         $json = hcJson($response, 'filtered list');
         hcExpect(($json['data']['items'] ?? null) === [], 'no fixture should match advanced');
@@ -457,7 +455,7 @@ try {
     // ----------------------------------------------------------- writes
 
     hcCheck('a write without a CSRF token is rejected with 419', function () use ($base, $adminJar) {
-        $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses', hcForm('p4http-no-token'));
+        $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses', hcForm('p4http-no-token'));
         hcExpect($response['status'] === 419, 'no-token status ' . $response['status']);
         $json = hcJson($response, 'no token');
         hcExpect(($json['error']['code'] ?? null) === 'csrf', 'csrf error code');
@@ -470,7 +468,7 @@ try {
         $form = hcForm($slugBase . 'invalid', ['title_ar' => '', 'slug' => 'Bad Slug!']);
         $form['_token'] = $adminToken;
 
-        $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses', $form);
+        $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses', $form);
         hcExpect($response['status'] === 422, 'validation status ' . $response['status']);
         $json = hcJson($response, 'validation');
         hcExpect(($json['error']['code'] ?? null) === 'validation', 'validation code');
@@ -486,7 +484,7 @@ try {
         $form = hcForm($slug, ['price' => '99', 'discount_price' => '79.5', 'status' => 'published']);
         $form['_token'] = $adminToken;
 
-        $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses', $form);
+        $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses', $form);
         hcExpect($response['status'] === 201, 'create status ' . $response['status']);
         $json = hcJson($response, 'create');
         hcExpect(($json['ok'] ?? null) === true, 'create ok flag');
@@ -513,7 +511,7 @@ try {
         $form = hcForm($slugBase . 'alpha');
         $form['_token'] = $adminToken;
 
-        $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses', $form);
+        $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses', $form);
         hcExpect($response['status'] === 422, 'duplicate status ' . $response['status']);
         $json = hcJson($response, 'duplicate');
         hcExpect(isset($json['error']['fields']['slug']), 'duplicate slug field missing');
@@ -523,7 +521,7 @@ try {
     });
 
     hcCheck('the created course appears in the list with labels and tones', function () use ($base, $adminJar, &$createdA) {
-        $response = hcHttp($base, $adminJar, 'GET', '/en/admin/courses/data?q=' . urlencode('p4http-'));
+        $response = hcHttp($base, $adminJar, 'GET', '/ar/admin/courses/data?q=' . urlencode('p4http-'));
         hcExpect($response['status'] === 200, 'scoped list status ' . $response['status']);
         $json = hcJson($response, 'scoped list');
 
@@ -546,7 +544,7 @@ try {
     });
 
     hcCheck('detail returns the course, 404 for unknown ids and 401 for guests', function () use ($base, $adminJar, $guestJar, &$createdA) {
-        $response = hcHttp($base, $adminJar, 'GET', '/en/admin/courses/' . $createdA . '/data');
+        $response = hcHttp($base, $adminJar, 'GET', '/ar/admin/courses/' . $createdA . '/data');
         hcExpect($response['status'] === 200, 'detail status ' . $response['status']);
         hcExpectPrivate($response, 'detail');
         $json = hcJson($response, 'detail');
@@ -554,10 +552,10 @@ try {
         hcExpect(array_key_exists('description_ar', $json['data']['course']), 'detail description');
         hcNoLeak($response['body'], 'detail');
 
-        $missing = hcHttp($base, $adminJar, 'GET', '/en/admin/courses/99999999/data');
+        $missing = hcHttp($base, $adminJar, 'GET', '/ar/admin/courses/99999999/data');
         hcExpect($missing['status'] === 404, 'missing detail status ' . $missing['status']);
 
-        $guest = hcHttp($base, $guestJar, 'GET', '/en/admin/courses/' . $createdA . '/data');
+        $guest = hcHttp($base, $guestJar, 'GET', '/ar/admin/courses/' . $createdA . '/data');
         hcExpect($guest['status'] === 401, 'guest detail status ' . $guest['status']);
 
         return 'ok';
@@ -571,14 +569,14 @@ try {
         ]);
         $form['_token'] = $adminToken;
 
-        $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $createdA, $form);
+        $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $createdA, $form);
         hcExpect($response['status'] === 200, 'update status ' . $response['status']);
         $json = hcJson($response, 'update');
         hcExpect(($json['data']['changed'] ?? null) === true, 'update changed flag');
         hcExpect(hcCourseRow($createdA)['status'] === 'draft', 'status not updated');
         hcExpect(count(hcAudit($createdA, 'course.update')) === 1, 'update audit missing');
 
-        $repeat = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $createdA, $form);
+        $repeat = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $createdA, $form);
         hcExpect($repeat['status'] === 200, 'repeat status ' . $repeat['status']);
         $repeatJson = hcJson($repeat, 'repeat update');
         hcExpect(($repeatJson['data']['changed'] ?? null) === false, 'repeat must report no change');
@@ -588,7 +586,7 @@ try {
     });
 
     hcCheck('status changes publish, stay idempotent, validate and 404', function () use ($base, $adminJar, $adminToken, &$createdA) {
-        $publish = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $createdA . '/status', [
+        $publish = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $createdA . '/status', [
             '_token' => $adminToken,
             'status' => 'published',
         ]);
@@ -598,14 +596,14 @@ try {
         hcExpect(hcCourseRow($createdA)['status'] === 'published', 'publish row');
         hcExpect(count(hcAudit($createdA, 'course.status.update')) === 1, 'status audit missing');
 
-        $repeat = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $createdA . '/status', [
+        $repeat = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $createdA . '/status', [
             '_token' => $adminToken,
             'status' => 'published',
         ]);
         $repeatJson = hcJson($repeat, 'repeat publish');
         hcExpect(($repeatJson['data']['changed'] ?? null) === false, 'repeat publish must not change');
 
-        $invalid = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $createdA . '/status', [
+        $invalid = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $createdA . '/status', [
             '_token' => $adminToken,
             'status' => 'featured',
         ]);
@@ -613,7 +611,7 @@ try {
         $invalidJson = hcJson($invalid, 'invalid status');
         hcExpect(isset($invalidJson['error']['fields']['status']), 'status field message missing');
 
-        $missing = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/99999999/status', [
+        $missing = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/99999999/status', [
             '_token' => $adminToken,
             'status' => 'draft',
         ]);
@@ -625,7 +623,7 @@ try {
     hcCheck('the CSRF token is accepted from the X-CSRF-Token header', function () use ($base, $adminJar, $adminToken, $slugBase, &$createdB) {
         $form = hcForm($slugBase . 'bravo');
 
-        $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses', $form, [
+        $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses', $form, [
             'Accept: application/json',
             'X-CSRF-Token: ' . $adminToken,
         ]);
@@ -645,7 +643,7 @@ try {
         $form['_token']    = $adminToken;
         $form['image_url'] = $imageUrl;
 
-        $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses', $form, ['Accept: application/json']);
+        $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses', $form, ['Accept: application/json']);
         hcExpect($response['status'] === 201, 'image URL create status ' . $response['status']);
         $json = hcJson($response, 'image URL create');
         $createdImage = (int) ($json['data']['id'] ?? 0);
@@ -655,11 +653,11 @@ try {
         hcExpect($row !== null, 'image course row missing');
         hcExpect((string) $row['image_path'] === $imageUrl, 'image_path must store the URL');
 
-        $detail = hcJson(hcHttp($base, $adminJar, 'GET', '/en/admin/courses/' . $createdImage . '/data'), 'image detail');
+        $detail = hcJson(hcHttp($base, $adminJar, 'GET', '/ar/admin/courses/' . $createdImage . '/data'), 'image detail');
         hcExpect(($detail['data']['course']['image_url'] ?? null) === $imageUrl, 'detail image_url mismatch');
         hcExpect(!array_key_exists('image_path', (array) $detail['data']['course']), 'detail must not expose image_path');
 
-        $list = hcJson(hcHttp($base, $adminJar, 'GET', '/en/admin/courses/data?q=' . urlencode($slug)), 'image list');
+        $list = hcJson(hcHttp($base, $adminJar, 'GET', '/ar/admin/courses/data?q=' . urlencode($slug)), 'image list');
         $found = null;
         foreach ((array) $list['data']['items'] as $item) {
             if ((int) $item['id'] === $createdImage) {
@@ -676,14 +674,14 @@ try {
         $form['_token']    = $adminToken;
         $form['image_url'] = '';
 
-        $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $createdImage, $form, ['Accept: application/json']);
+        $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $createdImage, $form, ['Accept: application/json']);
         hcExpect($response['status'] === 200, 'clear image status ' . $response['status']);
         $json = hcJson($response, 'clear image');
         hcExpect(($json['data']['changed'] ?? null) === true, 'clear image changed');
 
         hcExpect(hcCourseRow($createdImage)['image_path'] === null, 'image_path must be NULL');
 
-        $detail = hcJson(hcHttp($base, $adminJar, 'GET', '/en/admin/courses/' . $createdImage . '/data'), 'cleared detail');
+        $detail = hcJson(hcHttp($base, $adminJar, 'GET', '/ar/admin/courses/' . $createdImage . '/data'), 'cleared detail');
         $course = (array) ($detail['data']['course'] ?? []);
         hcExpect(array_key_exists('image_url', $course) && $course['image_url'] === null, 'image_url must be null');
 
@@ -708,7 +706,7 @@ try {
             $form['_token']    = $adminToken;
             $form['image_url'] = $url;
 
-            $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses', $form, ['Accept: application/json']);
+            $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses', $form, ['Accept: application/json']);
             hcExpect($response['status'] === 422, 'invalid URL status ' . $response['status'] . ' for ' . $url);
             $json = hcJson($response, 'invalid URL');
             hcExpect(isset($json['error']['fields']['image_url']), 'image_url field error missing for ' . $url);
@@ -728,13 +726,13 @@ try {
         DB::execute('DELETE FROM nv_role_permissions WHERE role_id = ? AND permission_id = ?', [$adminRoleId, $managePermission]);
 
         try {
-            $write = hcHttp($base, $adminJar, 'POST', '/en/admin/courses', array_merge(hcForm($slugBase . 'blocked'), ['_token' => $adminToken]));
+            $write = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses', array_merge(hcForm($slugBase . 'blocked'), ['_token' => $adminToken]));
             hcExpect($write['status'] === 403, 'blocked write status ' . $write['status']);
 
-            $read = hcHttp($base, $adminJar, 'GET', '/en/admin/courses/data');
+            $read = hcHttp($base, $adminJar, 'GET', '/ar/admin/courses/data');
             hcExpect($read['status'] === 200, 'read after manage removal ' . $read['status']);
 
-            $page = hcHttp($base, $adminJar, 'GET', '/en/admin/courses', null, ['Accept: text/html']);
+            $page = hcHttp($base, $adminJar, 'GET', '/ar/admin/courses', null, ['Accept: text/html']);
             hcExpect($page['status'] === 200, 'page after manage removal ' . $page['status']);
             hcExpect(str_contains($page['body'], 'data-can-manage="0"'), 'page must show the read-only flag');
             hcExpect(!str_contains($page['body'], 'id="admin-course-create-open"'), 'create button must be hidden');

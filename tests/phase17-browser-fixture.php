@@ -40,10 +40,10 @@ function p17bfCourse(string $slug, string $title, int $instructorId, int $actorI
 {
     DB::execute(
         'INSERT INTO nv_courses
-            (title_ar, title_en, slug, summary_ar, summary_en, level, duration,
+            (title_ar, slug, summary_ar, level, duration,
              price, status, instructor_id, created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [$title . ' AR', $title . ' EN', $slug, 'ملخص', 'Summary', 'beginner', '1 hour', 0, 'published', $instructorId, $actorId, $actorId]
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [$title, $slug, 'ملخص', 'beginner', '1 hour', 0, 'published', $instructorId, $actorId, $actorId]
     );
 
     return DB::lastInsertId();
@@ -85,30 +85,30 @@ $adminId = p17bfUser('admin', $prefix . '.admin@novavix.test', 'Admin', $hash);
 $instructorId = p17bfUser('instructor', $prefix . '.instructor@novavix.test', 'Hala', $hash);
 $studentId = p17bfUser('student', $prefix . '.student@novavix.test', 'Mariam', $hash);
 
-$courseId = p17bfCourse('p17browser-' . $suffix, 'Browser Course', $instructorId, $adminId);
+$courseId = p17bfCourse('p17browser-' . $suffix, 'دورة المتصفح', $instructorId, $adminId);
 
 DB::execute(
-    'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order, created_by, updated_by)
-     VALUES (?, ?, ?, 10, ?, ?)',
-    [$courseId, 'الوحدة الأولى', 'Section one', $adminId, $adminId]
+    'INSERT INTO nv_course_sections (course_id, title_ar, sort_order, created_by, updated_by)
+     VALUES (?, ?, 10, ?, ?)',
+    [$courseId, 'الوحدة الأولى', $adminId, $adminId]
 );
 $sectionId = DB::lastInsertId();
 
 DB::execute(
     'INSERT INTO nv_course_lessons
-        (course_id, section_id, title_ar, title_en, content, content_type,
+        (course_id, section_id, title_ar, content, content_type,
          sort_order, is_free, is_visible, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, 10, 0, 1, ?, ?)',
-    [$courseId, $sectionId, 'الدرس الأول', 'Lesson one', 'Lesson body', 'text', $adminId, $adminId]
+     VALUES (?, ?, ?, ?, ?, 10, 0, 1, ?, ?)',
+    [$courseId, $sectionId, 'الدرس الأول', 'محتوى الدرس', 'text', $adminId, $adminId]
 );
 $lessonOne = DB::lastInsertId();
 
 DB::execute(
     'INSERT INTO nv_course_lessons
-        (course_id, section_id, title_ar, title_en, content, content_type,
+        (course_id, section_id, title_ar, content, content_type,
          sort_order, is_free, is_visible, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, 20, 0, 1, ?, ?)',
-    [$courseId, $sectionId, 'الدرس الثاني', 'Lesson two', 'Lesson body 2', 'text', $adminId, $adminId]
+     VALUES (?, ?, ?, ?, ?, 20, 0, 1, ?, ?)',
+    [$courseId, $sectionId, 'الدرس الثاني', 'محتوى الدرس الثاني', 'text', $adminId, $adminId]
 );
 $lessonTwo = DB::lastInsertId();
 
@@ -133,9 +133,7 @@ $_SESSION['auth_last_seen'] = time();
 $graded = Assignments::create($adminId, [
     'course_id'       => (string) $courseId,
     'title_ar'        => 'الواجب المصحح',
-    'title_en'        => 'Graded assignment',
     'instructions_ar' => 'سلّم ملفًا.',
-    'instructions_en' => 'Submit a file.',
     'max_score'       => '100',
     'due_at'          => date('d/m/Y H:i', strtotime('+2 days')),
     'is_published'    => '1',
@@ -161,9 +159,7 @@ if (($grade['ok'] ?? false) !== true) {
 $upcoming = Assignments::create($adminId, [
     'course_id'       => (string) $courseId,
     'title_ar'        => 'الواجب القادم',
-    'title_en'        => 'Upcoming assignment',
     'instructions_ar' => 'سلّم لاحقًا.',
-    'instructions_en' => 'Submit later.',
     'max_score'       => '50',
     'due_at'          => date('d/m/Y H:i', strtotime('+5 days')),
     'is_published'    => '1',

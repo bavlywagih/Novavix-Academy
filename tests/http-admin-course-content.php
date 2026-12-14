@@ -153,14 +153,14 @@ function hcLogin(string $base, string $jar, string $email, string $password): vo
 {
     @unlink($jar);
 
-    $form = hcHttp($base, $jar, 'GET', '/en/login', null, ['Accept: text/html']);
+    $form = hcHttp($base, $jar, 'GET', '/ar/login', null, ['Accept: text/html']);
     hcExpect($form['status'] === 200, 'login page ' . $form['status']);
 
     if (preg_match('/name="_token" value="([a-f0-9]{64})"/', $form['body'], $match) !== 1) {
         throw new RuntimeException('login CSRF token not found');
     }
 
-    $login = hcHttp($base, $jar, 'POST', '/en/login', [
+    $login = hcHttp($base, $jar, 'POST', '/ar/login', [
         '_token'   => $match[1],
         'email'    => $email,
         'password' => $password,
@@ -231,18 +231,15 @@ $instructorId = $insertUser($instructorRoleId, 'instructor');
 
 DB::execute(
     "INSERT INTO nv_courses
-        (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+        (title_ar, slug, summary_ar, description_ar,
          instructor_id, level, duration, price, discount_price, is_free, status, sort_order,
          created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'published', 0, ?, ?)",
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'published', 0, ?, ?)",
     [
         'كورس محتوى HTTP',
-        'HTTP content course',
         $slug,
         'ملخص',
-        'Summary',
         'وصف',
-        'Description',
         $instructorId,
         'beginner',
         '2 hours',
@@ -271,7 +268,7 @@ try {
     // ------------------------------------------------------------ access
 
     hcCheck('a guest is redirected from the content page', function () use ($base, $guestJar, $courseId) {
-        $page = hcHttp($base, $guestJar, 'GET', '/en/admin/courses/' . $courseId . '/content', null, ['Accept: text/html']);
+        $page = hcHttp($base, $guestJar, 'GET', '/ar/admin/courses/' . $courseId . '/content', null, ['Accept: text/html']);
         hcExpect($page['status'] === 302, 'guest page ' . $page['status']);
         hcExpect(stripos(hcHeader($page, 'location'), 'login') !== false, 'guest must go to login');
 
@@ -279,7 +276,7 @@ try {
     });
 
     hcCheck('a guest receives 401 JSON from the content data endpoint', function () use ($base, $guestJar, $courseId) {
-        $response = hcHttp($base, $guestJar, 'GET', '/en/admin/courses/' . $courseId . '/content/data');
+        $response = hcHttp($base, $guestJar, 'GET', '/ar/admin/courses/' . $courseId . '/content/data');
         hcExpect($response['status'] === 401, 'guest data ' . $response['status']);
         $json = hcJson($response, 'guest data');
         hcExpect(($json['ok'] ?? null) === false && ($json['error']['code'] ?? null) === 'unauthenticated', 'guest error shape');
@@ -290,15 +287,15 @@ try {
     });
 
     hcCheck('a student is denied the content page, data and writes', function () use ($base, $studentJar, $courseId) {
-        $page = hcHttp($base, $studentJar, 'GET', '/en/admin/courses/' . $courseId . '/content', null, ['Accept: text/html']);
+        $page = hcHttp($base, $studentJar, 'GET', '/ar/admin/courses/' . $courseId . '/content', null, ['Accept: text/html']);
         hcExpect($page['status'] === 403, 'student page ' . $page['status']);
 
-        $data = hcHttp($base, $studentJar, 'GET', '/en/admin/courses/' . $courseId . '/content/data');
+        $data = hcHttp($base, $studentJar, 'GET', '/ar/admin/courses/' . $courseId . '/content/data');
         hcExpect($data['status'] === 403, 'student data ' . $data['status']);
         $json = hcJson($data, 'student data');
         hcExpect(($json['error']['code'] ?? null) === 'forbidden', 'student error code');
 
-        $write = hcHttp($base, $studentJar, 'POST', '/en/admin/courses/' . $courseId . '/sections', [
+        $write = hcHttp($base, $studentJar, 'POST', '/ar/admin/courses/' . $courseId . '/sections', [
             '_token' => str_repeat('a', 64),
             'title_ar' => 'x',
         ]);
@@ -308,12 +305,12 @@ try {
     });
 
     hcCheck('the admin content page loads privately with a CSRF token', function () use ($base, $adminJar, $courseId, &$token) {
-        $page = hcHttp($base, $adminJar, 'GET', '/en/admin/courses/' . $courseId . '/content', null, ['Accept: text/html']);
+        $page = hcHttp($base, $adminJar, 'GET', '/ar/admin/courses/' . $courseId . '/content', null, ['Accept: text/html']);
         hcExpect($page['status'] === 200, 'admin page ' . $page['status']);
         hcExpect(str_contains($page['body'], 'id="admin-course-content"'), 'content root missing');
         hcExpect(
-            str_contains($page['body'], '<h1 class="section-title">HTTP content course</h1>'),
-            'heading is not localized to the English course title'
+            str_contains($page['body'], '<h1 class="section-title">كورس محتوى HTTP</h1>'),
+            'heading is not localized to the Arabic course title'
         );
         $token = hcToken($page['body']);
         hcExpect(strlen($token) === 64, 'token length ' . strlen($token));
@@ -326,7 +323,7 @@ try {
     });
 
     hcCheck('a write without a CSRF token is rejected with 419', function () use ($base, $adminJar, $courseId) {
-        $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $courseId . '/sections', [
+        $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $courseId . '/sections', [
             'title_ar' => 'بدون توكن',
         ]);
         hcExpect($response['status'] === 419, 'csrf status ' . $response['status']);
@@ -344,12 +341,10 @@ try {
         &$sectionId,
         &$lessonId
     ) {
-        $section = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $courseId . '/sections', [
+        $section = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $courseId . '/sections', [
             '_token'     => $token,
             'title_ar'   => 'القسم الأول',
-            'title_en'   => 'First section',
             'summary_ar' => '',
-            'summary_en' => '',
         ]);
         hcExpect($section['status'] === 200, 'section ' . $section['status']);
         $json = hcJson($section, 'section');
@@ -357,12 +352,10 @@ try {
         $sectionId = (int) DB::scalar('SELECT id FROM nv_course_sections WHERE course_id = ? ORDER BY id DESC LIMIT 1', [$courseId]);
         hcExpect($sectionId > 0, 'section row missing');
 
-        $lesson = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $courseId . '/sections/' . $sectionId . '/lessons', [
+        $lesson = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $courseId . '/sections/' . $sectionId . '/lessons', [
             '_token'           => $token,
             'title_ar'         => 'درس مجاني',
-            'title_en'         => 'Free lesson',
             'description_ar'   => 'شرح',
-            'description_en'   => 'Explanation',
             'content'          => 'محتوى الدرس المجاني',
             'content_type'     => 'text',
             'duration_seconds' => '90',
@@ -375,7 +368,7 @@ try {
         $lessonId = (int) DB::scalar('SELECT id FROM nv_course_lessons WHERE section_id = ? ORDER BY id DESC LIMIT 1', [$sectionId]);
         hcExpect($lessonId > 0, 'lesson row missing');
 
-        $data = hcHttp($base, $adminJar, 'GET', '/en/admin/courses/' . $courseId . '/content/data');
+        $data = hcHttp($base, $adminJar, 'GET', '/ar/admin/courses/' . $courseId . '/content/data');
         hcExpect($data['status'] === 200, 'data ' . $data['status']);
         $tree = hcJson($data, 'tree');
         hcExpect(($tree['ok'] ?? null) === true, 'tree not ok');
@@ -408,7 +401,7 @@ try {
         imagedestroy($canvas);
         hcExpect(is_file($imagePath), 'temp image missing');
 
-        $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $courseId . '/lessons/' . $lessonId . '/files', [
+        $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $courseId . '/lessons/' . $lessonId . '/files', [
             '_token' => $token,
             'files'  => new CURLFile($imagePath, 'image/jpeg', 'lesson-photo.jpg'),
         ], ['Accept: application/json'], true);
@@ -431,11 +424,11 @@ try {
             hcExpect(hcStoredExists($path), 'stored file missing: ' . $path);
         }
 
-        $served = hcHttp($base, $guestJar, 'GET', '/en/media/lesson/' . $fileId, null, ['Accept: image/webp']);
+        $served = hcHttp($base, $guestJar, 'GET', '/ar/media/lesson/' . $fileId, null, ['Accept: image/webp']);
         hcExpect($served['status'] === 200, 'guest media for free lesson ' . $served['status']);
         hcExpect(stripos(hcHeader($served, 'content-type'), 'image/webp') !== false, 'media content-type ' . hcHeader($served, 'content-type'));
 
-        $thumb = hcHttp($base, $guestJar, 'GET', '/en/media/thumb/' . $fileId, null, ['Accept: image/webp']);
+        $thumb = hcHttp($base, $guestJar, 'GET', '/ar/media/thumb/' . $fileId, null, ['Accept: image/webp']);
         hcExpect($thumb['status'] === 200, 'thumb ' . $thumb['status']);
 
         return $row['path'];
@@ -450,12 +443,10 @@ try {
         $fileId,
         $token
     ) {
-        $update = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $courseId . '/lessons/' . $lessonId, [
+        $update = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $courseId . '/lessons/' . $lessonId, [
             '_token'           => $token,
             'title_ar'         => 'درس مدفوع',
-            'title_en'         => 'Paid lesson',
             'description_ar'   => 'شرح',
-            'description_en'   => 'Explanation',
             'content'          => 'محتوى مدفوع',
             'content_type'     => 'text',
             'duration_seconds' => '',
@@ -464,11 +455,11 @@ try {
         ]);
         hcExpect($update['status'] === 200, 'paid update ' . $update['status']);
 
-        $guest = hcHttp($base, $guestJar, 'GET', '/en/media/lesson/' . $fileId, null, ['Accept: image/webp']);
+        $guest = hcHttp($base, $guestJar, 'GET', '/ar/media/lesson/' . $fileId, null, ['Accept: image/webp']);
         hcExpect($guest['status'] === 404, 'guest paid media ' . $guest['status']);
         hcExpect(trim($guest['body']) === '', 'paid 404 body leaks');
 
-        $admin = hcHttp($base, $adminJar, 'GET', '/en/media/lesson/' . $fileId, null, ['Accept: image/webp']);
+        $admin = hcHttp($base, $adminJar, 'GET', '/ar/media/lesson/' . $fileId, null, ['Accept: image/webp']);
         hcExpect($admin['status'] === 200, 'admin paid media ' . $admin['status']);
 
         return 'paid locked';
@@ -498,7 +489,7 @@ try {
         $token,
         $guestJar
     ) {
-        $response = hcHttp($base, $adminJar, 'POST', '/en/admin/courses/' . $courseId . '/files/' . $fileId . '/delete', [
+        $response = hcHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . $courseId . '/files/' . $fileId . '/delete', [
             '_token' => $token,
         ]);
         hcExpect($response['status'] === 200, 'delete ' . $response['status']);
@@ -510,7 +501,7 @@ try {
             hcExpect(!hcStoredExists($path), 'file survived: ' . $path);
         }
 
-        $missing = hcHttp($base, $guestJar, 'GET', '/en/media/lesson/' . $fileId, null, ['Accept: image/webp']);
+        $missing = hcHttp($base, $guestJar, 'GET', '/ar/media/lesson/' . $fileId, null, ['Accept: image/webp']);
         hcExpect($missing['status'] === 404, 'deleted media ' . $missing['status']);
 
         return 'removed';

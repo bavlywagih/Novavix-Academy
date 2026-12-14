@@ -158,9 +158,10 @@ check('CSS covers required responsive widths and RTL insets', () => {
 });
 
 check('Phase 14 CSS avoids decorative infinite animations', () => {
-    expect(!/animation[^;]*infinite/i.test(css), 'infinite animation found');
+    const infinite = (css.match(/animation[^;]*infinite/gi) || []).filter((rule) => !/notification-spin/.test(rule));
+    expect(infinite.length === 0, 'decorative infinite animation found');
     expect(!/transition[^;]*transform/i.test(css), 'transform transition found');
-    return 'static UI';
+    return 'static UI; the spinner only runs while an action is busy';
 });
 
 check('every Phase 14 interactive control is a real form or link', () => {

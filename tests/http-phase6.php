@@ -157,14 +157,14 @@ function p6hLogin(string $base, string $jar, string $email, string $password): v
 {
     @unlink($jar);
 
-    $form = p6hHttp($base, $jar, 'GET', '/en/login', null, ['Accept: text/html']);
+    $form = p6hHttp($base, $jar, 'GET', '/ar/login', null, ['Accept: text/html']);
     p6hExpect($form['status'] === 200, 'login page ' . $form['status']);
 
     if (preg_match('/name="_token" value="([a-f0-9]{64})"/', $form['body'], $match) !== 1) {
         throw new RuntimeException('login CSRF token not found');
     }
 
-    $login = p6hHttp($base, $jar, 'POST', '/en/login', [
+    $login = p6hHttp($base, $jar, 'POST', '/ar/login', [
         '_token'   => $match[1],
         'email'    => $email,
         'password' => $password,
@@ -217,16 +217,16 @@ function p6hSession(int $userId): void
 function p6hAddLesson(int $courseId, int $seconds): void
 {
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order) VALUES (?, ?, ?, ?)',
-        [$courseId, 'قسم', 'Section', 0]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order, created_by, updated_by) VALUES (?, ?, ?, NULL, NULL)',
+        [$courseId, 'قسم', 0]
     );
     $sectionId = DB::lastInsertId();
 
     DB::execute(
         'INSERT INTO nv_course_lessons
-            (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible)
-         VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [$courseId, $sectionId, 'درس', 'Lesson', 'text', $seconds, 1]
+            (course_id, section_id, title_ar, content_type, duration_seconds, is_visible, created_by, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)',
+        [$courseId, $sectionId, 'درس', 'text', $seconds, 1]
     );
 }
 
@@ -238,12 +238,9 @@ function p6hCourseForm(string $slug, array $overrides = []): array
 {
     return array_merge([
         'title_ar'       => 'كورس ' . $slug,
-        'title_en'       => 'Course ' . $slug,
         'slug'           => $slug,
         'summary_ar'     => 'ملخص',
-        'summary_en'     => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level'          => 'beginner',
         'duration'       => '3 hours',
         'price'          => '0',
@@ -264,12 +261,9 @@ function p6hPathForm(string $slug, array $overrides = []): array
 {
     return array_merge([
         'title_ar'           => 'مسار ' . $slug,
-        'title_en'           => 'Path ' . $slug,
         'slug'               => $slug,
         'summary_ar'         => 'ملخص المسار',
-        'summary_en'         => 'Path summary',
         'description_ar'     => 'وصف المسار',
-        'description_en'     => 'Path description',
         'level'              => 'beginner',
         'estimated_duration' => '',
         'category_id'        => '',
@@ -308,9 +302,7 @@ try {
     $categoryResult = AdminCourseCategories::create($adminId, [
         'slug'           => $slugBase . 'cat-on',
         'title_ar'       => 'مسار التصنيف ' . $token,
-        'title_en'       => 'Path Category ' . $token,
         'description_ar' => '',
-        'description_en' => '',
         'icon'           => 'code',
         'sort_order'     => '10',
         'is_active'      => '1',
@@ -321,9 +313,7 @@ try {
     $offResult = AdminCourseCategories::create($adminId, [
         'slug'           => $slugBase . 'cat-off',
         'title_ar'       => 'مغلق ' . $token,
-        'title_en'       => 'Hidden ' . $token,
         'description_ar' => '',
-        'description_en' => '',
         'icon'           => 'code',
         'sort_order'     => '20',
         'is_active'      => '',
@@ -340,23 +330,19 @@ try {
 
     $c1 = $createCourse($slugBase . 'c1', [
         'title_ar' => 'دورة ألفا ' . $token,
-        'title_en' => 'Zephyr Alpha ' . $token,
         'status'   => 'published',
     ]);
     $c2 = $createCourse($slugBase . 'c2', [
         'title_ar' => 'دورة بيتا ' . $token,
-        'title_en' => 'Zephyr Beta ' . $token,
         'level'    => 'advanced',
         'status'   => 'published',
     ]);
     $c3 = $createCourse($slugBase . 'c3', [
         'title_ar' => 'مسودة ' . $token,
-        'title_en' => 'Zephyr Draft ' . $token,
         'status'   => 'draft',
     ]);
     $c4 = $createCourse($slugBase . 'c4', [
         'title_ar' => 'مؤرشف ' . $token,
-        'title_en' => 'Zephyr Archived ' . $token,
         'status'   => 'archived',
     ]);
 
@@ -371,7 +357,7 @@ try {
     // ------------------------------------------------------- guest collection
 
     p6hCheck('guests see the empty learning-path catalogue with the search form', function () use ($base, $guestJar) {
-        $response = p6hHttp($base, $guestJar, 'GET', '/en/paths', null, ['Accept: text/html']);
+        $response = p6hHttp($base, $guestJar, 'GET', '/ar/paths', null, ['Accept: text/html']);
         p6hExpect($response['status'] === 200, 'paths status ' . $response['status']);
         p6hNoLeak($response['body'], 'paths page');
 
@@ -379,7 +365,7 @@ try {
             p6hExpect(str_contains($response['body'], $marker), 'missing ' . $marker);
         }
 
-        p6hExpect(str_contains($response['body'], 'data-endpoint="' . $base . '/en/paths/data"'), 'data endpoint mismatch');
+        p6hExpect(str_contains($response['body'], 'data-endpoint="' . $base . '/ar/paths/data"'), 'data endpoint mismatch');
         p6hExpect(str_contains($response['body'], 'assets/js/paths-catalog.js'), 'catalogue script missing');
 
         $cache = strtolower(p6hHeader($response, 'cache-control'));
@@ -389,7 +375,7 @@ try {
     });
 
     p6hCheck('guests get an empty JSON feed with private headers', function () use ($base, $guestJar) {
-        $response = p6hHttp($base, $guestJar, 'GET', '/en/paths/data');
+        $response = p6hHttp($base, $guestJar, 'GET', '/ar/paths/data');
         p6hExpect($response['status'] === 200, 'paths data status ' . $response['status']);
         p6hExpectPrivate($response, 'paths data');
         p6hNoLeak($response['body'], 'paths data');
@@ -400,7 +386,7 @@ try {
         p6hExpect((int) ($json['data']['pagination']['total'] ?? -1) === 0, 'expected zero total');
         p6hExpect(str_contains((string) ($json['data']['html'] ?? ''), 'paths-empty'), 'empty state fragment missing');
 
-        $invalid = p6hHttp($base, $guestJar, 'GET', '/en/paths/data?category=Not_A_Slug');
+        $invalid = p6hHttp($base, $guestJar, 'GET', '/ar/paths/data?category=Not_A_Slug');
         $jsonInvalid = p6hJson($invalid, 'invalid category data');
         p6hExpect(($jsonInvalid['data']['items'] ?? null) === [], 'invalid category must be empty');
 
@@ -417,7 +403,7 @@ try {
     });
 
     p6hCheck('an unknown path slug returns 404', function () use ($base, $guestJar) {
-        $response = p6hHttp($base, $guestJar, 'GET', '/en/paths/does-not-exist', null, ['Accept: text/html']);
+        $response = p6hHttp($base, $guestJar, 'GET', '/ar/paths/does-not-exist', null, ['Accept: text/html']);
         p6hExpect($response['status'] === 404, 'unknown path status ' . $response['status']);
 
         return 'ok';
@@ -426,11 +412,11 @@ try {
     // ---------------------------------------------------------- admin access
 
     p6hCheck('a guest cannot open or query the path admin', function () use ($base, $guestJar) {
-        $page = p6hHttp($base, $guestJar, 'GET', '/en/admin/learning-paths', null, ['Accept: text/html']);
+        $page = p6hHttp($base, $guestJar, 'GET', '/ar/admin/learning-paths', null, ['Accept: text/html']);
         p6hExpect($page['status'] === 302, 'guest page status ' . $page['status']);
         p6hExpect(stripos(p6hHeader($page, 'location'), 'login') !== false, 'guest should be sent to login');
 
-        $data = p6hHttp($base, $guestJar, 'GET', '/en/admin/learning-paths/data');
+        $data = p6hHttp($base, $guestJar, 'GET', '/ar/admin/learning-paths/data');
         p6hExpect($data['status'] === 401, 'guest data status ' . $data['status']);
         $json = p6hJson($data, 'guest path data');
         p6hExpect(($json['error']['code'] ?? null) === 'unauthenticated', 'guest data error code');
@@ -449,13 +435,13 @@ try {
 
     p6hCheck('students and instructors are denied the path admin screen and writes', function () use ($base, $studentJar, $instructorJar, $slugBase) {
         foreach ([$studentJar, $instructorJar] as $jar) {
-            $page = p6hHttp($base, $jar, 'GET', '/en/admin/learning-paths', null, ['Accept: text/html']);
+            $page = p6hHttp($base, $jar, 'GET', '/ar/admin/learning-paths', null, ['Accept: text/html']);
             p6hExpect($page['status'] === 403, 'denied page status ' . $page['status']);
 
-            $data = p6hHttp($base, $jar, 'GET', '/en/admin/learning-paths/data');
+            $data = p6hHttp($base, $jar, 'GET', '/ar/admin/learning-paths/data');
             p6hExpect($data['status'] === 403, 'denied data status ' . $data['status']);
 
-            $write = p6hHttp($base, $jar, 'POST', '/en/admin/learning-paths', p6hPathForm($slugBase . 'denied'));
+            $write = p6hHttp($base, $jar, 'POST', '/ar/admin/learning-paths', p6hPathForm($slugBase . 'denied'));
             p6hExpect($write['status'] === 403, 'denied write status ' . $write['status']);
         }
 
@@ -468,7 +454,7 @@ try {
     });
 
     p6hCheck('the admin page renders the dialog, filters, nav link and token', function () use ($base, $adminJar, &$adminToken) {
-        $response = p6hHttp($base, $adminJar, 'GET', '/en/admin/learning-paths', null, ['Accept: text/html']);
+        $response = p6hHttp($base, $adminJar, 'GET', '/ar/admin/learning-paths', null, ['Accept: text/html']);
         p6hExpect($response['status'] === 200, 'admin page status ' . $response['status']);
         p6hNoLeak($response['body'], 'admin page');
 
@@ -476,8 +462,8 @@ try {
             p6hExpect(str_contains($response['body'], $marker), 'missing ' . $marker);
         }
 
-        p6hExpect(str_contains($response['body'], 'data-endpoint="' . $base . '/en/admin/learning-paths/data"'), 'data endpoint mismatch');
-        p6hExpect(str_contains($response['body'], 'href="' . $base . '/en/admin/learning-paths"'), 'subnav link missing');
+        p6hExpect(str_contains($response['body'], 'data-endpoint="' . $base . '/ar/admin/learning-paths/data"'), 'data endpoint mismatch');
+        p6hExpect(str_contains($response['body'], 'href="' . $base . '/ar/admin/learning-paths"'), 'subnav link missing');
         p6hExpect(str_contains($response['body'], 'assets/js/admin-paths.js'), 'admin script missing');
         p6hExpectPrivate($response, 'admin page');
 
@@ -488,7 +474,7 @@ try {
     });
 
     p6hCheck('the admin list endpoint returns items with private headers', function () use ($base, $adminJar) {
-        $response = p6hHttp($base, $adminJar, 'GET', '/en/admin/learning-paths/data');
+        $response = p6hHttp($base, $adminJar, 'GET', '/ar/admin/learning-paths/data');
         p6hExpect($response['status'] === 200, 'admin data status ' . $response['status']);
         p6hExpectPrivate($response, 'admin data');
 
@@ -503,7 +489,7 @@ try {
     $pathA = $pathDraft = $pathEmpty = 0;
 
     p6hCheck('a path write without a CSRF token is rejected', function () use ($base, $adminJar, $slugBase) {
-        $response = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths', p6hPathForm($slugBase . 'notoken'));
+        $response = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths', p6hPathForm($slugBase . 'notoken'));
         p6hExpect($response['status'] === 419, 'no-token status ' . $response['status']);
         $json = p6hJson($response, 'no-token path');
         p6hExpect(($json['error']['code'] ?? null) === 'csrf', 'csrf error code');
@@ -516,7 +502,7 @@ try {
     });
 
     p6hCheck('path validation returns field errors for a missing title and bad slug', function () use ($base, $adminJar, $adminToken, $slugBase) {
-        $missing = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths', p6hPathForm($slugBase . 'missing', [
+        $missing = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths', p6hPathForm($slugBase . 'missing', [
             '_token' => $adminToken,
             'title_ar' => '',
         ]));
@@ -525,7 +511,7 @@ try {
         p6hExpect(($json['error']['code'] ?? null) === 'validation', 'missing title error code');
         p6hExpect(isset($json['error']['fields']['title_ar']), 'title_ar field error');
 
-        $bad = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths', p6hPathForm('Bad Slug', [
+        $bad = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths', p6hPathForm('Bad Slug', [
             '_token' => $adminToken,
         ]));
         p6hExpect($bad['status'] === 422, 'bad slug status ' . $bad['status']);
@@ -536,11 +522,9 @@ try {
     });
 
     p6hCheck('an admin creates a published path, which is stored and audited', function () use ($base, $adminJar, $adminToken, $slugBase, $token, $catOn, &$pathA) {
-        $response = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths', p6hPathForm($slugBase . 'a', [
+        $response = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths', p6hPathForm($slugBase . 'a', [
             '_token'         => $adminToken,
             'title_ar'       => 'مسار الويب ' . $token,
-            'title_en'       => 'Web Path ' . $token,
-            'summary_en'     => 'Path summary ' . $token,
             'description_ar' => 'وصف تفصيلي ' . $token,
             'level'          => 'intermediate',
             'category_id'    => (string) $catOn,
@@ -569,20 +553,18 @@ try {
     });
 
     p6hCheck('an admin creates a draft path and a published empty path', function () use ($base, $adminJar, $adminToken, $slugBase, $token, &$pathDraft, &$pathEmpty) {
-        $draft = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths', p6hPathForm($slugBase . 'draft', [
+        $draft = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths', p6hPathForm($slugBase . 'draft', [
             '_token'   => $adminToken,
             'title_ar' => 'مسودة المسار ' . $token,
-            'title_en' => 'Draft Path ' . $token,
             'status'   => 'draft',
             'sort_order' => '1',
         ]));
         p6hExpect($draft['status'] === 201, 'draft create status ' . $draft['status']);
         $pathDraft = (int) (p6hJson($draft, 'create draft')['data']['id'] ?? 0);
 
-        $empty = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths', p6hPathForm($slugBase . 'empty', [
+        $empty = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths', p6hPathForm($slugBase . 'empty', [
             '_token'   => $adminToken,
             'title_ar' => 'مسار فارغ ' . $token,
-            'title_en' => 'Empty Path ' . $token,
             'status'   => 'published',
         ]));
         p6hExpect($empty['status'] === 201, 'empty create status ' . $empty['status']);
@@ -594,7 +576,7 @@ try {
     });
 
     p6hCheck('a duplicate path slug is rejected with a field error', function () use ($base, $adminJar, $adminToken, $slugBase) {
-        $response = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths', p6hPathForm($slugBase . 'a', [
+        $response = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths', p6hPathForm($slugBase . 'a', [
             '_token' => $adminToken,
         ]));
         p6hExpect($response['status'] === 422, 'duplicate status ' . $response['status']);
@@ -609,8 +591,6 @@ try {
         $payload = p6hPathForm($slugBase . 'a', [
             '_token'         => $adminToken,
             'title_ar'       => 'مسار الويب ' . $token,
-            'title_en'       => 'Web Path ' . $token,
-            'summary_en'     => 'Path summary ' . $token,
             'description_ar' => 'وصف تفصيلي ' . $token,
             'level'          => 'intermediate',
             'category_id'    => (string) $catOn,
@@ -618,19 +598,19 @@ try {
             'status'         => 'published',
         ]);
 
-        $noop = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA, $payload);
+        $noop = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA, $payload);
         p6hExpect($noop['status'] === 200, 'noop status ' . $noop['status']);
         $jsonNoop = p6hJson($noop, 'noop path');
         p6hExpect(($jsonNoop['data']['changed'] ?? null) === false, 'noop must report changed false');
         p6hExpect(count(p6hAudit($pathA, 'learning_path')) === 1, 'noop wrote an audit row');
 
-        $payload['title_en'] = 'Renamed ' . $token;
-        $changed = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA, $payload);
+        $payload['title_ar'] = 'مسار الويب المحدث ' . $token;
+        $changed = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA, $payload);
         p6hExpect($changed['status'] === 200, 'update status ' . $changed['status']);
         $jsonChanged = p6hJson($changed, 'update path');
         p6hExpect(($jsonChanged['data']['changed'] ?? null) === true, 'update must report changed true');
         p6hExpect(
-            (string) DB::scalar('SELECT title_en FROM nv_learning_paths WHERE id = ?', [$pathA]) === 'Renamed ' . $token,
+            (string) DB::scalar('SELECT title_ar FROM nv_learning_paths WHERE id = ?', [$pathA]) === 'مسار الويب المحدث ' . $token,
             'title not updated'
         );
         p6hExpect(count(p6hAudit($pathA, 'learning_path')) === 2, 'update audit row missing');
@@ -639,14 +619,14 @@ try {
     });
 
     p6hCheck('status updates are audited and invalid values rejected', function () use ($base, $adminJar, $adminToken, $pathA) {
-        $invalid = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/status', [
+        $invalid = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/status', [
             '_token' => $adminToken,
             'status' => 'weird',
         ]);
         p6hExpect($invalid['status'] === 422, 'invalid status ' . $invalid['status']);
         p6hExpect(isset(p6hJson($invalid, 'invalid status')['error']['fields']['status']), 'status field error');
 
-        $draft = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/status', [
+        $draft = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/status', [
             '_token' => $adminToken,
             'status' => 'draft',
         ]);
@@ -654,7 +634,7 @@ try {
         p6hExpect((p6hJson($draft, 'status draft')['data']['changed'] ?? null) === true, 'status not changed');
         p6hExpect((string) DB::scalar('SELECT status FROM nv_learning_paths WHERE id = ?', [$pathA]) === 'draft', 'status not stored');
 
-        $publish = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/status', [
+        $publish = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/status', [
             '_token' => $adminToken,
             'status' => 'published',
         ]);
@@ -673,7 +653,7 @@ try {
     // ------------------------------------------------------- course linking
 
     p6hCheck('the course manager page renders the roadmap, picker and endpoints', function () use ($base, $adminJar, $pathA) {
-        $response = p6hHttp($base, $adminJar, 'GET', '/en/admin/learning-paths/' . $pathA . '/courses', null, ['Accept: text/html']);
+        $response = p6hHttp($base, $adminJar, 'GET', '/ar/admin/learning-paths/' . $pathA . '/courses', null, ['Accept: text/html']);
         p6hExpect($response['status'] === 200, 'courses page status ' . $response['status']);
         p6hNoLeak($response['body'], 'courses page');
 
@@ -681,7 +661,7 @@ try {
             p6hExpect(str_contains($response['body'], $marker), 'missing ' . $marker);
         }
 
-        p6hExpect(str_contains($response['body'], 'data-add-url="' . $base . '/en/admin/learning-paths/' . $pathA . '/courses"'), 'add url mismatch');
+        p6hExpect(str_contains($response['body'], 'data-add-url="' . $base . '/ar/admin/learning-paths/' . $pathA . '/courses"'), 'add url mismatch');
         p6hExpect(str_contains($response['body'], 'assets/js/admin-path-courses.js'), 'course manager script missing');
         p6hExpectPrivate($response, 'courses page');
 
@@ -689,7 +669,7 @@ try {
     });
 
     p6hCheck('adding courses appends published links, ignores duplicates and rejects unpublished ids', function () use ($base, $adminJar, $adminToken, $pathA, $c1, $c2, $c3, $c4) {
-        $add = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/courses', [
+        $add = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/courses', [
             '_token'     => $adminToken,
             'course_ids' => [$c1, $c2],
         ]);
@@ -704,21 +684,21 @@ try {
         p6hExpect(count($rows) === 2, 'pivot rows ' . count($rows));
         p6hExpect((int) $rows[0]['sort_order'] === 1 && (int) $rows[1]['sort_order'] === 2, 'pivot order');
 
-        $again = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/courses', [
+        $again = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/courses', [
             '_token'     => $adminToken,
             'course_ids' => [$c2, $c1],
         ]);
         $jsonAgain = p6hJson($again, 'duplicate add');
         p6hExpect(($jsonAgain['data']['changed'] ?? null) === false && (int) $jsonAgain['data']['added'] === 0, 'duplicates not ignored');
 
-        $draft = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/courses', [
+        $draft = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/courses', [
             '_token'     => $adminToken,
             'course_ids' => [$c3],
         ]);
         p6hExpect($draft['status'] === 422, 'draft course status ' . $draft['status']);
         p6hExpect(isset(p6hJson($draft, 'draft add')['error']['fields']['courses']), 'draft course field error');
 
-        $archived = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/courses', [
+        $archived = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/courses', [
             '_token'     => $adminToken,
             'course_ids' => [$c4],
         ]);
@@ -733,7 +713,7 @@ try {
     });
 
     p6hCheck('the course data feed separates linked and addable courses', function () use ($base, $adminJar, $pathA, $c1, $c2, $c3, $token) {
-        $response = p6hHttp($base, $adminJar, 'GET', '/en/admin/learning-paths/' . $pathA . '/courses/data');
+        $response = p6hHttp($base, $adminJar, 'GET', '/ar/admin/learning-paths/' . $pathA . '/courses/data');
         p6hExpect($response['status'] === 200, 'courses data status ' . $response['status']);
         p6hExpectPrivate($response, 'courses data');
 
@@ -748,7 +728,7 @@ try {
         p6hExpect(!in_array($c1, $availableIds, true) && !in_array($c2, $availableIds, true), 'linked leaked into available');
         p6hExpect(!in_array($c3, $availableIds, true), 'draft leaked into available');
 
-        $search = p6hHttp($base, $adminJar, 'GET', '/en/admin/learning-paths/' . $pathA . '/courses/data?q=' . urlencode($token));
+        $search = p6hHttp($base, $adminJar, 'GET', '/ar/admin/learning-paths/' . $pathA . '/courses/data?q=' . urlencode($token));
         $jsonSearch = p6hJson($search, 'courses search');
         p6hExpect(is_array($jsonSearch['data']['available'] ?? null), 'search available array');
 
@@ -756,14 +736,14 @@ try {
     });
 
     p6hCheck('reordering requires the exact linked set and persists the roadmap order', function () use ($base, $adminJar, $adminToken, $pathA, $c1, $c2) {
-        $partial = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/courses/order', [
+        $partial = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/courses/order', [
             '_token'     => $adminToken,
             'course_ids' => [$c2],
         ]);
         p6hExpect($partial['status'] === 422, 'partial order status ' . $partial['status']);
         p6hExpect(isset(p6hJson($partial, 'partial order')['error']['fields']['order']), 'order field error');
 
-        $ok = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/courses/order', [
+        $ok = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/courses/order', [
             '_token'     => $adminToken,
             'course_ids' => [$c2, $c1],
         ]);
@@ -776,7 +756,7 @@ try {
         );
         p6hExpect((int) $rows[0]['course_id'] === $c2 && (int) $rows[1]['course_id'] === $c1, 'order not stored');
 
-        $data = p6hJson(p6hHttp($base, $adminJar, 'GET', '/en/admin/learning-paths/' . $pathA . '/courses/data'), 'ordered data');
+        $data = p6hJson(p6hHttp($base, $adminJar, 'GET', '/ar/admin/learning-paths/' . $pathA . '/courses/data'), 'ordered data');
         $linkedIds = array_map(static fn (array $row): int => (int) $row['id'], $data['data']['linked'] ?? []);
         p6hExpect($linkedIds === [$c2, $c1], 'data feed order ' . implode(',', $linkedIds));
 
@@ -786,23 +766,23 @@ try {
     // ------------------------------------------------------------ public flow
 
     p6hCheck('the public catalogue lists the published path only', function () use ($base, $guestJar, $token) {
-        $response = p6hHttp($base, $guestJar, 'GET', '/en/paths?q=' . urlencode($token), null, ['Accept: text/html']);
+        $response = p6hHttp($base, $guestJar, 'GET', '/ar/paths?q=' . urlencode($token), null, ['Accept: text/html']);
         p6hExpect($response['status'] === 200, 'catalogue status ' . $response['status']);
-        p6hExpect(str_contains($response['body'], 'Renamed ' . $token), 'published path missing');
-        p6hExpect(!str_contains($response['body'], 'Draft Path ' . $token), 'draft path leaked');
-        p6hExpect(!str_contains($response['body'], 'Empty Path ' . $token), 'empty path leaked');
+        p6hExpect(str_contains($response['body'], 'مسار الويب المحدث ' . $token), 'published path missing');
+        p6hExpect(!str_contains($response['body'], 'مسار المسودة ' . $token), 'draft path leaked');
+        p6hExpect(!str_contains($response['body'], 'مسار فارغ ' . $token), 'empty path leaked');
         p6hExpect(str_contains($response['body'], 'value="' . $token . '"'), 'search value not preserved');
         p6hExpect(str_contains($response['body'], 'path-card'), 'path card missing');
-        p6hExpect(str_contains($response['body'], 'Path Category ' . $token), 'category chip missing');
+        p6hExpect(str_contains($response['body'], 'مسار التصنيف ' . $token), 'category chip missing');
 
-        $json = p6hJson(p6hHttp($base, $guestJar, 'GET', '/en/paths/data?q=' . urlencode($token)), 'filtered data');
+        $json = p6hJson(p6hHttp($base, $guestJar, 'GET', '/ar/paths/data?q=' . urlencode($token)), 'filtered data');
         p6hExpect(count($json['data']['items'] ?? []) === 1, 'filtered item count');
 
         return 'ok';
     });
 
     p6hCheck('path details render the roadmap, facts, start link and course cards', function () use ($base, $guestJar, $slugBase, $token, $c1, $c2) {
-        $response = p6hHttp($base, $guestJar, 'GET', '/en/paths/' . $slugBase . 'a', null, ['Accept: text/html']);
+        $response = p6hHttp($base, $guestJar, 'GET', '/ar/paths/' . $slugBase . 'a', null, ['Accept: text/html']);
         p6hExpect($response['status'] === 200, 'detail status ' . $response['status']);
         p6hNoLeak($response['body'], 'detail page');
 
@@ -810,14 +790,14 @@ try {
             p6hExpect(str_contains($response['body'], $marker), 'missing ' . $marker);
         }
 
-        p6hExpect(str_contains($response['body'], 'Zephyr Beta ' . $token), 'beta missing');
-        p6hExpect(str_contains($response['body'], 'Zephyr Alpha ' . $token), 'alpha missing');
+        p6hExpect(str_contains($response['body'], 'دورة بيتا ' . $token), 'beta missing');
+        p6hExpect(str_contains($response['body'], 'دورة ألفا ' . $token), 'alpha missing');
 
-        $beta = strpos($response['body'], 'Zephyr Beta ' . $token);
-        $alpha = strpos($response['body'], 'Zephyr Alpha ' . $token);
+        $beta = strpos($response['body'], 'دورة بيتا ' . $token);
+        $alpha = strpos($response['body'], 'دورة ألفا ' . $token);
         p6hExpect($beta !== false && $alpha !== false && $beta < $alpha, 'roadmap order not applied');
 
-        p6hExpect(str_contains($response['body'], '/en/courses/' . $slugBase . 'c2'), 'start course link missing');
+        p6hExpect(str_contains($response['body'], '/ar/courses/' . $slugBase . 'c2'), 'start course link missing');
         p6hExpect(str_contains($response['body'], '1:30:00'), 'total duration missing');
 
         $arabic = p6hHttp($base, $guestJar, 'GET', '/ar/paths/' . $slugBase . 'a', null, ['Accept: text/html']);
@@ -827,19 +807,19 @@ try {
     });
 
     p6hCheck('the homepage shows the learning-paths section without drafts', function () use ($base, $guestJar, $token) {
-        $response = p6hHttp($base, $guestJar, 'GET', '/en', null, ['Accept: text/html']);
+        $response = p6hHttp($base, $guestJar, 'GET', '/ar', null, ['Accept: text/html']);
         p6hExpect($response['status'] === 200, 'home status ' . $response['status']);
         p6hExpect(str_contains($response['body'], 'home-paths'), 'home paths section missing');
-        p6hExpect(str_contains($response['body'], 'Renamed ' . $token), 'published path missing from home');
-        p6hExpect(!str_contains($response['body'], 'Draft Path ' . $token), 'draft leaked into home');
-        p6hExpect(str_contains($response['body'], '/en/paths'), 'all-paths link missing');
+        p6hExpect(str_contains($response['body'], 'مسار الويب المحدث ' . $token), 'published path missing from home');
+        p6hExpect(!str_contains($response['body'], 'مسار المسودة ' . $token), 'draft leaked into home');
+        p6hExpect(str_contains($response['body'], '/ar/paths'), 'all-paths link missing');
 
         return 'ok';
     });
 
     p6hCheck('draft and empty paths are not reachable by slug', function () use ($base, $guestJar, $slugBase) {
         foreach (['draft', 'empty'] as $suffix) {
-            $response = p6hHttp($base, $guestJar, 'GET', '/en/paths/' . $slugBase . $suffix, null, ['Accept: text/html']);
+            $response = p6hHttp($base, $guestJar, 'GET', '/ar/paths/' . $slugBase . $suffix, null, ['Accept: text/html']);
             p6hExpect($response['status'] === 404, $suffix . ' path status ' . $response['status']);
         }
 
@@ -852,17 +832,17 @@ try {
             [$pathA, $c3, 9]
         );
 
-        $public = p6hHttp($base, $guestJar, 'GET', '/en/paths/' . $slugBase . 'a', null, ['Accept: text/html']);
+        $public = p6hHttp($base, $guestJar, 'GET', '/ar/paths/' . $slugBase . 'a', null, ['Accept: text/html']);
         p6hExpect($public['status'] === 200, 'detail status with draft link ' . $public['status']);
         p6hExpect(!str_contains($public['body'], 'Zephyr Draft ' . $token), 'draft course leaked into detail');
 
-        $data = p6hJson(p6hHttp($base, $adminJar, 'GET', '/en/admin/learning-paths/' . $pathA . '/courses/data'), 'admin feed');
+        $data = p6hJson(p6hHttp($base, $adminJar, 'GET', '/ar/admin/learning-paths/' . $pathA . '/courses/data'), 'admin feed');
         $linkedIds = array_map(static fn (array $row): int => (int) $row['id'], $data['data']['linked'] ?? []);
         p6hExpect(in_array($c3, $linkedIds, true), 'draft link missing from admin feed');
         p6hExpect((int) ($data['data']['path']['courses_count'] ?? 0) === 3, 'admin total count');
         p6hExpect((int) ($data['data']['path']['published_courses_count'] ?? 0) === 2, 'admin published count');
 
-        $remove = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/courses/' . $c3 . '/remove', [
+        $remove = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/courses/' . $c3 . '/remove', [
             '_token' => $adminToken,
         ]);
         p6hExpect($remove['status'] === 200, 'draft link remove status ' . $remove['status']);
@@ -871,55 +851,55 @@ try {
     });
 
     p6hCheck('removing a linked course updates the public detail and is repeatable', function () use ($base, $guestJar, $adminJar, $adminToken, $pathA, $slugBase, $token, $c2) {
-        $remove = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/courses/' . $c2 . '/remove', [
+        $remove = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/courses/' . $c2 . '/remove', [
             '_token' => $adminToken,
         ]);
         p6hExpect($remove['status'] === 200, 'remove status ' . $remove['status']);
         p6hExpect((p6hJson($remove, 'remove')['data']['changed'] ?? null) === true, 'remove not changed');
 
-        $again = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/courses/' . $c2 . '/remove', [
+        $again = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/courses/' . $c2 . '/remove', [
             '_token' => $adminToken,
         ]);
         p6hExpect((p6hJson($again, 'remove again')['data']['changed'] ?? null) === false, 'second remove changed');
 
-        $public = p6hHttp($base, $guestJar, 'GET', '/en/paths/' . $slugBase . 'a', null, ['Accept: text/html']);
+        $public = p6hHttp($base, $guestJar, 'GET', '/ar/paths/' . $slugBase . 'a', null, ['Accept: text/html']);
         p6hExpect($public['status'] === 200, 'detail after remove ' . $public['status']);
-        p6hExpect(!str_contains($public['body'], 'Zephyr Beta ' . $token), 'removed course still shown');
-        p6hExpect(str_contains($public['body'], 'Zephyr Alpha ' . $token), 'remaining course missing');
+        p6hExpect(!str_contains($public['body'], 'دورة بيتا ' . $token), 'removed course still shown');
+        p6hExpect(str_contains($public['body'], 'دورة ألفا ' . $token), 'remaining course missing');
 
         return 'ok';
     });
 
     p6hCheck('unpublishing a path hides it until it is published again', function () use ($base, $guestJar, $adminJar, $adminToken, $pathA, $slugBase, $token) {
-        $draft = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/status', [
+        $draft = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/status', [
             '_token' => $adminToken,
             'status' => 'draft',
         ]);
         p6hExpect($draft['status'] === 200, 'unpublish status ' . $draft['status']);
 
-        $hidden = p6hHttp($base, $guestJar, 'GET', '/en/paths/' . $slugBase . 'a', null, ['Accept: text/html']);
+        $hidden = p6hHttp($base, $guestJar, 'GET', '/ar/paths/' . $slugBase . 'a', null, ['Accept: text/html']);
         p6hExpect($hidden['status'] === 404, 'draft path still reachable ' . $hidden['status']);
 
-        $catalogue = p6hHttp($base, $guestJar, 'GET', '/en/paths?q=' . urlencode($token), null, ['Accept: text/html']);
-        p6hExpect(!str_contains($catalogue['body'], 'Renamed ' . $token), 'draft path still listed');
+        $catalogue = p6hHttp($base, $guestJar, 'GET', '/ar/paths?q=' . urlencode($token), null, ['Accept: text/html']);
+        p6hExpect(!str_contains($catalogue['body'], 'مسار الويب المحدث ' . $token), 'draft path still listed');
 
-        $publish = p6hHttp($base, $adminJar, 'POST', '/en/admin/learning-paths/' . $pathA . '/status', [
+        $publish = p6hHttp($base, $adminJar, 'POST', '/ar/admin/learning-paths/' . $pathA . '/status', [
             '_token' => $adminToken,
             'status' => 'published',
         ]);
         p6hExpect($publish['status'] === 200, 'republish status ' . $publish['status']);
 
-        $visible = p6hHttp($base, $guestJar, 'GET', '/en/paths/' . $slugBase . 'a', null, ['Accept: text/html']);
+        $visible = p6hHttp($base, $guestJar, 'GET', '/ar/paths/' . $slugBase . 'a', null, ['Accept: text/html']);
         p6hExpect($visible['status'] === 200, 'republished detail ' . $visible['status']);
 
         return 'ok';
     });
 
     p6hCheck('path cover media is not served when no stored image exists', function () use ($base, $guestJar, $adminJar, $pathA) {
-        $guest = p6hHttp($base, $guestJar, 'GET', '/en/media/path/' . $pathA . '/cover', null, ['Accept: image/webp']);
+        $guest = p6hHttp($base, $guestJar, 'GET', '/ar/media/path/' . $pathA . '/cover', null, ['Accept: image/webp']);
         p6hExpect($guest['status'] === 404, 'guest cover status ' . $guest['status']);
 
-        $admin = p6hHttp($base, $adminJar, 'GET', '/en/media/path/' . $pathA . '/cover', null, ['Accept: image/webp']);
+        $admin = p6hHttp($base, $adminJar, 'GET', '/ar/media/path/' . $pathA . '/cover', null, ['Accept: image/webp']);
         p6hExpect($admin['status'] === 404, 'admin cover status ' . $admin['status']);
 
         return 'ok';

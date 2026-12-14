@@ -144,12 +144,9 @@ function p4Base(string $slug): array
 {
     return [
         'title_ar'       => 'كورس اختبار ' . $slug,
-        'title_en'       => 'Test course ' . $slug,
         'slug'           => $slug,
         'summary_ar'     => 'ملخص',
-        'summary_en'     => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level'          => 'beginner',
         'duration'       => '4 hours',
         'price'          => '199',
@@ -468,7 +465,7 @@ try {
         $course = $result['course'];
         p4Expect($course['id'] === $courseId, 'id mismatch');
         p4Expect($course['description_ar'] === null, 'null description must round-trip');
-        p4Expect(array_key_exists('description_en', $course), 'detail must expose description_en');
+        p4Expect(array_key_exists('description_en', $course) === false, 'detail must not expose English fields');
         p4Expect($course['price'] === '199.00', 'price must be a canonical string');
 
         return 'ok';

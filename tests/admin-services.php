@@ -228,7 +228,7 @@ foreach ($roleIds as $roleId) {
 }
 
 $studentLabelOriginal = (string) DB::scalar(
-    'SELECT label_en FROM nv_roles WHERE id = ?',
+    'SELECT label_ar FROM nv_roles WHERE id = ?',
     [$roleIds['student']]
 );
 
@@ -248,7 +248,7 @@ try {
     DB::execute(
         'INSERT INTO nv_roles (name, label_ar, label_en, is_system)
          VALUES (?, ?, ?, 0)',
-        [$roleName, 'دور اختبار', 'Test role']
+        [$roleName, 'دور اختبار', '']
     );
     $customRoleId = DB::lastInsertId();
     policyExpect($customRoleId > 0, 'custom role insert failed');
@@ -369,7 +369,7 @@ try {
         policyExpect((int) $actor['id'] === $super1Id, 'actor id mismatch');
         policyExpect((string) $actor['role_name'] === 'super_admin', 'role name mismatch');
         policyExpect((string) $actor['status'] === 'active', 'status mismatch');
-        policyExpect((string) $actor['role_label_en'] !== '', 'role label missing');
+        policyExpect((string) $actor['role_label_ar'] !== '', 'role label missing');
         policyExpect(!array_key_exists('password_hash', $actor), 'password hash exposed');
         policyExpect(!array_key_exists('email', $actor), 'email exposed');
 
@@ -616,7 +616,6 @@ try {
                 'role_id'      => $roleIds['admin'],
                 'role_name'    => 'admin',
                 'role_label_ar' => 'مدير',
-                'role_label_en' => 'Admin',
                 'status'       => 'active',
             ]);
             $resolvedProperty->setValue(null, true);
@@ -691,7 +690,7 @@ try {
 
             $expectedKeys = [
                 'id', 'role_id', 'status', 'session_version',
-                'role_name', 'role_label_ar', 'role_label_en', 'role_is_system',
+                'role_name', 'role_label_ar', 'role_is_system',
             ];
             policyExpect(array_keys($users[$student1Id]) === $expectedKeys, 'unexpected locked row keys');
             policyExpect((string) $users[$student1Id]['role_name'] === 'student', 'student role mismatch');
@@ -721,12 +720,12 @@ try {
         $changed = 'Policy label ' . $suffix;
 
         try {
-            DB::execute('UPDATE nv_roles SET label_en = ? WHERE id = ?', [$changed, $roleIds['student']]);
+            DB::execute('UPDATE nv_roles SET label_ar = ? WHERE id = ?', [$changed, $roleIds['student']]);
 
             return DB::transaction(static function () use ($student1Id, $changed): string {
                 $users = AdminPolicy::lockUsers([$student1Id]);
                 policyExpect(
-                    (string) $users[$student1Id]['role_label_en'] === $changed,
+                    (string) $users[$student1Id]['role_label_ar'] === $changed,
                     'lockUsers returned a stale role label'
                 );
 
@@ -734,7 +733,7 @@ try {
             });
         } finally {
             DB::execute(
-                'UPDATE nv_roles SET label_en = ? WHERE id = ?',
+                'UPDATE nv_roles SET label_ar = ? WHERE id = ?',
                 [$studentLabelOriginal, $roleIds['student']]
             );
         }
@@ -991,7 +990,7 @@ try {
     }
 
     DB::execute(
-        'UPDATE nv_roles SET label_en = ? WHERE id = ?',
+        'UPDATE nv_roles SET label_ar = ? WHERE id = ?',
         [$studentLabelOriginal, $roleIds['student']]
     );
 

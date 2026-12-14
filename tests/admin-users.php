@@ -603,7 +603,7 @@ try {
 
         foreach ([
             'id', 'first_name', 'last_name', 'email', 'status', 'role_id',
-            'role_name', 'role_label_ar', 'role_label_en', 'last_login_at',
+            'role_name', 'role_label_ar', 'last_login_at',
             'created_at', 'manageable',
         ] as $key) {
             usersExpect(array_key_exists($key, $item), 'missing list key ' . $key);
@@ -1729,7 +1729,6 @@ try {
                 'role_id'       => $roleIds['admin'],
                 'role_name'     => 'admin',
                 'role_label_ar' => 'مدير',
-                'role_label_en' => 'Admin',
                 'status'        => 'active',
             ]);
             $resolvedProperty->setValue(null, true);

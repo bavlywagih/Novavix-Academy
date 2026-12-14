@@ -128,7 +128,6 @@ function labDropTables(PDO $pdo, string $prefix): void
 }
 
 Lang::load('ar');
-Lang::load('en');
 
 $suffix    = bin2hex(random_bytes(6));
 $emailBase = 'phase13.svc.' . $suffix . '.';
@@ -352,6 +351,31 @@ try {
         return 'save + rename + delete';
     });
 
+    labCheck('Duplicating a project copies files with unique names and ownership', function () use ($userA, $userB) {
+        $source = CodeLab::createProject($userA, 'Copy source', 'css');
+        $sourceId = (int) $source['id'];
+        $first = CodeLab::duplicateProject($userA, $sourceId);
+        labExpect($first['name'] === 'Copy source - نسخة', 'first copy name: ' . $first['name']);
+
+        $copy = CodeLab::projectFor($userA, (int) $first['id'], true);
+        $origin = CodeLab::projectFor($userA, $sourceId, true);
+        labExpect($copy !== null && count($copy['files']) === count($origin['files']), 'copy file count');
+        $originPaths = array_column($origin['files'], 'path');
+        $copyPaths = array_column($copy['files'], 'path');
+        sort($originPaths);
+        sort($copyPaths);
+        labExpect($originPaths === $copyPaths, 'copy paths');
+        foreach ($copy['files'] as $file) {
+            labExpect((string) $file['content'] !== '', 'copy content empty');
+        }
+
+        $second = CodeLab::duplicateProject($userA, $sourceId);
+        labExpect($second['name'] === 'Copy source - نسخة 2', 'second copy name: ' . $second['name']);
+        labThrows(fn () => CodeLab::duplicateProject($userB, $sourceId), 'not_found', 'foreign duplicate');
+
+        return '2 copies, foreign blocked';
+    });
+
     labCheck('Summary counts projects and files', function () use ($userB) {
         CodeLab::createProject($userB, 'Summary B', 'blank');
 
@@ -546,6 +570,29 @@ try {
         }
 
         return '100 rows, 20 tables';
+    });
+
+    labCheck('SQL reset drops only the caller tables', function () use ($userA, $userB) {
+        $tablesA = CodeLabSql::tables($userA);
+        labExpect(count($tablesA) > 0, 'no tables to reset');
+        CodeLabSql::execute($userB, 'CREATE TABLE b_keep (id INT NOT NULL PRIMARY KEY)');
+
+        $dropped = CodeLabSql::reset($userA);
+        labExpect($dropped === count($tablesA), 'dropped ' . $dropped . ' of ' . count($tablesA));
+        labExpect(CodeLabSql::tables($userA) === [], 'caller tables remain');
+
+        $tablesB = array_column(CodeLabSql::tables($userB), 'name');
+        sort($tablesB);
+        labExpect(in_array('students', $tablesB, true) && in_array('b_keep', $tablesB, true), 'other user tables touched: ' . json_encode($tablesB));
+
+        try {
+            CodeLabSql::reset(0);
+            throw new RuntimeException('invalid user accepted');
+        } catch (CodeLabSqlException $exception) {
+            labExpect($exception->errorCode === 'not_allowed', 'invalid user code ' . $exception->errorCode);
+        }
+
+        return $dropped . ' dropped, B kept ' . count($tablesB);
     });
 
     labCheck('Missing lab database reports unavailable, never the academy DB', static function () {

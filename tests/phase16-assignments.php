@@ -115,12 +115,9 @@ try {
 
     $course = p16cOk(AdminCourses::create($adminId, [
         'title_ar'       => 'كورس واجبات ' . $suffix,
-        'title_en'       => 'Assignments course ' . $suffix,
         'slug'           => 'p16c-' . $suffix,
         'summary_ar'     => 'ملخص',
-        'summary_en'     => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level'          => 'beginner',
         'duration'       => '1 hour',
         'price'          => '0',
@@ -154,9 +151,7 @@ try {
         $created = p16cOk(Assignments::create($adminId, [
             'course_id'       => (string) $courseId,
             'title_ar'        => 'واجب تجريبي',
-            'title_en'        => 'Sample assignment',
             'instructions_ar' => 'سلّم ملفين.',
-            'instructions_en' => 'Submit two files.',
             'max_score'       => '100',
             'due_at'          => '',
             'is_published'    => '1',
@@ -333,9 +328,7 @@ try {
         $created = p16cOk(Assignments::create($adminId, [
             'course_id'       => (string) $courseId,
             'title_ar'        => 'واجب منتهي',
-            'title_en'        => 'Closed assignment',
             'instructions_ar' => '',
-            'instructions_en' => '',
             'max_score'       => '50',
             'due_at'          => '01/01/2020',
             'is_published'    => '1',

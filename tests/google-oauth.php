@@ -254,7 +254,7 @@ $transport = static function (string $method, string $url, array $headers, ?stri
 };
 
 $oauth = new GoogleOAuth($transport, $oauthConfig, $cacheFile);
-$start = $oauth->start('login', 'en', '/en/account');
+$start = $oauth->start('login', 'en', '/ar/account');
 
 $query = [];
 if ($start['ok']) {
@@ -279,7 +279,7 @@ googleCheck(
 );
 
 // consumeState() removes the pending flow even on failure, so start again.
-$start = $oauth->start('login', 'en', '/en/account');
+$start = $oauth->start('login', 'en', '/ar/account');
 parse_str((string) parse_url($start['url'], PHP_URL_QUERY), $query);
 $pendingNonce = (string) ($_SESSION['_oauth_google']['nonce'] ?? '');
 $idToken = googleSignToken($key, googleClaims($pendingNonce));
@@ -480,7 +480,7 @@ $controllerTransport = static function (string $method, string $url, array $head
 
 $controllerConfig = array_replace($oauthConfig, ['client_secret' => $controllerSecret]);
 $controllerOauth = new GoogleOAuth($controllerTransport, $controllerConfig, $cacheFile);
-$start = $controllerOauth->start('login', 'en', '/en/account');
+$start = $controllerOauth->start('login', 'en', '/ar/account');
 parse_str((string) parse_url($start['url'], PHP_URL_QUERY), $query);
 $pendingState = (string) ($query['state'] ?? '');
 $pendingNonce = (string) ($_SESSION['_oauth_google']['nonce'] ?? '');
@@ -507,7 +507,7 @@ $sessionUserId = (int) ($_SESSION['auth_user_id'] ?? 0);
 googleCheck(
     'A mocked Google callback signs the new user in and redirects',
     $callbackResponse->status() === 302
-        && str_ends_with($location, '/en/account')
+        && str_ends_with($location, '/ar/account')
         && $controllerUser !== null
         && $controllerUser['role_name'] === 'student'
         && $sessionUserId === (int) $controllerUser['id'],
@@ -569,7 +569,7 @@ googleCheck(
     'The authenticated account-linking callback attaches Google',
     $linkLocal['ok'] === true
         && $linkResponse->status() === 302
-        && str_ends_with((string) ($linkResponse->headers()['Location'] ?? ''), '/en/account')
+        && str_ends_with((string) ($linkResponse->headers()['Location'] ?? ''), '/ar/account')
         && $linkRow !== null,
     ($linkRow !== null ? "linked through the controller" : ("status " . $linkResponse->status() . " loc " . ($linkResponse->headers()["Location"] ?? "") . " flash " . ($_SESSION["_flash"]["key"] ?? "none") . " auth " . var_export(App\Services\Auth::check(), true)))
 );

@@ -154,50 +154,50 @@ try {
         return '200 + rtl';
     });
 
-    check('Google sign-in is offered in both locales', static function () use ($base, $jar) {
-        $en = http($base, $jar, 'GET', '/en/login');
-        $ar = http($base, $jar, 'GET', '/ar/login');
-        $register = http($base, $jar, 'GET', '/en/register');
+    check('Google sign-in is offered in Arabic only', static function () use ($base, $jar) {
+        $login = http($base, $jar, 'GET', '/ar/login');
+        $register = http($base, $jar, 'GET', '/ar/register');
 
-        expect(strpos($en['body'], 'Continue with Google') !== false, 'EN Google button missing');
-        expect(strpos($ar['body'], 'المتابعة باستخدام Google') !== false, 'AR Google button missing');
-        expect(strpos($register['body'], 'Continue with Google') !== false, 'register Google button missing');
-        expect(substr_count($en['body'], 'auth/google') >= 1, 'Google action URL missing');
+        expect(strpos($login['body'], 'المتابعة باستخدام Google') !== false, 'Arabic Google button missing');
+        expect(strpos($login['body'], 'Continue with Google') === false, 'English Google button still rendered');
+        expect(strpos($register['body'], 'المتابعة باستخدام Google') !== false, 'register Google button missing');
+        expect(substr_count($login['body'], 'auth/google') >= 1, 'Google action URL missing');
+        expect(strpos($login['body'], 'lang-switch') === false, 'language switch still rendered');
 
-        return 'login + register, AR/EN';
+        return 'login + register, AR only';
     });
 
     check('Google routes are gated and a forged state is rejected', static function () use ($base, $jar) {
-        $guestLink = http($base, $jar, 'POST', '/en/account/google/link');
+        $guestLink = http($base, $jar, 'POST', '/ar/account/google/link');
         expect($guestLink['status'] === 302, 'guest link start ' . $guestLink['status']);
-        expect(strpos((string) ($guestLink['headers']['location'] ?? ''), '/en/login?next=') !== false, 'guest link redirect missing next');
+        expect(strpos((string) ($guestLink['headers']['location'] ?? ''), '/ar/login?next=') !== false, 'guest link redirect missing next');
 
-        $guestUnlink = http($base, $jar, 'POST', '/en/account/google/unlink', ['current_password' => 'x']);
+        $guestUnlink = http($base, $jar, 'POST', '/ar/account/google/unlink', ['current_password' => 'x']);
         expect($guestUnlink['status'] === 302, 'guest unlink ' . $guestUnlink['status']);
 
-        $forged = http($base, $jar, 'GET', '/en/auth/google/callback?state=forged&code=fake');
+        $forged = http($base, $jar, 'GET', '/ar/auth/google/callback?state=forged&code=fake');
         expect($forged['status'] === 302, 'forged callback ' . $forged['status']);
-        expect(str_ends_with((string) ($forged['headers']['location'] ?? ''), '/en/login'), 'forged callback did not return to login');
+        expect(str_ends_with((string) ($forged['headers']['location'] ?? ''), '/ar/login'), 'forged callback did not return to login');
 
-        $login = http($base, $jar, 'GET', '/en/login');
-        expect(strpos($login['body'], 'expired or was already used') !== false, 'safe state error missing');
+        $login = http($base, $jar, 'GET', '/ar/login');
+        expect(strpos($login['body'], 'انتهت صلاحية طلب Google') !== false, 'safe state error missing');
 
         return 'guest gates + forged state';
     });
 
     check('CSRF-less POST is rejected with 419', static function () use ($base, $jar) {
-        $page = http($base, $jar, 'POST', '/en/login', ['email' => 'x@example.com', 'password' => 'Whatever12']);
+        $page = http($base, $jar, 'POST', '/ar/login', ['email' => 'x@example.com', 'password' => 'Whatever12']);
         expect($page['status'] === 419, 'status ' . $page['status']);
 
         return '419';
     });
 
     check('Registration creates a session and lands on the student dashboard', static function () use ($base, $jar, $email, $pass) {
-        $form = http($base, $jar, 'GET', '/en/register');
+        $form = http($base, $jar, 'GET', '/ar/register');
         expect($form['status'] === 200, 'register page ' . $form['status']);
-        expect(strpos($form['body'], 'lang="en"') !== false && strpos($form['body'], 'dir="ltr"') !== false, 'LTR markup missing');
+        expect(strpos($form['body'], 'lang="ar"') !== false && strpos($form['body'], 'dir="rtl"') !== false, 'RTL Arabic markup missing');
 
-        $created = http($base, $jar, 'POST', '/en/register', [
+        $created = http($base, $jar, 'POST', '/ar/register', [
             '_token'                => token($form['body']),
             'first_name'            => 'HTTP',
             'last_name'             => 'Student',
@@ -209,9 +209,9 @@ try {
         ]);
 
         expect($created['status'] === 302, 'expected 302, got ' . $created['status']);
-        expect(str_ends_with((string) ($created['headers']['location'] ?? ''), '/en/student'), 'redirect target missing');
+        expect(str_ends_with((string) ($created['headers']['location'] ?? ''), '/ar/student'), 'redirect target missing');
 
-        $account = http($base, $jar, 'GET', '/en/account');
+        $account = http($base, $jar, 'GET', '/ar/account');
         expect($account['status'] === 200, 'account page ' . $account['status']);
         expect(strpos($account['body'], $email) !== false, 'account does not show the email');
         expect(stripos($account['body'], 'student') !== false, 'role label missing');
@@ -224,28 +224,29 @@ try {
         expect($row['status'] === 'active', 'registration status was tampered with');
         expect((int) $row['role_id'] === 4, 'registration role was tampered with');
 
-        return '302 -> /en/student + CSRF rotation + student/active';
+        return '302 -> /ar/student + CSRF rotation + student/active';
     });
 
     check('The account page shows Google status and protects unlinking', static function () use ($base, $jar) {
-        $account = http($base, $jar, 'GET', '/en/account');
+        $account = http($base, $jar, 'GET', '/ar/account');
         expect($account['status'] === 200, 'account ' . $account['status']);
-        expect(strpos($account['body'], 'Sign in with Google') !== false, 'Google card missing');
-        expect(strpos($account['body'], 'Not linked') !== false, 'Google link status missing');
+        expect(strpos($account['body'], 'تسجيل الدخول بـ Google') !== false, 'Google card missing');
+        expect(strpos($account['body'], 'غير مرتبط') !== false, 'Google link status missing');
+        expect(strpos($account['body'], 'Sign in with Google') === false, 'English Google card still rendered');
 
-        $link = http($base, $jar, 'POST', '/en/account/google/link', ['_token' => token($account['body'])]);
+        $link = http($base, $jar, 'POST', '/ar/account/google/link', ['_token' => token($account['body'])]);
         expect($link['status'] === 302, 'authenticated link start ' . $link['status']);
         $target = (string) ($link['headers']['location'] ?? '');
-        expect(strpos($target, 'accounts.google.com') !== false || str_ends_with($target, '/en/account'), 'unexpected link target ' . $target);
+        expect(strpos($target, 'accounts.google.com') !== false || str_ends_with($target, '/ar/account'), 'unexpected link target ' . $target);
 
-        $unlink = http($base, $jar, 'POST', '/en/account/google/unlink', ['current_password' => 'HttpPass123']);
+        $unlink = http($base, $jar, 'POST', '/ar/account/google/unlink', ['current_password' => 'HttpPass123']);
         expect($unlink['status'] === 419, 'unlink without CSRF ' . $unlink['status']);
 
         return 'card + link start + 419 unlink';
     });
 
     check('A student is denied the admin gate (403)', static function () use ($base, $jar) {
-        $admin = http($base, $jar, 'GET', '/en/admin');
+        $admin = http($base, $jar, 'GET', '/ar/admin');
         expect($admin['status'] === 403, 'status ' . $admin['status']);
         expect(strpos($admin['body'], '403') !== false, '403 page missing');
 
@@ -294,11 +295,11 @@ try {
 
         expect($ok['status'] === 302, 'status ' . $ok['status']);
 
-        $account = http($base, $jar, 'GET', '/en/account');
-        expect($account['status'] === 200, 'EN account ' . $account['status']);
-        expect(strpos($account['body'], 'dir="ltr"') !== false, 'locale lost after login');
+        $account = http($base, $jar, 'GET', '/ar/account');
+        expect($account['status'] === 200, 'account ' . $account['status']);
+        expect(strpos($account['body'], 'dir="rtl"') !== false, 'Arabic locale lost after login');
 
-        return '302 + EN session';
+        return '302 + Arabic session';
     });
 
     check('Login rotates the session id and rejects the old cookie', static function () use ($base, $prefix, $jar) {
@@ -317,12 +318,12 @@ try {
         $fixJar = $jar . '.fix';
         @unlink($fixJar);
 
-        $form = http($base, $fixJar, 'GET', '/en/login');
+        $form = http($base, $fixJar, 'GET', '/ar/login');
         expect($form['status'] === 200, 'login page ' . $form['status']);
         $oldCookie = sessionCookie($form['headers']);
         expect($oldCookie !== null, 'initial session cookie missing');
 
-        $login = http($base, $fixJar, 'POST', '/en/login', [
+        $login = http($base, $fixJar, 'POST', '/ar/login', [
             '_token'   => token($form['body']),
             'email'    => $fixEmail,
             'password' => $fixPass,
@@ -333,10 +334,10 @@ try {
         expect($newCookie !== null, 'rotated session cookie missing');
         expect($newCookie !== $oldCookie, 'session id was not regenerated on login');
 
-        $fresh = http($base, $fixJar, 'GET', '/en/account', null, $newCookie);
+        $fresh = http($base, $fixJar, 'GET', '/ar/account', null, $newCookie);
         expect($fresh['status'] === 200, 'new session cookie was rejected');
 
-        $old = http($base, $fixJar, 'GET', '/en/account', null, $oldCookie);
+        $old = http($base, $fixJar, 'GET', '/ar/account', null, $oldCookie);
         expect($old['status'] === 302, 'old session cookie still authenticated');
 
         @unlink($fixJar);
@@ -345,7 +346,7 @@ try {
     });
 
     check('A logged-in user is bounced away from login/register', static function () use ($base, $jar) {
-        foreach (['/ar/login', '/en/register'] as $path) {
+        foreach (['/ar/login', '/ar/register'] as $path) {
             $page = http($base, $jar, 'GET', $path);
             expect($page['status'] === 302, $path . ' status ' . $page['status']);
         }
@@ -354,11 +355,11 @@ try {
     });
 
     check('Duplicate registration is rejected with 422', static function () use ($base, $jar, $email, $pass) {
-        $account = http($base, $jar, 'GET', '/en/account');
-        http($base, $jar, 'POST', '/en/logout', ['_token' => token($account['body'])]);
+        $account = http($base, $jar, 'GET', '/ar/account');
+        http($base, $jar, 'POST', '/ar/logout', ['_token' => token($account['body'])]);
 
-        $form = http($base, $jar, 'GET', '/en/register');
-        $dupe = http($base, $jar, 'POST', '/en/register', [
+        $form = http($base, $jar, 'GET', '/ar/register');
+        $dupe = http($base, $jar, 'POST', '/ar/register', [
             '_token'                => token($form['body']),
             'first_name'            => 'HTTP',
             'last_name'             => 'Student',
@@ -368,7 +369,7 @@ try {
         ]);
 
         expect($dupe['status'] === 422, 'status ' . $dupe['status']);
-        expect(strpos($dupe['body'], 'already registered') !== false, 'duplicate message missing');
+        expect(strpos($dupe['body'], 'هذا البريد الإلكتروني مسجل بالفعل') !== false, 'duplicate message missing');
 
         return '422 duplicate';
     });
@@ -395,15 +396,15 @@ try {
             $roleJar = $prefix . 'role-' . $role . '.cookies';
             @unlink($roleJar);
 
-            $form = http($base, $roleJar, 'GET', '/en/login');
-            $login = http($base, $roleJar, 'POST', '/en/login', [
+            $form = http($base, $roleJar, 'GET', '/ar/login');
+            $login = http($base, $roleJar, 'POST', '/ar/login', [
                 '_token'   => token($form['body']),
                 'email'    => $roleEmail,
                 'password' => $password,
             ]);
             expect($login['status'] === 302, $role . ' login ' . $login['status']);
 
-            $admin = http($base, $roleJar, 'GET', '/en/admin');
+            $admin = http($base, $roleJar, 'GET', '/ar/admin');
             expect($admin['status'] === $expected, $role . ' /admin status ' . $admin['status']);
 
             @unlink($roleJar);
@@ -477,10 +478,10 @@ try {
     });
 
     check('Profile POST requires CSRF even when authenticated', static function () use ($base, $jar) {
-        $page = http($base, $jar, 'GET', '/en/account');
+        $page = http($base, $jar, 'GET', '/ar/account');
         expect($page['status'] === 200, 'account ' . $page['status']);
 
-        $noToken = http($base, $jar, 'POST', '/en/account/profile', [
+        $noToken = http($base, $jar, 'POST', '/ar/account/profile', [
             'first_name' => 'No',
             'last_name'  => 'Token',
         ]);
@@ -490,8 +491,8 @@ try {
     });
 
     check('Profile editing cannot change email, role or status', static function () use ($base, $jar, $email) {
-        $page = http($base, $jar, 'GET', '/en/account');
-        $saved = http($base, $jar, 'POST', '/en/account/profile', [
+        $page = http($base, $jar, 'GET', '/ar/account');
+        $saved = http($base, $jar, 'POST', '/ar/account/profile', [
             '_token'    => token($page['body']),
             'first_name' => 'Updated',
             'last_name'  => 'Name',
@@ -512,18 +513,18 @@ try {
     });
 
     check('The student UI does not mirror the hidden admin link', static function () use ($base, $jar) {
-        $page = http($base, $jar, 'GET', '/en/account');
+        $page = http($base, $jar, 'GET', '/ar/account');
         expect($page['status'] === 200, 'account ' . $page['status']);
-        expect(strpos($page['body'], '/en/admin"') === false, 'admin link rendered for a student');
-        expect(strpos($page['body'], 'My account') !== false, 'account navigation missing');
+        expect(strpos($page['body'], '/ar/admin"') === false, 'admin link rendered for a student');
+        expect(strpos($page['body'], 'حسابي') !== false, 'account navigation missing');
 
         return 'no admin link in header';
     });
 
     check('Repeated login failures return 429', static function () use ($base, $jar, $prefix) {
-        $account = http($base, $jar, 'GET', '/en/account');
+        $account = http($base, $jar, 'GET', '/ar/account');
         if ($account['status'] === 200) {
-            http($base, $jar, 'POST', '/en/logout', ['_token' => token($account['body'])]);
+            http($base, $jar, 'POST', '/ar/logout', ['_token' => token($account['body'])]);
         }
 
         $rateEmail = $prefix . 'rate.' . substr((string) time(), -6) . '@novavix.test';
@@ -553,12 +554,12 @@ try {
 
         DB::execute("DELETE FROM nv_rate_limits WHERE bucket = 'register'");
 
-        $form = http($base, $jar, 'GET', '/en/register');
+        $form = http($base, $jar, 'GET', '/ar/register');
         expect($form['status'] === 200, 'register page ' . $form['status']);
         $csrf = token($form['body']);
 
         for ($i = 0; $i < $max; $i++) {
-            $attempt = http($base, $jar, 'POST', '/en/register', [
+            $attempt = http($base, $jar, 'POST', '/ar/register', [
                 '_token'                => $csrf,
                 'first_name'            => 'A',
                 'last_name'             => 'B',
@@ -569,7 +570,7 @@ try {
             expect($attempt['status'] === 422, 'attempt ' . ($i + 1) . ' status ' . $attempt['status']);
         }
 
-        $blocked = http($base, $jar, 'POST', '/en/register', [
+        $blocked = http($base, $jar, 'POST', '/ar/register', [
             '_token'                => $csrf,
             'first_name'            => 'A',
             'last_name'             => 'B',
@@ -579,7 +580,7 @@ try {
         ]);
 
         expect($blocked['status'] === 429, 'rate-limited registration status ' . $blocked['status']);
-        expect(strpos($blocked['body'], 'Too many attempts') !== false, 'registration rate-limit message missing');
+        expect(strpos($blocked['body'], 'محاولات كثيرة') !== false, 'registration rate-limit message missing');
 
         DB::execute("DELETE FROM nv_rate_limits WHERE bucket = 'register'");
 
@@ -598,7 +599,7 @@ try {
     check('Security headers and session cookie flags are set', static function () use ($base, $jar) {
         $fresh = $jar . '.fresh';
         @unlink($fresh);
-        $page = http($base, $fresh, 'GET', '/en');
+        $page = http($base, $fresh, 'GET', '/ar');
         @unlink($fresh);
         expect(($page['headers']['x-content-type-options'] ?? '') === 'nosniff', 'nosniff missing');
         expect(($page['headers']['x-frame-options'] ?? '') === 'SAMEORIGIN', 'frame options missing');

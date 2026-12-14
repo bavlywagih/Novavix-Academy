@@ -143,6 +143,15 @@ function h8PublicNoStore(array $response, string $label): void
     h8Expect(str_contains($robots, 'noindex'), $label . ' robots: ' . $robots);
 }
 
+function h8VisibleText(string $body): string
+{
+    $text = preg_replace('/<!--.*?-->/s', ' ', $body) ?? $body;
+    $text = preg_replace('/<(script|style)\b[^>]*>.*?<\/\1>/is', ' ', $text) ?? $text;
+    $text = preg_replace('/<[^>]+>/', ' ', $text) ?? $text;
+
+    return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+}
+
 function h8NoLeak(string $body, string $label): void
 {
     foreach (['SQLSTATE', 'PDOException', 'Stack trace', 'password_hash', 'session_version', 'verification_code'] as $needle) {
@@ -167,10 +176,10 @@ function h8Login(string $base, string $jar, string $email, string $password, str
 {
     @unlink($jar);
 
-    $form = h8Http($base, $jar, 'GET', '/en/login');
+    $form = h8Http($base, $jar, 'GET', '/ar/login');
     h8Expect($form['status'] === 200, 'login page ' . $form['status']);
 
-    $login = h8Http($base, $jar, 'POST', '/en/login', [
+    $login = h8Http($base, $jar, 'POST', '/ar/login', [
         '_token'   => h8Token($form['body'], 'login'),
         'email'    => $email,
         'password' => $password,
@@ -215,29 +224,29 @@ function h8Course(string $slug): array
 {
     DB::execute(
         'INSERT INTO nv_courses
-            (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+            (title_ar, slug, summary_ar, description_ar,
              level, duration, price, is_free, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
-            'كورس ' . $slug, 'Course ' . $slug, $slug,
-            'ملخص ' . $slug, 'Summary ' . $slug,
-            'وصف ' . $slug, 'Description ' . $slug,
+            'كورس ' . $slug, $slug,
+            'ملخص ' . $slug,
+            'وصف ' . $slug,
             'beginner', '2 hours', null, 1, 'published',
         ]
     );
     $courseId = DB::lastInsertId();
 
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order) VALUES (?, ?, ?, ?)',
-        [$courseId, 'القسم', 'Section', 0]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order, created_by, updated_by) VALUES (?, ?, ?, NULL, NULL)',
+        [$courseId, 'القسم', 0]
     );
     $sectionId = DB::lastInsertId();
 
     DB::execute(
         'INSERT INTO nv_course_lessons
-            (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible, is_free)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [$courseId, $sectionId, 'الدرس', 'The lesson', 'text', 600, 1, 1]
+            (course_id, section_id, title_ar, content_type, duration_seconds, is_visible, is_free, created_by, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
+        [$courseId, $sectionId, 'الدرس', 'text', 600, 1, 1]
     );
 
     return ['id' => $courseId, 'lesson' => DB::lastInsertId()];
@@ -310,10 +319,10 @@ try {
 
     // ------------------------------------------------------ student pages
 
-    h8Login($base, $studentJar, $emailBase . 'student@novavix.test', $password, '/en/student');
+    h8Login($base, $studentJar, $emailBase . 'student@novavix.test', $password, '/ar/student');
 
     h8Check('the student certificates page lists only the student own certificates', function () use ($base, $studentJar, $certA, $certB, $certC) {
-        $response = h8Http($base, $studentJar, 'GET', '/en/student/certificates');
+        $response = h8Http($base, $studentJar, 'GET', '/ar/student/certificates');
         h8Expect($response['status'] === 200, 'status ' . $response['status']);
         h8Private($response, 'student certificates');
         h8NoLeak($response['body'], 'student certificates');
@@ -321,8 +330,8 @@ try {
         h8Expect(str_contains($response['body'], (string) $certA['certificate_number']), 'certificate A missing');
         h8Expect(str_contains($response['body'], (string) $certB['certificate_number']), 'certificate B missing');
         h8Expect(!str_contains($response['body'], (string) $certC['certificate_number']), 'other student certificate leaked');
-        h8Expect(str_contains($response['body'], 'student/certificates/' . (int) $certA['id']), 'view link missing');
-        h8Expect(str_contains($response['body'], '?print=1'), 'print link missing');
+        h8Expect(str_contains($response['body'], 'student/certificates/' . (string) $certA['verification_code']), 'view link missing');
+        h8Expect(str_contains($response['body'], '/verify/' . (string) $certA['verification_code'] . '/print?auto=1'), 'print link missing');
         h8Expect(str_contains($response['body'], '/student/certificates'), 'student tab missing');
 
         return 'own rows only';
@@ -339,15 +348,15 @@ try {
     });
 
     h8Check('a student can open the printable certificate sheet', function () use ($base, $studentJar, $certA, $certB, $slugBase) {
-        $response = h8Http($base, $studentJar, 'GET', '/en/student/certificates/' . (int) $certA['id']);
+        $response = h8Http($base, $studentJar, 'GET', '/ar/student/certificates/' . (int) $certA['id']);
         h8Expect($response['status'] === 200, 'status ' . $response['status']);
         h8Private($response, 'certificate sheet');
         h8NoLeak($response['body'], 'certificate sheet');
 
-        h8Expect(str_contains($response['body'], 'Certificate of Completion'), 'title missing');
+        h8Expect(str_contains($response['body'], 'شهادة إتمام'), 'title missing');
         h8Expect(str_contains($response['body'], 'Mona Ali'), 'student name missing');
         h8Expect(str_contains($response['body'], (string) $certA['certificate_number']), 'number missing');
-        h8Expect(str_contains($response['body'], 'Course ' . $slugBase . 'alpha'), 'course title missing');
+        h8Expect(str_contains($response['body'], 'كورس ' . $slugBase . 'alpha'), 'course title missing');
         h8Expect(str_contains($response['body'], '/verify/' . (string) $certA['verification_code']), 'verification link missing');
         h8Expect(str_contains($response['body'], 'assets/css/certificate.css'), 'certificate stylesheet missing');
         h8Expect(str_contains($response['body'], 'data-certificate-print'), 'print button missing');
@@ -357,7 +366,7 @@ try {
     });
 
     h8Check('the print URL auto-opens the print dialog', function () use ($base, $studentJar, $certA) {
-        $response = h8Http($base, $studentJar, 'GET', '/en/student/certificates/' . (int) $certA['id'] . '?print=1');
+        $response = h8Http($base, $studentJar, 'GET', '/ar/student/certificates/' . (int) $certA['id'] . '?print=1');
         h8Expect($response['status'] === 200, 'status ' . $response['status']);
         h8Expect(str_contains($response['body'], 'data-auto-print="1"'), 'auto-print flag missing');
         h8Expect(str_contains($response['body'], 'assets/js/certificates.js'), 'print script missing');
@@ -366,12 +375,12 @@ try {
     });
 
     h8Check('another student cannot open someone else certificate', function () use ($base, $otherJar, $certA, $emailBase, $password) {
-        h8Login($base, $otherJar, $emailBase . 'other@novavix.test', $password, '/en/student');
+        h8Login($base, $otherJar, $emailBase . 'other@novavix.test', $password, '/ar/student');
 
-        $response = h8Http($base, $otherJar, 'GET', '/en/student/certificates/' . (int) $certA['id']);
+        $response = h8Http($base, $otherJar, 'GET', '/ar/student/certificates/' . (int) $certA['id']);
         h8Expect($response['status'] === 404, 'status ' . $response['status']);
 
-        $list = h8Http($base, $otherJar, 'GET', '/en/student/certificates');
+        $list = h8Http($base, $otherJar, 'GET', '/ar/student/certificates');
         h8Expect(!str_contains($list['body'], (string) $certA['certificate_number']), 'certificate leaked in list');
 
         return '404';
@@ -380,25 +389,30 @@ try {
     // ------------------------------------------------------ public verify
 
     h8Check('public verification works without a session and exposes no PII', function () use ($base, $guestJar, $certA) {
-        $response = h8Http($base, $guestJar, 'GET', '/en/verify/' . (string) $certA['verification_code']);
+        $response = h8Http($base, $guestJar, 'GET', '/ar/verify/' . (string) $certA['verification_code']);
         h8Expect($response['status'] === 200, 'status ' . $response['status']);
         h8PublicNoStore($response, 'verify');
         h8NoLeak($response['body'], 'verify');
 
-        h8Expect(str_contains($response['body'], 'Valid certificate'), 'valid title missing');
+        h8Expect(str_contains($response['body'], 'شهادة سارية'), 'valid title missing');
         h8Expect(str_contains($response['body'], 'Mona Ali'), 'student name missing');
         h8Expect(str_contains($response['body'], (string) $certA['certificate_number']), 'number missing');
         h8Expect(stripos($response['body'], '@novavix.test') === false, 'email leaked');
-        h8Expect(stripos($response['body'], 'phone') === false, 'phone leaked');
+        /* The old assertion searched raw HTML, so a stylesheet comment about
+           phone ergonomics counted as a leak. Only rendered text matters. */
+        $visible = h8VisibleText($response['body']);
+        h8Expect(stripos($visible, 'phone') === false, 'visible text mentions a phone field');
+        h8Expect(stripos($visible, 'الجوال') === false, 'visible text mentions الجوال');
+        h8Expect(!preg_match('/\b01[0-9]{8}\b/', $visible), 'visible text contains an Egyptian phone number');
 
         return 'valid';
     });
 
     h8Check('unknown verification codes show the generic invalid result', function () use ($base, $guestJar, $certA) {
-        $response = h8Http($base, $guestJar, 'GET', '/en/verify/' . str_repeat('a', 48));
+        $response = h8Http($base, $guestJar, 'GET', '/ar/verify/' . str_repeat('a', 48));
         h8Expect($response['status'] === 200, 'status ' . $response['status']);
         h8PublicNoStore($response, 'unknown verify');
-        h8Expect(str_contains($response['body'], 'Invalid certificate'), 'invalid title missing');
+        h8Expect(str_contains($response['body'], 'شهادة غير صالحة'), 'invalid title missing');
         h8Expect(!str_contains($response['body'], (string) $certA['certificate_number']), 'unknown code leaked data');
 
         return 'generic invalid';
@@ -406,10 +420,10 @@ try {
 
     // ------------------------------------------------------- admin manage
 
-    h8Login($base, $adminJar, $emailBase . 'admin@novavix.test', $password, '/en/account');
+    h8Login($base, $adminJar, $emailBase . 'admin@novavix.test', $password, '/ar/account');
 
     h8Check('the admin certificates page lists certificates privately', function () use ($base, $adminJar, $certA, $certB) {
-        $response = h8Http($base, $adminJar, 'GET', '/en/admin/certificates');
+        $response = h8Http($base, $adminJar, 'GET', '/ar/admin/certificates');
         h8Expect($response['status'] === 200, 'status ' . $response['status']);
         h8Private($response, 'admin certificates');
         h8NoLeak($response['body'], 'admin certificates');
@@ -425,7 +439,7 @@ try {
             $base,
             $adminJar,
             'GET',
-            '/en/admin/certificates/data?q=' . urlencode((string) $certB['certificate_number']),
+            '/ar/admin/certificates/data?q=' . urlencode((string) $certB['certificate_number']),
             null,
             ['Accept: application/json']
         );
@@ -443,7 +457,7 @@ try {
     });
 
     h8Check('admin detail returns the certificate and its status', function () use ($base, $adminJar, $certA) {
-        $response = h8Http($base, $adminJar, 'GET', '/en/admin/certificates/' . (int) $certA['id'] . '/data', null, ['Accept: application/json']);
+        $response = h8Http($base, $adminJar, 'GET', '/ar/admin/certificates/' . (int) $certA['id'] . '/data', null, ['Accept: application/json']);
         h8Expect($response['status'] === 200, 'status ' . $response['status']);
         h8Private($response, 'admin detail');
 
@@ -457,14 +471,14 @@ try {
     });
 
     h8Check('a student cannot reach the admin certificate API', function () use ($base, $studentJar) {
-        $response = h8Http($base, $studentJar, 'GET', '/en/admin/certificates/data', null, ['Accept: application/json']);
+        $response = h8Http($base, $studentJar, 'GET', '/ar/admin/certificates/data', null, ['Accept: application/json']);
         h8Expect(in_array($response['status'], [302, 403], true), 'status ' . $response['status']);
 
         return 'blocked (' . $response['status'] . ')';
     });
 
     h8Check('revoking without a CSRF token is rejected', function () use ($base, $adminJar, $certB) {
-        $response = h8Http($base, $adminJar, 'POST', '/en/admin/certificates/' . (int) $certB['id'] . '/revoke', [
+        $response = h8Http($base, $adminJar, 'POST', '/ar/admin/certificates/' . (int) $certB['id'] . '/revoke', [
             'reason' => 'No token',
         ], ['Accept: application/json']);
 
@@ -476,11 +490,11 @@ try {
     $adminToken = '';
 
     h8Check('an admin revokes a certificate with a reason', function () use ($base, $adminJar, $certB, &$adminToken) {
-        $page = h8Http($base, $adminJar, 'GET', '/en/admin/certificates');
+        $page = h8Http($base, $adminJar, 'GET', '/ar/admin/certificates');
         h8Expect($page['status'] === 200, 'page ' . $page['status']);
         $adminToken = h8Token($page['body'], 'admin certificates');
 
-        $response = h8Http($base, $adminJar, 'POST', '/en/admin/certificates/' . (int) $certB['id'] . '/revoke', [
+        $response = h8Http($base, $adminJar, 'POST', '/ar/admin/certificates/' . (int) $certB['id'] . '/revoke', [
             '_token' => $adminToken,
             'reason' => 'Issued during an HTTP test',
         ], ['Accept: application/json']);
@@ -503,23 +517,23 @@ try {
     });
 
     h8Check('a revoked certificate fails public verification', function () use ($base, $guestJar, $certB) {
-        $response = h8Http($base, $guestJar, 'GET', '/en/verify/' . (string) $certB['verification_code']);
+        $response = h8Http($base, $guestJar, 'GET', '/ar/verify/' . (string) $certB['verification_code']);
         h8Expect($response['status'] === 200, 'status ' . $response['status']);
         h8PublicNoStore($response, 'revoked verify');
-        h8Expect(str_contains($response['body'], 'Invalid certificate'), 'invalid title missing');
+        h8Expect(str_contains($response['body'], 'شهادة غير صالحة'), 'invalid title missing');
         h8Expect(!str_contains($response['body'], (string) $certB['certificate_number']), 'revoked certificate leaked data');
 
         return 'invalid';
     });
 
     h8Check('revoking twice and an empty reason are rejected', function () use ($base, $adminJar, $certB, &$adminToken) {
-        $again = h8Http($base, $adminJar, 'POST', '/en/admin/certificates/' . (int) $certB['id'] . '/revoke', [
+        $again = h8Http($base, $adminJar, 'POST', '/ar/admin/certificates/' . (int) $certB['id'] . '/revoke', [
             '_token' => $adminToken,
             'reason' => 'Second attempt',
         ], ['Accept: application/json']);
         h8Expect($again['status'] === 409, 'second revoke status ' . $again['status']);
 
-        $empty = h8Http($base, $adminJar, 'POST', '/en/admin/certificates/' . (int) $certB['id'] . '/revoke', [
+        $empty = h8Http($base, $adminJar, 'POST', '/ar/admin/certificates/' . (int) $certB['id'] . '/revoke', [
             '_token' => $adminToken,
             'reason' => ' x ',
         ], ['Accept: application/json']);
@@ -541,10 +555,10 @@ try {
     });
 
     h8Check('the student view of a revoked certificate is no longer available', function () use ($base, $studentJar, $certB) {
-        $response = h8Http($base, $studentJar, 'GET', '/en/student/certificates/' . (int) $certB['id']);
+        $response = h8Http($base, $studentJar, 'GET', '/ar/student/certificates/' . (int) $certB['id']);
         h8Expect($response['status'] === 404, 'status ' . $response['status']);
 
-        $list = h8Http($base, $studentJar, 'GET', '/en/student/certificates');
+        $list = h8Http($base, $studentJar, 'GET', '/ar/student/certificates');
         h8Expect(str_contains($list['body'], 'is-revoked'), 'revoked badge missing on the list');
 
         return '404 + revoked badge';

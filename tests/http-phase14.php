@@ -153,7 +153,7 @@ function p14hToken(string $body, string $label = 'page'): string
     throw new RuntimeException($label . ' CSRF token not found');
 }
 
-function p14hLogin(string $base, string $jar, string $email, string $password, string $locale = 'en'): void
+function p14hLogin(string $base, string $jar, string $email, string $password, string $locale = 'ar'): void
 {
     @unlink($jar);
 
@@ -205,20 +205,20 @@ function p14hCourse(string $slug, int $instructorId): array
 {
     DB::execute(
         'INSERT INTO nv_courses
-            (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+            (title_ar, slug, summary_ar, description_ar,
              level, duration, price, is_free, status, instructor_id, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
-            'دورة ' . $slug, 'HTTP Course ' . $slug, $slug,
-            'ملخص', 'Summary', 'وصف', 'Description',
+            'دورة ' . $slug, $slug,
+            'ملخص', 'وصف',
             'beginner', '2 hours', null, 1, 'published', $instructorId, $instructorId,
         ]
     );
     $courseId = DB::lastInsertId();
 
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order) VALUES (?, ?, ?, ?)',
-        [$courseId, 'القسم', 'Section', 0]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order) VALUES (?, ?, ?)',
+        [$courseId, 'القسم', 0]
     );
     $sectionId = DB::lastInsertId();
 
@@ -226,9 +226,9 @@ function p14hCourse(string $slug, int $instructorId): array
     for ($i = 1; $i <= 2; $i++) {
         DB::execute(
             'INSERT INTO nv_course_lessons
-                (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible, is_free)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [$courseId, $sectionId, 'درس ' . $i, 'Lesson ' . $i . ' ' . $slug, 'text', 600, 1, 1]
+                (course_id, section_id, title_ar, content_type, duration_seconds, is_visible, is_free)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [$courseId, $sectionId, 'درس ' . $i, 'text', 600, 1, 1]
         );
         $lessons[] = DB::lastInsertId();
     }
@@ -264,13 +264,13 @@ try {
     p14hCheck('public search page and JSON feed return real results', function () use ($base, $slug) {
         $jar = p14hJar('guest-search');
 
-        $page = p14hHttp($base, $jar, 'GET', '/en/search?q=' . rawurlencode('HTTP Course ' . $slug));
+        $page = p14hHttp($base, $jar, 'GET', '/ar/search?q=' . rawurlencode('دورة ' . $slug));
         p14hExpect($page['status'] === 200, 'search page ' . $page['status']);
         p14hNoLeak($page['body'], 'search page');
         p14hExpect(str_contains($page['body'], 'data-search-endpoint'), 'search endpoint marker missing');
-        p14hExpect(str_contains($page['body'], 'HTTP Course ' . $slug), 'fixture course missing from results');
+        p14hExpect(str_contains($page['body'], 'دورة ' . $slug), 'fixture course missing from results');
 
-        $feed = p14hHttp($base, $jar, 'GET', '/en/search/data?q=' . rawurlencode('HTTP Course ' . $slug), null, [
+        $feed = p14hHttp($base, $jar, 'GET', '/ar/search/data?q=' . rawurlencode('دورة ' . $slug), null, [
             'Accept: application/json',
             'X-Requested-With: XMLHttpRequest',
         ]);
@@ -278,7 +278,7 @@ try {
         $json = p14hJson($feed, 'search feed');
         p14hExpect(($json['ok'] ?? false) === true, 'search feed ok false');
         p14hExpect((int) ($json['data']['count'] ?? 0) >= 1, 'search feed count ' . ($json['data']['count'] ?? 0));
-        p14hExpect(str_contains((string) ($json['data']['html'] ?? ''), 'HTTP Course ' . $slug), 'feed html missing course');
+        p14hExpect(str_contains((string) ($json['data']['html'] ?? ''), 'دورة ' . $slug), 'feed html missing course');
         p14hNoLeak((string) ($json['data']['html'] ?? ''), 'search feed');
 
         return '200 + JSON';
@@ -287,12 +287,12 @@ try {
     p14hCheck('search escapes script input and handles empty queries', function () use ($base) {
         $jar = p14hJar('guest-search-xss');
 
-        $xss = p14hHttp($base, $jar, 'GET', '/en/search?q=' . rawurlencode('<script>alert(1)</script>'));
+        $xss = p14hHttp($base, $jar, 'GET', '/ar/search?q=' . rawurlencode('<script>alert(1)</script>'));
         p14hExpect($xss['status'] === 200, 'xss search ' . $xss['status']);
         p14hExpect(str_contains($xss['body'], '<script>alert(1)</script>') === false, 'query rendered raw');
         p14hExpect(stripos($xss['body'], '&lt;script&gt;') !== false, 'escaped query missing');
 
-        $empty = p14hHttp($base, $jar, 'GET', '/en/search');
+        $empty = p14hHttp($base, $jar, 'GET', '/ar/search');
         p14hExpect($empty['status'] === 200, 'empty search ' . $empty['status']);
         p14hNoLeak($empty['body'], 'empty search');
 
@@ -304,11 +304,11 @@ try {
     p14hCheck('public instructor profile shows published work but no private data', function () use ($base, $tutor, $slug) {
         $jar = p14hJar('guest-instructor');
 
-        $page = p14hHttp($base, $jar, 'GET', '/en/instructors/' . $tutor);
+        $page = p14hHttp($base, $jar, 'GET', '/ar/instructors/' . $tutor);
         p14hExpect($page['status'] === 200, 'instructor page ' . $page['status']);
         p14hNoLeak($page['body'], 'instructor page');
         p14hExpect(str_contains($page['body'], 'Hala'), 'instructor name missing');
-        p14hExpect(str_contains($page['body'], 'HTTP Course ' . $slug), 'published course missing');
+        p14hExpect(str_contains($page['body'], 'دورة ' . $slug), 'published course missing');
         p14hExpect(strpos($page['body'], '@novavix.test') === false, 'instructor email leaked');
 
         return '200 public';
@@ -320,12 +320,12 @@ try {
         $jar = p14hJar('guest-gates');
 
         foreach ([
-            '/en/student/workspace',
-            '/en/student/notifications',
-            '/en/student/achievements',
-            '/en/student/goals',
-            '/en/instructor',
-            '/en/admin/analytics',
+            '/ar/student/workspace',
+            '/ar/student/notifications',
+            '/ar/student/achievements',
+            '/ar/student/goals',
+            '/ar/instructor',
+            '/ar/admin/analytics',
         ] as $path) {
             $response = p14hHttp($base, $jar, 'GET', $path);
             p14hExpect(
@@ -344,10 +344,10 @@ try {
         p14hLogin($base, $jar, $emailBase . 'student@novavix.test', $password);
 
         foreach ([
-            '/en/student/workspace'      => 'id="bookmarks"',
-            '/en/student/notifications'  => 'notifications',
-            '/en/student/achievements'   => 'achievements',
-            '/en/student/goals'          => 'weekly_minutes',
+            '/ar/student/workspace'      => 'id="bookmarks"',
+            '/ar/student/notifications'  => 'notifications',
+            '/ar/student/achievements'   => 'achievements',
+            '/ar/student/goals'          => 'weekly_minutes',
         ] as $path => $marker) {
             $page = p14hHttp($base, $jar, 'GET', $path);
             p14hExpect($page['status'] === 200, $path . ' status ' . $page['status']);
@@ -364,11 +364,11 @@ try {
         $jar = p14hJar('student-player');
         p14hLogin($base, $jar, $emailBase . 'student@novavix.test', $password);
 
-        $page = p14hHttp($base, $jar, 'GET', '/en/courses/' . $slug . '/lesson/' . $lessonId);
+        $page = p14hHttp($base, $jar, 'GET', '/ar/courses/' . $slug . '/lesson/' . $lessonId);
         p14hExpect($page['status'] === 200, 'player ' . $page['status']);
         p14hNoLeak($page['body'], 'player');
         p14hExpect(str_contains($page['body'], 'data-bookmark-form'), 'bookmark form missing');
-        p14hExpect(str_contains($page['body'], 'Bookmark lesson'), 'bookmark label missing');
+        p14hExpect(str_contains($page['body'], 'حفظ الدرس في العلامات'), 'bookmark label missing');
 
         return 'toggle rendered';
     });
@@ -380,19 +380,19 @@ try {
         $jar = p14hJar('student-bookmark');
         p14hLogin($base, $jar, $emailBase . 'student@novavix.test', $password);
 
-        $player = p14hHttp($base, $jar, 'GET', '/en/courses/' . $slug . '/lesson/' . $lessonId);
+        $player = p14hHttp($base, $jar, 'GET', '/ar/courses/' . $slug . '/lesson/' . $lessonId);
         $token  = p14hToken($player['body'], 'player');
 
-        $on = p14hHttp($base, $jar, 'POST', '/en/student/workspace/bookmarks', [
+        $on = p14hHttp($base, $jar, 'POST', '/ar/student/workspace/bookmarks', [
             '_token' => $token, 'lesson_id' => $lessonId,
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
         p14hExpect($on['status'] === 200, 'bookmark on ' . $on['status']);
         p14hExpect((p14hJson($on, 'bookmark on')['bookmarked'] ?? null) === true, 'bookmark on false');
 
-        $onPage = p14hHttp($base, $jar, 'GET', '/en/courses/' . $slug . '/lesson/' . $lessonId);
-        p14hExpect(str_contains($onPage['body'], 'Remove bookmark'), 'active label missing after bookmark');
+        $onPage = p14hHttp($base, $jar, 'GET', '/ar/courses/' . $slug . '/lesson/' . $lessonId);
+        p14hExpect(str_contains($onPage['body'], 'إزالة من العلامات'), 'active label missing after bookmark');
 
-        $off = p14hHttp($base, $jar, 'POST', '/en/student/workspace/bookmarks', [
+        $off = p14hHttp($base, $jar, 'POST', '/ar/student/workspace/bookmarks', [
             '_token' => $token, 'lesson_id' => $lessonId,
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
         p14hExpect($off['status'] === 200, 'bookmark off ' . $off['status']);
@@ -401,9 +401,9 @@ try {
         // Non-enrolled student gets a 422 and no row.
         $jarOut = p14hJar('outsider-bookmark');
         p14hLogin($base, $jarOut, $emailBase . 'outsider@novavix.test', $password);
-        $outsiderPage = p14hHttp($base, $jarOut, 'GET', '/en/courses/' . $slug . '/lesson/' . $lessonId);
+        $outsiderPage = p14hHttp($base, $jarOut, 'GET', '/ar/courses/' . $slug . '/lesson/' . $lessonId);
         $outsiderToken = p14hToken($outsiderPage['body'], 'outsider player');
-        $denied = p14hHttp($base, $jarOut, 'POST', '/en/student/workspace/bookmarks', [
+        $denied = p14hHttp($base, $jarOut, 'POST', '/ar/student/workspace/bookmarks', [
             '_token' => $outsiderToken, 'lesson_id' => $lessonId,
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
         p14hExpect($denied['status'] === 422, 'outsider bookmark ' . $denied['status']);
@@ -425,21 +425,21 @@ try {
         $jar = p14hJar('student-review');
         p14hLogin($base, $jar, $emailBase . 'student@novavix.test', $password);
 
-        $page  = p14hHttp($base, $jar, 'GET', '/en/courses/' . $slug);
+        $page  = p14hHttp($base, $jar, 'GET', '/ar/courses/' . $slug);
         $token = p14hToken($page['body'], 'course page');
 
         $body = '<script>alert(1)</script> Really useful';
-        $post = p14hHttp($base, $jar, 'POST', '/en/courses/' . $slug . '/reviews', [
+        $post = p14hHttp($base, $jar, 'POST', '/ar/courses/' . $slug . '/reviews', [
             '_token' => $token, 'rating' => 5, 'body' => $body,
         ]);
         p14hExpect($post['status'] === 302, 'review post ' . $post['status']);
 
-        $after = p14hHttp($base, $jar, 'GET', '/en/courses/' . $slug);
+        $after = p14hHttp($base, $jar, 'GET', '/ar/courses/' . $slug);
         p14hExpect($after['status'] === 200, 'course after review ' . $after['status']);
         p14hExpect(str_contains($after['body'], '<script>alert(1)</script>') === false, 'review body rendered raw');
         p14hExpect(str_contains($after['body'], '&lt;script&gt;alert(1)&lt;/script&gt;'), 'escaped review body missing');
 
-        $update = p14hHttp($base, $jar, 'POST', '/en/courses/' . $slug . '/reviews', [
+        $update = p14hHttp($base, $jar, 'POST', '/ar/courses/' . $slug . '/reviews', [
             '_token' => $token, 'rating' => 4, 'body' => 'Updated opinion',
         ]);
         p14hExpect($update['status'] === 302, 'review update ' . $update['status']);
@@ -457,10 +457,10 @@ try {
         $jar = p14hJar('outsider-review');
         p14hLogin($base, $jar, $emailBase . 'outsider@novavix.test', $password);
 
-        $page  = p14hHttp($base, $jar, 'GET', '/en/courses/' . $slug);
+        $page  = p14hHttp($base, $jar, 'GET', '/ar/courses/' . $slug);
         $token = p14hToken($page['body'], 'course page');
 
-        $post = p14hHttp($base, $jar, 'POST', '/en/courses/' . $slug . '/reviews', [
+        $post = p14hHttp($base, $jar, 'POST', '/ar/courses/' . $slug . '/reviews', [
             '_token' => $token, 'rating' => 5, 'body' => 'Not enrolled',
         ]);
         p14hExpect($post['status'] === 302, 'outsider review ' . $post['status']);
@@ -485,11 +485,11 @@ try {
         $jar = p14hJar('student-ask');
         p14hLogin($base, $jar, $emailBase . 'student@novavix.test', $password);
 
-        $page  = p14hHttp($base, $jar, 'GET', '/en/courses/' . $slug);
+        $page  = p14hHttp($base, $jar, 'GET', '/ar/courses/' . $slug);
         $token = p14hToken($page['body'], 'course page');
 
         $askBody = '<b>How</b> does the second lesson work exactly?';
-        $ask = p14hHttp($base, $jar, 'POST', '/en/courses/' . $slug . '/questions', [
+        $ask = p14hHttp($base, $jar, 'POST', '/ar/courses/' . $slug . '/questions', [
             '_token' => $token, 'lesson_id' => $lessonId, 'body' => $askBody,
         ]);
         p14hExpect($ask['status'] === 302, 'ask ' . $ask['status']);
@@ -500,12 +500,12 @@ try {
         p14hExpect($row !== null, 'question row missing');
         $questionId = (int) $row['id'];
 
-        $after = p14hHttp($base, $jar, 'GET', '/en/courses/' . $slug);
+        $after = p14hHttp($base, $jar, 'GET', '/ar/courses/' . $slug);
         p14hExpect(str_contains($after['body'], '<b>How</b>') === false, 'question rendered raw');
         p14hExpect(stripos($after['body'], '&lt;b&gt;How&lt;/b&gt;') !== false, 'escaped question missing');
 
         // The student cannot answer their own question.
-        $denied = p14hHttp($base, $jar, 'POST', '/en/questions/' . $questionId . '/answer', [
+        $denied = p14hHttp($base, $jar, 'POST', '/ar/questions/' . $questionId . '/answer', [
             '_token' => $token, 'body' => 'Self answer attempt',
         ]);
         p14hExpect($denied['status'] === 302, 'self answer ' . $denied['status']);
@@ -522,30 +522,27 @@ try {
     ) {
         $studentJar = p14hJar('student-instructor');
         p14hLogin($base, $studentJar, $emailBase . 'student@novavix.test', $password);
-        $denied = p14hHttp($base, $studentJar, 'GET', '/en/instructor');
+        $denied = p14hHttp($base, $studentJar, 'GET', '/ar/instructor');
         p14hExpect($denied['status'] === 403, 'student instructor dashboard ' . $denied['status']);
 
         $jar = p14hJar('instructor');
         p14hLogin($base, $jar, $emailBase . 'tutor@novavix.test', $password);
 
-        $dash = p14hHttp($base, $jar, 'GET', '/en/instructor');
+        $dash = p14hHttp($base, $jar, 'GET', '/ar/instructor');
         p14hExpect($dash['status'] === 200, 'dashboard ' . $dash['status']);
         p14hPrivate($dash, 'dashboard');
         p14hNoLeak($dash['body'], 'dashboard');
-        p14hExpect(str_contains($dash['body'], 'HTTP Course ' . $slug), 'own course missing from dashboard');
+        p14hExpect(str_contains($dash['body'], 'دورة ' . $slug), 'own course missing from dashboard');
 
-        $profile = p14hHttp($base, $jar, 'GET', '/en/instructor/profile');
+        $profile = p14hHttp($base, $jar, 'GET', '/ar/instructor/profile');
         p14hExpect($profile['status'] === 200, 'profile ' . $profile['status']);
         $token = p14hToken($profile['body'], 'profile');
 
-        $save = p14hHttp($base, $jar, 'POST', '/en/instructor/profile', [
+        $save = p14hHttp($base, $jar, 'POST', '/ar/instructor/profile', [
             '_token'      => $token,
             'headline_ar' => 'مدرّب تطوير',
-            'headline_en' => 'Development coach',
             'specialties_ar' => 'PHP',
-            'specialties_en' => 'PHP',
             'experience_ar'  => 'خبرة عشر سنوات',
-            'experience_en'  => 'Ten years of experience',
         ]);
         p14hExpect($save['status'] === 302, 'profile save ' . $save['status']);
 
@@ -560,10 +557,10 @@ try {
         $jar = p14hJar('instructor-answer');
         p14hLogin($base, $jar, $emailBase . 'tutor@novavix.test', $password);
 
-        $coursePage = p14hHttp($base, $jar, 'GET', '/en/courses/' . $slug);
+        $coursePage = p14hHttp($base, $jar, 'GET', '/ar/courses/' . $slug);
         $token      = p14hToken($coursePage['body'], 'course page');
 
-        $answer = p14hHttp($base, $jar, 'POST', '/en/questions/' . $questionId . '/answer', [
+        $answer = p14hHttp($base, $jar, 'POST', '/ar/questions/' . $questionId . '/answer', [
             '_token' => $token, 'body' => 'Start with the second section.',
         ]);
         p14hExpect($answer['status'] === 302, 'answer ' . $answer['status']);
@@ -571,13 +568,11 @@ try {
         $status = (string) DB::scalar('SELECT status FROM nv_course_questions WHERE id = ?', [$questionId]);
         p14hExpect($status === 'answered', 'question status ' . $status);
 
-        $ann = p14hHttp($base, $jar, 'POST', '/en/instructor/courses/' . $course['id'] . '/announcements', [
+        $ann = p14hHttp($base, $jar, 'POST', '/ar/instructor/courses/' . $course['id'] . '/announcements', [
             '_token'                 => $token,
             'announcement'           => [
                 'title_ar'     => 'إعلان هام',
-                'title_en'     => 'Important announcement',
                 'body_ar'      => 'نص الإعلان',
-                'body_en'      => 'Body text',
                 'is_published' => 1,
                 'is_pinned'    => 1,
             ],
@@ -593,12 +588,12 @@ try {
         $jar = p14hJar('student-sees');
         p14hLogin($base, $jar, $emailBase . 'student@novavix.test', $password);
 
-        $coursePage = p14hHttp($base, $jar, 'GET', '/en/courses/' . $slug);
+        $coursePage = p14hHttp($base, $jar, 'GET', '/ar/courses/' . $slug);
         p14hExpect($coursePage['status'] === 200, 'course ' . $coursePage['status']);
-        p14hExpect(str_contains($coursePage['body'], 'Important announcement'), 'announcement not visible');
+        p14hExpect(str_contains($coursePage['body'], 'إعلان هام'), 'announcement not visible');
         p14hExpect(str_contains($coursePage['body'], 'Start with the second section.'), 'answer not visible');
 
-        $notifications = p14hHttp($base, $jar, 'GET', '/en/student/notifications');
+        $notifications = p14hHttp($base, $jar, 'GET', '/ar/student/notifications');
         p14hExpect($notifications['status'] === 200, 'notifications ' . $notifications['status']);
         p14hNoLeak($notifications['body'], 'notifications');
 
@@ -619,7 +614,7 @@ try {
     ) {
         $studentJar = p14hJar('student-admin');
         p14hLogin($base, $studentJar, $emailBase . 'student@novavix.test', $password);
-        foreach (['/en/admin/analytics', '/en/admin/reviews', '/en/admin/questions'] as $path) {
+        foreach (['/ar/admin/analytics', '/ar/admin/reviews', '/ar/admin/questions'] as $path) {
             $response = p14hHttp($base, $studentJar, 'GET', $path);
             p14hExpect($response['status'] === 403, $path . ' for student ' . $response['status']);
         }
@@ -627,7 +622,7 @@ try {
         $jar = p14hJar('admin-growth');
         p14hLogin($base, $jar, $emailBase . 'admin@novavix.test', $password);
 
-        foreach (['/en/admin/analytics', '/en/admin/reviews', '/en/admin/questions'] as $path) {
+        foreach (['/ar/admin/analytics', '/ar/admin/reviews', '/ar/admin/questions'] as $path) {
             $page = p14hHttp($base, $jar, 'GET', $path);
             p14hExpect($page['status'] === 200, $path . ' status ' . $page['status']);
             p14hPrivate($page, $path);
@@ -641,10 +636,10 @@ try {
         );
         p14hExpect($reviewId > 0, 'review fixture missing');
 
-        $list  = p14hHttp($base, $jar, 'GET', '/en/admin/reviews');
+        $list  = p14hHttp($base, $jar, 'GET', '/ar/admin/reviews');
         $token = p14hToken($list['body'], 'admin reviews');
 
-        $hide = p14hHttp($base, $jar, 'POST', '/en/admin/reviews/' . $reviewId . '/status', [
+        $hide = p14hHttp($base, $jar, 'POST', '/ar/admin/reviews/' . $reviewId . '/status', [
             '_token' => $token, 'status' => 'hidden',
         ]);
         p14hExpect($hide['status'] === 302, 'hide review ' . $hide['status']);

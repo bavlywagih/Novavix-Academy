@@ -103,7 +103,7 @@ function oauthLogHttp(string $base, string $jar, string $path): array
 try {
     // Establish a real browser-like session, then seed the pending OAuth state
     // into that same session file from CLI. The callback itself is HTTP.
-    $login = oauthLogHttp($base, $jar, '/en/login');
+    $login = oauthLogHttp($base, $jar, '/ar/login');
     oauthLogExpect($login['status'] === 200, 'login page status ' . $login['status']);
 
     $cookieHeader = (string) ($login['headers']['set-cookie'] ?? '');
@@ -148,14 +148,14 @@ try {
         'client_secret' => $secret,
     ], '', '&', PHP_QUERY_RFC3986);
 
-    $callback = oauthLogHttp($base, $jar, '/en/auth/google/callback?' . $query);
+    $callback = oauthLogHttp($base, $jar, '/ar/auth/google/callback?' . $query);
 
     oauthLogCheck('Real HTTP OAuth callback reaches the authenticated route safely', static function () use ($callback): string {
         oauthLogExpect($callback['status'] === 302, 'callback status ' . $callback['status']);
         $location = (string) ($callback['headers']['location'] ?? '');
-        oauthLogExpect(str_ends_with($location, '/en/login'), 'callback location ' . $location);
+        oauthLogExpect(str_ends_with($location, '/ar/login'), 'callback location ' . $location);
 
-        return '302 -> /en/login';
+        return '302 -> /ar/login';
     });
 
     $logContents = '';
@@ -208,7 +208,7 @@ try {
         $uri = (string) ($event['uri'] ?? '');
         oauthLogExpect($uri !== '', 'uri empty');
         oauthLogExpect(!str_contains($uri, '?') && !str_contains($uri, '#'), 'query/fragment in uri: ' . $uri);
-        oauthLogExpect(str_contains($uri, '/en/auth/google/callback'), 'callback path missing: ' . $uri);
+        oauthLogExpect(str_contains($uri, '/ar/auth/google/callback'), 'callback path missing: ' . $uri);
 
         return $uri;
     });

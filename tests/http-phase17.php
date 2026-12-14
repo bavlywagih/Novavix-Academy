@@ -110,7 +110,7 @@ function p17hToken(string $body, string $label = 'page'): string
     throw new RuntimeException($label . ' CSRF token not found');
 }
 
-function p17hLogin(string $base, string $jar, string $email, string $password, string $locale = 'en'): void
+function p17hLogin(string $base, string $jar, string $email, string $password, string $locale = 'ar'): void
 {
     @unlink($jar);
 
@@ -172,10 +172,10 @@ function p17hCourse(string $slug, string $title, int $instructorId, int $actorId
 {
     DB::execute(
         'INSERT INTO nv_courses
-            (title_ar, title_en, slug, summary_ar, summary_en, level, duration,
+            (title_ar, slug, summary_ar, level, duration,
              price, status, instructor_id, created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [$title . ' AR', $title . ' EN', $slug, 'ملخص', 'Summary', 'beginner', '1 hour', 0, 'published', $instructorId, $actorId, $actorId]
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [$title, $slug, 'ملخص', 'beginner', '1 hour', 0, 'published', $instructorId, $actorId, $actorId]
     );
 
     return DB::lastInsertId();
@@ -184,18 +184,18 @@ function p17hCourse(string $slug, string $title, int $instructorId, int $actorId
 function p17hLesson(int $courseId, int $actorId, string $title): int
 {
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order, created_by, updated_by)
-         VALUES (?, ?, ?, 10, ?, ?)',
-        [$courseId, $title, $title, $actorId, $actorId]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order, created_by, updated_by)
+         VALUES (?, ?, 10, ?, ?)',
+        [$courseId, $title, $actorId, $actorId]
     );
     $sectionId = DB::lastInsertId();
 
     DB::execute(
         'INSERT INTO nv_course_lessons
-            (course_id, section_id, title_ar, title_en, content, content_type,
+            (course_id, section_id, title_ar, content, content_type,
              sort_order, is_free, is_visible, created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, 10, 0, 1, ?, ?)',
-        [$courseId, $sectionId, $title, $title, 'Lesson body', 'text', $actorId, $actorId]
+         VALUES (?, ?, ?, ?, ?, 10, 0, 1, ?, ?)',
+        [$courseId, $sectionId, $title, 'محتوى الدرس', 'text', $actorId, $actorId]
     );
 
     return DB::lastInsertId();
@@ -215,12 +215,12 @@ try {
     $studentBId    = p17hUser('student', $prefix . '.studentb@novavix.test', 'StudentB', $hash);
     $outsiderId    = p17hUser('student', $prefix . '.outsider@novavix.test', 'Outsider', $hash);
 
-    $courseAId = p17hCourse($slugBase . '-a', 'Phase17 Course A', $instructorAId, $adminId);
-    $courseBId = p17hCourse($slugBase . '-b', 'Phase17 Course B', $instructorBId, $adminId);
+    $courseAId = p17hCourse($slugBase . '-a', 'كورس أ المرحلة 17', $instructorAId, $adminId);
+    $courseBId = p17hCourse($slugBase . '-b', 'كورس ب المرحلة 17', $instructorBId, $adminId);
 
-    $lesson1 = p17hLesson($courseAId, $adminId, 'Phase17 Lesson 1');
-    p17hLesson($courseAId, $adminId, 'Phase17 Lesson 2');
-    p17hLesson($courseBId, $adminId, 'Phase17 B Lesson 1');
+    $lesson1 = p17hLesson($courseAId, $adminId, 'درس أ الأول');
+    p17hLesson($courseAId, $adminId, 'درس أ الثاني');
+    p17hLesson($courseBId, $adminId, 'درس ب الأول');
 
     foreach ([[$studentAId, $courseAId], [$studentBId, $courseAId], [$studentAId, $courseBId]] as [$uid, $cid]) {
         DB::execute(
@@ -246,9 +246,7 @@ try {
     $created = Assignments::create($adminId, [
         'course_id'       => (string) $courseAId,
         'title_ar'        => 'واجب تم تصحيحه',
-        'title_en'        => 'Graded assignment',
         'instructions_ar' => 'سلّم ملفًا.',
-        'instructions_en' => 'Submit a file.',
         'max_score'       => '100',
         'due_at'          => date('d/m/Y H:i', strtotime('+2 days')),
         'is_published'    => '1',
@@ -268,9 +266,7 @@ try {
     $created = Assignments::create($adminId, [
         'course_id'       => (string) $courseAId,
         'title_ar'        => 'واجب قادم',
-        'title_en'        => 'Upcoming assignment',
         'instructions_ar' => 'سلّم لاحقًا.',
-        'instructions_en' => 'Submit later.',
         'max_score'       => '50',
         'due_at'          => date('d/m/Y H:i', strtotime('+5 days')),
         'is_published'    => '1',
@@ -292,46 +288,46 @@ try {
         $gradedAssignmentId
     ) {
         $jar = p17hJar('student');
-        p17hLogin($base, $jar, $prefix . '.studenta@novavix.test', $password, 'en');
+        p17hLogin($base, $jar, $prefix . '.studenta@novavix.test', $password, 'ar');
 
-        $response = p17hHttp($base, $jar, 'GET', '/en/student');
+        $response = p17hHttp($base, $jar, 'GET', '/ar/student');
         p17hExpect($response['status'] === 200, 'dashboard status ' . $response['status']);
         p17hPrivate($response, 'student dashboard');
         p17hNoLeak($response['body'], 'student dashboard');
 
         foreach ([
-            'Upcoming assignments',
-            'Upcoming assignment',
-            'Latest grades',
-            'Graded assignment',
+            'الواجبات القادمة',
+            'واجب قادم',
+            'أحدث الدرجات',
+            'واجب تم تصحيحه',
             '88 / 100',
-            'Notifications',
-            'New assignment in',
-            'was graded',
+            'الإشعارات',
+            'واجب جديد في',
+            'تم تصحيح',
         ] as $needle) {
             p17hExpect(str_contains($response['body'], $needle), 'dashboard missing: ' . $needle);
         }
 
         p17hExpect(
-            str_contains($response['body'], 'href="' . $base . '/en/student/assignments#assignment-' . $gradedAssignmentId . '"'),
+            str_contains($response['body'], 'href="' . $base . '/ar/student/assignments#assignment-' . $gradedAssignmentId . '"'),
             'graded assignment link is wrong'
         );
 
-        $notifications = p17hHttp($base, $jar, 'GET', '/en/student/notifications');
+        $notifications = p17hHttp($base, $jar, 'GET', '/ar/student/notifications');
         p17hExpect($notifications['status'] === 200, 'notifications status ' . $notifications['status']);
-        p17hExpect(str_contains($notifications['body'], 'New assignment in'), 'assignment notification missing');
-        p17hExpect(str_contains($notifications['body'], 'was graded'), 'grade notification missing');
+        p17hExpect(str_contains($notifications['body'], 'واجب جديد في'), 'assignment notification missing');
+        p17hExpect(str_contains($notifications['body'], 'تم تصحيح'), 'grade notification missing');
         p17hExpect(
-            !str_contains($notifications['body'], $base . '/en/' . $base),
+            !str_contains($notifications['body'], $base . '/ar/' . $base),
             'notification URL is double-prefixed'
         );
         p17hExpect(
-            str_contains($notifications['body'], $base . '/en/student/assignments#assignment-' . $gradedAssignmentId),
+            str_contains($notifications['body'], $base . '/ar/student/assignments#assignment-' . $gradedAssignmentId),
             'notification link did not take the reader locale'
         );
         p17hExpect(
-            !str_contains($notifications['body'], $base . '/ar/student/assignments#assignment-' . $gradedAssignmentId),
-            'notification link still uses the creator locale'
+            !str_contains($notifications['body'], $base . '/en/'),
+            'notification link still uses an English URL'
         );
 
         return 'upcoming + grade + 3 unread';
@@ -344,7 +340,7 @@ try {
         $studentAId
     ) {
         $jar = p17hJar('student-read');
-        p17hLogin($base, $jar, $prefix . '.studenta@novavix.test', $password, 'en');
+        p17hLogin($base, $jar, $prefix . '.studenta@novavix.test', $password, 'ar');
         $before = (int) DB::scalar(
             'SELECT COUNT(*) FROM nv_notifications WHERE user_id = ? AND read_at IS NULL',
             [$studentAId]
@@ -355,9 +351,9 @@ try {
             'SELECT id FROM nv_notifications WHERE user_id = ? AND read_at IS NULL ORDER BY id DESC LIMIT 1',
             [$studentAId]
         );
-        $page = p17hHttp($base, $jar, 'GET', '/en/student/notifications');
+        $page = p17hHttp($base, $jar, 'GET', '/ar/student/notifications');
         $token = p17hToken($page['body'], 'notifications');
-        $mark = p17hHttp($base, $jar, 'POST', '/en/student/notifications/' . $notificationId . '/read', [
+        $mark = p17hHttp($base, $jar, 'POST', '/ar/student/notifications/' . $notificationId . '/read', [
             '_token' => $token,
         ]);
         p17hExpect($mark['status'] === 302, 'mark-read status ' . $mark['status']);
@@ -385,13 +381,13 @@ try {
         p17hExpect($otherId > 0, 'student B has no notification fixture');
 
         $jar = p17hJar('student-tamper');
-        p17hLogin($base, $jar, $prefix . '.studenta@novavix.test', $password, 'en');
-        $token = p17hToken(p17hHttp($base, $jar, 'GET', '/en/student/notifications')['body'], 'tamper');
+        p17hLogin($base, $jar, $prefix . '.studenta@novavix.test', $password, 'ar');
+        $token = p17hToken(p17hHttp($base, $jar, 'GET', '/ar/student/notifications')['body'], 'tamper');
 
-        $read = p17hHttp($base, $jar, 'POST', '/en/student/notifications/' . $otherId . '/read', ['_token' => $token]);
+        $read = p17hHttp($base, $jar, 'POST', '/ar/student/notifications/' . $otherId . '/read', ['_token' => $token]);
         p17hExpect($read['status'] === 302, 'tamper read status ' . $read['status']);
 
-        $delete = p17hHttp($base, $jar, 'POST', '/en/student/notifications/' . $otherId . '/delete', ['_token' => $token]);
+        $delete = p17hHttp($base, $jar, 'POST', '/ar/student/notifications/' . $otherId . '/delete', ['_token' => $token]);
         p17hExpect($delete['status'] === 302, 'tamper delete status ' . $delete['status']);
 
         $stillThere = (int) DB::scalar(
@@ -410,40 +406,40 @@ try {
         $studentAId
     ) {
         $jar = p17hJar('instructor');
-        p17hLogin($base, $jar, $prefix . '.insta@novavix.test', $password, 'en');
+        p17hLogin($base, $jar, $prefix . '.insta@novavix.test', $password, 'ar');
 
-        $response = p17hHttp($base, $jar, 'GET', '/en/instructor');
+        $response = p17hHttp($base, $jar, 'GET', '/ar/instructor');
         p17hExpect($response['status'] === 200, 'instructor status ' . $response['status']);
         p17hPrivate($response, 'instructor dashboard');
         p17hNoLeak($response['body'], 'instructor dashboard');
 
         foreach ([
-            'Learning progress insights',
-            'Most advanced students',
-            'Students behind on content',
-            'Assignments awaiting grading',
+            'رؤى تقدم التعلم',
+            'الطلاب الأكثر تقدمًا',
+            'طلاب متأخرون عن إكمال المحتوى',
+            'واجبات بانتظار التصحيح',
             'Phase17H StudentA',
-            'Phase17 Course A',
+            'كورس أ المرحلة 17',
         ] as $needle) {
             p17hExpect(str_contains($response['body'], $needle), 'instructor dashboard missing: ' . $needle);
         }
 
         p17hExpect(
-            !str_contains($response['body'], 'Phase17 Course B'),
+            !str_contains($response['body'], 'كورس ب المرحلة 17'),
             'instructor sees a foreign course'
         );
         p17hExpect(
-            str_contains($response['body'], '/en/instructor/students/' . $studentAId),
+            str_contains($response['body'], '/ar/instructor/students/' . $studentAId),
             'student detail link missing'
         );
 
-        $detail = p17hHttp($base, $jar, 'GET', '/en/instructor/students/' . $studentAId);
+        $detail = p17hHttp($base, $jar, 'GET', '/ar/instructor/students/' . $studentAId);
         p17hExpect($detail['status'] === 200, 'student detail status ' . $detail['status']);
         p17hPrivate($detail, 'student detail');
-        foreach (['Phase17H StudentA', 'Phase17 Course A', 'Graded assignment', '88 / 100', 'Strong work'] as $needle) {
+        foreach (['Phase17H StudentA', 'كورس أ المرحلة 17', 'واجب تم تصحيحه', '88 / 100', 'Strong work'] as $needle) {
             p17hExpect(str_contains($detail['body'], $needle), 'student detail missing: ' . $needle);
         }
-        p17hExpect(!str_contains($detail['body'], 'Phase17 Course B'), 'student detail leaks another course');
+        p17hExpect(!str_contains($detail['body'], 'كورس ب المرحلة 17'), 'student detail leaks another course');
 
         return '1 owned course, detail visible';
     });
@@ -457,17 +453,17 @@ try {
         $studentBId
     ) {
         $jar = p17hJar('instructor-b');
-        p17hLogin($base, $jar, $prefix . '.instb@novavix.test', $password, 'en');
+        p17hLogin($base, $jar, $prefix . '.instb@novavix.test', $password, 'ar');
 
-        $foreign = p17hHttp($base, $jar, 'GET', '/en/instructor/students/' . $studentBId);
+        $foreign = p17hHttp($base, $jar, 'GET', '/ar/instructor/students/' . $studentBId);
         p17hExpect($foreign['status'] === 404, 'foreign student returned ' . $foreign['status']);
 
-        $outsider = p17hHttp($base, $jar, 'GET', '/en/instructor/students/' . $outsiderId);
+        $outsider = p17hHttp($base, $jar, 'GET', '/ar/instructor/students/' . $outsiderId);
         p17hExpect($outsider['status'] === 404, 'outsider returned ' . $outsider['status']);
 
         $studentJar = p17hJar('student-denied');
-        p17hLogin($base, $studentJar, $prefix . '.studenta@novavix.test', $password, 'en');
-        $denied = p17hHttp($base, $studentJar, 'GET', '/en/instructor/students/' . $studentAId);
+        p17hLogin($base, $studentJar, $prefix . '.studenta@novavix.test', $password, 'ar');
+        $denied = p17hHttp($base, $studentJar, 'GET', '/ar/instructor/students/' . $studentAId);
         p17hExpect($denied['status'] === 403, 'student reached instructor detail: ' . $denied['status']);
 
         return '404 + 404 + 403';
@@ -480,20 +476,20 @@ try {
         $studentAId
     ) {
         $jar = p17hJar('admin');
-        p17hLogin($base, $jar, $prefix . '.admin@novavix.test', $password, 'en');
+        p17hLogin($base, $jar, $prefix . '.admin@novavix.test', $password, 'ar');
 
-        $response = p17hHttp($base, $jar, 'GET', '/en/admin/analytics');
+        $response = p17hHttp($base, $jar, 'GET', '/ar/admin/analytics');
         p17hExpect($response['status'] === 200, 'analytics status ' . $response['status']);
         p17hPrivate($response, 'admin analytics');
         p17hNoLeak($response['body'], 'admin analytics');
 
         foreach ([
-            'Learning progress insights',
-            'Phase17 Course A',
-            'Phase17 Course B',
-            'Assignments awaiting grading',
-            '/en/admin/users/' . $studentAId,
-            '/en/admin/assignments/',
+            'رؤى تقدم التعلم',
+            'كورس أ المرحلة 17',
+            'كورس ب المرحلة 17',
+            'واجبات بانتظار التصحيح',
+            '/ar/admin/users/' . $studentAId,
+            '/ar/admin/assignments/',
         ] as $needle) {
             p17hExpect(str_contains($response['body'], $needle), 'admin analytics missing: ' . $needle);
         }

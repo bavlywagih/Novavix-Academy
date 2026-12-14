@@ -153,7 +153,7 @@ function p12hToken(string $body, string $label = 'page'): string
     throw new RuntimeException($label . ' CSRF token not found');
 }
 
-function p12hLogin(string $base, string $jar, string $email, string $password, string $locale = 'en'): void
+function p12hLogin(string $base, string $jar, string $email, string $password, string $locale = 'ar'): void
 {
     @unlink($jar);
 
@@ -204,25 +204,25 @@ function p12hUser(int $roleId, string $first, string $last, string $email, strin
 /**
  * @return array{id: int, section: int, lessons: array<int, int>}
  */
-function p12hCourse(string $slug, string $titleAr, string $titleEn, string $status, int $lessonCount, ?int $instructorId = null): array
+function p12hCourse(string $slug, string $titleAr, string $status, int $lessonCount, ?int $instructorId = null): array
 {
     DB::execute(
         'INSERT INTO nv_courses
-            (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+            (title_ar, slug, summary_ar, description_ar,
              level, duration, price, is_free, status, instructor_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
-            $titleAr, $titleEn, $slug,
-            'ملخص ' . $slug, 'Summary ' . $slug,
-            'وصف ' . $slug, 'Description ' . $slug,
+            $titleAr, $slug,
+            'ملخص ' . $slug,
+            'وصف ' . $slug,
             'beginner', '2 hours', null, 1, $status, $instructorId,
         ]
     );
     $courseId = DB::lastInsertId();
 
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order) VALUES (?, ?, ?, ?)',
-        [$courseId, 'القسم', 'Section', 0]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order, created_by, updated_by) VALUES (?, ?, ?, NULL, NULL)',
+        [$courseId, 'القسم', 0]
     );
     $sectionId = DB::lastInsertId();
 
@@ -231,9 +231,9 @@ function p12hCourse(string $slug, string $titleAr, string $titleEn, string $stat
     for ($i = 1; $i <= $lessonCount; $i++) {
         DB::execute(
             'INSERT INTO nv_course_lessons
-                (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible, is_free)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [$courseId, $sectionId, 'درس ' . $i . ' ' . $slug, 'Lesson ' . $i . ' ' . $slug, 'text', 600, 1, 1]
+                (course_id, section_id, title_ar, content_type, duration_seconds, is_visible, is_free, created_by, updated_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
+            [$courseId, $sectionId, 'درس ' . $i . ' ' . $slug, 'text', 600, 1, 1]
         );
         $lessons[] = DB::lastInsertId();
     }
@@ -241,12 +241,12 @@ function p12hCourse(string $slug, string $titleAr, string $titleEn, string $stat
     return ['id' => $courseId, 'section' => $sectionId, 'lessons' => $lessons];
 }
 
-function p12hCategory(string $slug, string $titleAr, string $titleEn): int
+function p12hCategory(string $slug, string $titleAr): int
 {
     DB::execute(
-        'INSERT INTO nv_course_categories (slug, title_ar, title_en, icon, sort_order, is_active)
-         VALUES (?, ?, ?, ?, ?, ?)',
-        [$slug, $titleAr, $titleEn, 'code', 50, 1]
+        'INSERT INTO nv_course_categories (slug, title_ar, icon, sort_order, is_active)
+         VALUES (?, ?, ?, ?, ?)',
+        [$slug, $titleAr, 'code', 50, 1]
     );
 
     return DB::lastInsertId();
@@ -260,17 +260,17 @@ function p12hLinkCategory(int $courseId, int $categoryId): void
     );
 }
 
-function p12hPath(string $slug, string $titleAr, string $titleEn, array $courseIds): int
+function p12hPath(string $slug, string $titleAr, array $courseIds): int
 {
     DB::execute(
         'INSERT INTO nv_learning_paths
-            (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+            (title_ar, slug, summary_ar, description_ar,
              level, estimated_duration, status, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         [
-            $titleAr, $titleEn, $slug,
-            'ملخص المسار', 'Path summary',
-            'وصف المسار', 'Path description',
+            $titleAr, $slug,
+            'ملخص المسار',
+            'وصف المسار',
             'beginner', '4 hours', 'published', 10,
         ]
     );
@@ -301,13 +301,13 @@ $courseIds = [];
 $categoryIds = [];
 
 try {
-    $catId = p12hCategory($slugBase . 'cat', 'تصنيف المسار', 'Path category');
+    $catId = p12hCategory($slugBase . 'cat', 'تصنيف المسار');
     $categoryIds[] = $catId;
 
-    $alpha = p12hCourse($slugBase . 'alpha', 'ألفا المرحلة', 'Phase Twelve Alpha', 'published', 2, $instructorId);
-    $bravo = p12hCourse($slugBase . 'bravo', 'برافو المرحلة', 'Phase Twelve Bravo', 'published', 2, $instructorId);
-    $charlie = p12hCourse($slugBase . 'charlie', 'تشارلي المرحلة', 'Phase Twelve Charlie', 'published', 1, $instructorId);
-    $draft = p12hCourse($slugBase . 'draft', 'مسودة المرحلة', 'Phase Twelve Draft', 'draft', 1, $instructorId);
+    $alpha = p12hCourse($slugBase . 'alpha', 'ألفا المرحلة', 'published', 2, $instructorId);
+    $bravo = p12hCourse($slugBase . 'bravo', 'برافو المرحلة', 'published', 2, $instructorId);
+    $charlie = p12hCourse($slugBase . 'charlie', 'تشارلي المرحلة', 'published', 1, $instructorId);
+    $draft = p12hCourse($slugBase . 'draft', 'مسودة المرحلة', 'draft', 1, $instructorId);
 
     $courseIds = [$alpha['id'], $bravo['id'], $charlie['id'], $draft['id']];
 
@@ -315,7 +315,7 @@ try {
     p12hLinkCategory($bravo['id'], $catId);
     p12hLinkCategory($draft['id'], $catId);
 
-    $pathId = p12hPath($slugBase . 'path', 'مسار المرحلة', 'Phase Twelve Path', [$alpha['id'], $bravo['id']]);
+    $pathId = p12hPath($slugBase . 'path', 'مسار المرحلة', [$alpha['id'], $bravo['id']]);
 
     // Student A completed alpha and joined charlie without starting it (the
     // "Started course" activity). Student B owns only bravo; student C owns
@@ -356,7 +356,7 @@ try {
 
     p12hCheck('guest AJAX search answers 401 JSON, not a redirect', function () use ($base) {
         $jar      = p12hJar('guest-data');
-        $response = p12hHttp($base, $jar, 'GET', '/en/student/courses/data?q=alpha', null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
+        $response = p12hHttp($base, $jar, 'GET', '/ar/student/courses/data?q=alpha', null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
 
         p12hExpect($response['status'] === 401, 'status ' . $response['status']);
         p12hPrivate($response, 'guest data');
@@ -375,7 +375,7 @@ try {
     p12hCheck('My Courses renders search, filters and the first page server-side', function () use ($base, $jarA, $emailBase, $password, $slugBase) {
         p12hLogin($base, $jarA, $emailBase . 'a@novavix.test', $password);
 
-        $response = p12hHttp($base, $jarA, 'GET', '/en/student/courses');
+        $response = p12hHttp($base, $jarA, 'GET', '/ar/student/courses');
         p12hExpect($response['status'] === 200, 'status ' . $response['status']);
         p12hPrivate($response, 'my courses');
         p12hNoLeak($response['body'], 'my courses');
@@ -383,13 +383,13 @@ try {
         foreach ([
             'data-course-search',
             'data-course-results',
-            '/en/student/courses/data',
+            '/ar/student/courses/data',
             'data-course-filter="all"',
             'data-course-filter="in_progress"',
             'data-course-filter="completed"',
             'student-filter-count',
-            'Phase Twelve Alpha',
-            'Phase Twelve Charlie',
+            'ألفا المرحلة',
+            'تشارلي المرحلة',
             'assets/js/student-courses.js',
         ] as $marker) {
             p12hExpect(str_contains($response['body'], $marker), 'missing ' . $marker);
@@ -401,13 +401,13 @@ try {
     });
 
     p12hCheck('a search query is echoed escaped and narrows the page', function () use ($base, $jarA, $slugBase) {
-        $response = p12hHttp($base, $jarA, 'GET', '/en/student/courses?q=' . rawurlencode('<script>alert(1)</script>'));
+        $response = p12hHttp($base, $jarA, 'GET', '/ar/student/courses?q=' . rawurlencode('<script>alert(1)</script>'));
 
         p12hExpect($response['status'] === 200, 'status ' . $response['status']);
         p12hExpect(str_contains($response['body'], '<script>alert(1)</script>') === false, 'search term rendered raw');
         p12hExpect(str_contains($response['body'], '&lt;script&gt;alert(1)&lt;/script&gt;'), 'escaped search term missing');
         p12hExpect(str_contains($response['body'], 'student.courses.no_results') === false, 'raw no-results key leaked');
-        p12hExpect(str_contains($response['body'], 'Phase Twelve Alpha') === false, 'filtered page still lists courses');
+        p12hExpect(str_contains($response['body'], 'ألفا المرحلة') === false, 'filtered page still lists courses');
 
         return 'escaped + narrowed';
     });
@@ -415,7 +415,7 @@ try {
     // ------------------------------------------------------------ AJAX data
 
     p12hCheck('the JSON endpoint returns rendered HTML, counts and pagination', function () use ($base, $jarA) {
-        $response = p12hHttp($base, $jarA, 'GET', '/en/student/courses/data?q=alpha', null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
+        $response = p12hHttp($base, $jarA, 'GET', '/ar/student/courses/data?q=alpha', null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
 
         p12hExpect($response['status'] === 200, 'status ' . $response['status']);
         p12hPrivate($response, 'courses data');
@@ -427,19 +427,19 @@ try {
         p12hExpect((int) ($json['data']['pagination']['total'] ?? -1) === 1, 'total ' . ($json['data']['pagination']['total'] ?? ''));
         p12hExpect((int) ($json['data']['enrolled_total'] ?? -1) === 2, 'enrolled_total ' . ($json['data']['enrolled_total'] ?? ''));
         p12hExpect((int) ($json['data']['counts']['all'] ?? -1) === 1, 'counts.all ' . ($json['data']['counts']['all'] ?? ''));
-        p12hExpect(str_contains((string) $json['data']['html'], 'Phase Twelve Alpha'), 'html missing the course');
-        p12hExpect(str_contains((string) $json['data']['html'], 'Phase Twelve Charlie') === false, 'html leaked another course');
+        p12hExpect(str_contains((string) $json['data']['html'], 'ألفا المرحلة'), 'html missing the course');
+        p12hExpect(str_contains((string) $json['data']['html'], 'تشارلي المرحلة') === false, 'html leaked another course');
 
         return 'JSON + HTML';
     });
 
     p12hCheck('filter and page parameters are normalised server-side', function () use ($base, $jarA) {
-        $filtered = p12hHttp($base, $jarA, 'GET', '/en/student/courses/data?filter=completed', null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
+        $filtered = p12hHttp($base, $jarA, 'GET', '/ar/student/courses/data?filter=completed', null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
         $json = p12hJson($filtered, 'completed filter');
         p12hExpect((string) ($json['data']['query']['filter'] ?? '') === 'completed', 'filter ' . ($json['data']['query']['filter'] ?? ''));
         p12hExpect((int) ($json['data']['pagination']['total'] ?? -1) === 1, 'completed total ' . ($json['data']['pagination']['total'] ?? ''));
 
-        $bogus = p12hHttp($base, $jarA, 'GET', '/en/student/courses/data?filter=archive&page=999', null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
+        $bogus = p12hHttp($base, $jarA, 'GET', '/ar/student/courses/data?filter=archive&page=999', null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
         $bogusJson = p12hJson($bogus, 'bogus filter');
         p12hExpect((string) ($bogusJson['data']['query']['filter'] ?? '') === 'all', 'bogus filter kept');
         p12hExpect((int) ($bogusJson['data']['pagination']['page'] ?? -1) === 1, 'page ' . ($bogusJson['data']['pagination']['page'] ?? ''));
@@ -449,7 +449,7 @@ try {
 
     p12hCheck('SQL injection and wildcard input stay inert', function () use ($base, $jarA) {
         $injection = "'; DROP TABLE nv_courses; --";
-        $response = p12hHttp($base, $jarA, 'GET', '/en/student/courses/data?q=' . rawurlencode($injection), null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
+        $response = p12hHttp($base, $jarA, 'GET', '/ar/student/courses/data?q=' . rawurlencode($injection), null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
 
         p12hExpect($response['status'] === 200, 'status ' . $response['status']);
         $json = p12hJson($response, 'injection');
@@ -466,17 +466,17 @@ try {
         $jarB = p12hJar('student-b');
         p12hLogin($base, $jarB, $emailBase . 'b@novavix.test', $password);
 
-        $response = p12hHttp($base, $jarB, 'GET', '/en/student/courses/data?user_id=' . 1, null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
+        $response = p12hHttp($base, $jarB, 'GET', '/ar/student/courses/data?user_id=' . 1, null, ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
         p12hExpect($response['status'] === 200, 'status ' . $response['status']);
 
         $json = p12hJson($response, 'student b');
         p12hExpect((int) ($json['data']['enrolled_total'] ?? -1) === 1, 'b sees enrollments ' . ($json['data']['enrolled_total'] ?? ''));
         p12hExpect((int) ($json['data']['pagination']['total'] ?? -1) === 1, 'b sees items ' . ($json['data']['pagination']['total'] ?? ''));
-        p12hExpect(str_contains((string) $json['data']['html'], 'Phase Twelve Bravo'), 'b is missing their course');
-        p12hExpect(str_contains((string) $json['data']['html'], 'Phase Twelve Alpha') === false, 'b sees another student course');
+        p12hExpect(str_contains((string) $json['data']['html'], 'برافو المرحلة'), 'b is missing their course');
+        p12hExpect(str_contains((string) $json['data']['html'], 'ألفا المرحلة') === false, 'b sees another student course');
 
-        $page = p12hHttp($base, $jarB, 'GET', '/en/student/courses');
-        p12hExpect(str_contains($page['body'], 'Phase Twelve Alpha') === false, 'b sees a courses listing');
+        $page = p12hHttp($base, $jarB, 'GET', '/ar/student/courses');
+        p12hExpect(str_contains($page['body'], 'ألفا المرحلة') === false, 'b sees a courses listing');
 
         return 'isolated';
     });
@@ -484,23 +484,23 @@ try {
     // -------------------------------------------------------------- dashboard
 
     p12hCheck('the dashboard shows the in-progress stat, last activity and started event', function () use ($base, $jarA, $slugBase) {
-        $response = p12hHttp($base, $jarA, 'GET', '/en/student');
+        $response = p12hHttp($base, $jarA, 'GET', '/ar/student');
         p12hExpect($response['status'] === 200, 'status ' . $response['status']);
         p12hPrivate($response, 'dashboard');
         p12hNoLeak($response['body'], 'dashboard');
 
         foreach ([
             'student-last-activity',
-            'Last activity',
-            'In progress',
-            'Started course',
+            'آخر نشاط',
+            'قيد التعلم',
+            'بدأ الكورس',
             'student-activity-icon is-started',
             'student-stats',
         ] as $marker) {
             p12hExpect(str_contains($response['body'], $marker), 'missing ' . $marker);
         }
 
-        p12hExpect(str_contains($response['body'], '/en/courses/' . $slugBase . 'charlie'), 'started activity does not link the course');
+        p12hExpect(str_contains($response['body'], '/ar/courses/' . $slugBase . 'charlie'), 'started activity does not link the course');
 
         return 'stats + activity';
     });
@@ -509,7 +509,7 @@ try {
 
     p12hCheck('a guest sees the path without ownership or progress', function () use ($base, $pathSlug) {
         $jar      = p12hJar('guest-path');
-        $response = p12hHttp($base, $jar, 'GET', '/en/paths/' . $pathSlug);
+        $response = p12hHttp($base, $jar, 'GET', '/ar/paths/' . $pathSlug);
 
         p12hExpect($response['status'] === 200, 'status ' . $response['status']);
         p12hNoLeak($response['body'], 'guest path');
@@ -517,22 +517,22 @@ try {
         p12hExpect(str_contains($response['body'], 'path-step-owned') === false, 'guest sees an owned badge');
         p12hExpect(str_contains($response['body'], 'path-owned-summary') === false, 'guest sees an owned summary');
         p12hExpect(str_contains($response['body'], 'path-step-progress') === false, 'guest sees progress');
-        p12hExpect(str_contains($response['body'], 'Start the path'), 'start label missing');
+        p12hExpect(str_contains($response['body'], 'ابدأ المسار'), 'start label missing');
 
         return 'no ownership';
     });
 
     p12hCheck('a student sees ownership and progress only for their own course', function () use ($base, $jarA, $slugBase, $emailBase) {
-        $response = p12hHttp($base, $jarA, 'GET', '/en/paths/' . $slugBase . 'path');
+        $response = p12hHttp($base, $jarA, 'GET', '/ar/paths/' . $slugBase . 'path');
         p12hExpect($response['status'] === 200, 'status ' . $response['status']);
         p12hNoLeak($response['body'], 'student path');
 
         p12hExpect(str_contains($response['body'], 'path-owned-summary'), 'owned summary missing');
         p12hExpect((substr_count($response['body'], 'path-step-owned') >= 1), 'owned badge missing');
         p12hExpect(substr_count($response['body'], 'class="student-progress"') === 1, 'progress rendered ' . substr_count($response['body'], 'class="student-progress"') . ' times');
-        p12hExpect(str_contains($response['body'], 'Continue where you left off'), 'continue label missing');
+        p12hExpect(str_contains($response['body'], 'واصل من حيث توقفت'), 'continue label missing');
         p12hExpect(str_contains($response['body'], 'path-step-progress-label'), 'progress label missing');
-        p12hExpect(str_contains($response['body'], 'Completed') && str_contains($response['body'], '100% complete'), 'actual course status and percent missing');
+        p12hExpect(str_contains($response['body'], 'مكتمل') && str_contains($response['body'], '100% مكتمل'), 'actual course status and percent missing');
 
         // Opening the path page must not enroll the second course.
         $enrolledBravo = (int) DB::scalar(
@@ -551,12 +551,12 @@ try {
         $jarD = p12hJar('student-d');
         p12hLogin($base, $jarD, $emailBase . 'c@novavix.test', $password);
 
-        $response = p12hHttp($base, $jarD, 'GET', '/en/paths/' . $slugBase . 'path');
+        $response = p12hHttp($base, $jarD, 'GET', '/ar/paths/' . $slugBase . 'path');
 
         p12hExpect($response['status'] === 200, 'status ' . $response['status']);
         p12hExpect(str_contains($response['body'], 'path-step-owned') === false, 'unowned student got a badge');
         p12hExpect(str_contains($response['body'], 'path-owned-summary') === false, 'unowned student got a summary');
-        p12hExpect(str_contains($response['body'], 'Start the path'), 'start label missing');
+        p12hExpect(str_contains($response['body'], 'ابدأ المسار'), 'start label missing');
 
         return 'no ownership';
     });
@@ -579,19 +579,19 @@ try {
     // ---------------------------------------------------------- related block
 
     p12hCheck('the course page recommends a same-category published course', function () use ($base, $jarA, $alphaSlug) {
-        $response = p12hHttp($base, $jarA, 'GET', '/en/courses/' . $alphaSlug);
+        $response = p12hHttp($base, $jarA, 'GET', '/ar/courses/' . $alphaSlug);
         p12hExpect($response['status'] === 200, 'status ' . $response['status']);
         p12hNoLeak($response['body'], 'course detail');
 
         p12hExpect(str_contains($response['body'], 'course-related'), 'related block missing');
-        p12hExpect(str_contains($response['body'], 'Courses you may like'), 'related heading missing');
-        p12hExpect(str_contains($response['body'], 'Phase Twelve Bravo'), 'same-category course missing');
-        p12hExpect(str_contains($response['body'], 'Phase Twelve Draft') === false, 'draft course recommended');
+        p12hExpect(str_contains($response['body'], 'كورسات قد تناسبك'), 'related heading missing');
+        p12hExpect(str_contains($response['body'], 'برافو المرحلة'), 'same-category course missing');
+        p12hExpect(str_contains($response['body'], 'مسودة المرحلة') === false, 'draft course recommended');
 
         $relatedStart = strpos($response['body'], 'course-related');
         p12hExpect($relatedStart !== false, 'related block not found');
         $relatedHtml = substr($response['body'], $relatedStart);
-        p12hExpect(str_contains($relatedHtml, 'href="/en/courses/' . $alphaSlug . '"') === false, 'current course recommended in the related block');
+        p12hExpect(str_contains($relatedHtml, 'href="/ar/courses/' . $alphaSlug . '"') === false, 'current course recommended in the related block');
 
         return 'related ok';
     });
@@ -600,7 +600,7 @@ try {
 
     p12hCheck('the home page renders features, categories and the closing CTA', function () use ($base) {
         $jar      = p12hJar('guest-home');
-        $response = p12hHttp($base, $jar, 'GET', '/en');
+        $response = p12hHttp($base, $jar, 'GET', '/ar');
 
         p12hExpect($response['status'] === 200 || $response['status'] === 301, 'status ' . $response['status']);
 

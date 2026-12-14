@@ -162,12 +162,9 @@ function p15Course(array $admin, string $title, string $slug, bool $free): int
     $id = $admin['id'] ?? 0;
     $payload = [
         'title_ar' => $title,
-        'title_en' => $title,
         'slug' => $slug,
         'summary_ar' => 'ملخص',
-        'summary_en' => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level' => 'beginner',
         'duration' => '1 hour',
         'price' => $free ? '' : '250',
@@ -185,7 +182,7 @@ function p15Course(array $admin, string $title, string $slug, bool $free): int
 function p15Section(int $adminId, int $courseId): int
 {
     $section = AdminCourseContent::createSection($adminId, $courseId, [
-        'title_ar' => 'القسم', 'title_en' => 'Section', 'summary_ar' => '', 'summary_en' => '',
+        'title_ar' => 'القسم', 'summary_ar' => '',
     ]);
     p15Expect(($section['ok'] ?? false) === true, 'section create: ' . json_encode($section));
 
@@ -196,9 +193,7 @@ function p15Lesson(int $adminId, int $courseId, int $sectionId, string $title, b
 {
     $lesson = AdminCourseContent::createLesson($adminId, $courseId, $sectionId, [
         'title_ar' => $title,
-        'title_en' => $title,
         'description_ar' => 'وصف ' . $title,
-        'description_en' => 'Description ' . $title,
         'content' => '<p>' . $title . ' content</p>',
         'content_type' => 'text',
         'duration_seconds' => '300',
@@ -245,20 +240,15 @@ try {
     $secret = CourseBlocks::create($admin['id'], $paidCourse, $paidLesson, [
         'type' => 'text',
         'title_ar' => 'محتوى خاص',
-        'title_en' => 'Private content',
         'body_ar' => $secretText,
-        'body_en' => $secretText,
     ]);
     p15Expect(($secret['ok'] ?? false) === true, 'secret block create');
 
     $draft = AdminCourses::create($admin['id'], [
         'title_ar' => 'Phase 15 draft',
-        'title_en' => 'Phase 15 draft',
         'slug' => $draftSlug,
         'summary_ar' => 'ملخص',
-        'summary_en' => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level' => 'beginner',
         'duration' => '1 hour',
         'price' => '',
@@ -273,7 +263,7 @@ try {
     $guestJar = p15Jar('guest');
 
     p15Check('visible free lesson returns 200', function () use ($base, $guestJar, $freeSlug, $freeLesson) {
-        $response = p15Http($base, $guestJar, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeLesson);
+        $response = p15Http($base, $guestJar, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeLesson);
         p15Expect($response['status'] === 200, 'status ' . $response['status']);
         p15Expect(strpos($response['body'], 'data-lesson-player') !== false, 'player root missing');
         p15Expect(strpos($response['body'], 'data-player-curriculum') !== false, 'curriculum missing');
@@ -283,32 +273,32 @@ try {
     });
 
     p15Check('stale course slug with a visible lesson redirects to the canonical course', function () use ($base, $guestJar, $freeSlug, $freeLesson) {
-        $response = p15Http($base, $guestJar, 'GET', '/en/courses/p15-stale-' . bin2hex(random_bytes(3)) . '?lesson=' . $freeLesson);
+        $response = p15Http($base, $guestJar, 'GET', '/ar/courses/p15-stale-' . bin2hex(random_bytes(3)) . '?lesson=' . $freeLesson);
         p15Expect($response['status'] === 301, 'status ' . $response['status']);
         $location = (string) ($response['headers']['location'][0] ?? '');
-        p15Expect(strpos($location, '/en/courses/' . $freeSlug . '?lesson=' . $freeLesson) !== false, 'location ' . $location);
+        p15Expect(strpos($location, '/ar/courses/' . $freeSlug . '?lesson=' . $freeLesson) !== false, 'location ' . $location);
 
         return '301 canonical course';
     });
 
     p15Check('stale player slug redirects to the canonical lesson URL', function () use ($base, $guestJar, $freeSlug, $freeNext) {
-        $response = p15Http($base, $guestJar, 'GET', '/en/courses/p15-stale-' . bin2hex(random_bytes(3)) . '/lesson/' . $freeNext);
+        $response = p15Http($base, $guestJar, 'GET', '/ar/courses/p15-stale-' . bin2hex(random_bytes(3)) . '/lesson/' . $freeNext);
         p15Expect($response['status'] === 301, 'status ' . $response['status']);
         $location = (string) ($response['headers']['location'][0] ?? '');
-        p15Expect(strpos($location, '/en/courses/' . $freeSlug . '/lesson/' . $freeNext) !== false, 'location ' . $location);
+        p15Expect(strpos($location, '/ar/courses/' . $freeSlug . '/lesson/' . $freeNext) !== false, 'location ' . $location);
 
         return '301 canonical lesson';
     });
 
     p15Check('invalid, hidden and draft lessons keep real 404 responses', function () use ($base, $guestJar, $freeSlug, $draftSlug, $hiddenLesson, $draftLesson) {
-        $missing = p15Http($base, $guestJar, 'GET', '/en/courses/' . $freeSlug . '/lesson/999999999');
+        $missing = p15Http($base, $guestJar, 'GET', '/ar/courses/' . $freeSlug . '/lesson/999999999');
         p15Expect($missing['status'] === 404, 'missing status ' . $missing['status']);
 
-        $hidden = p15Http($base, $guestJar, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $hiddenLesson);
+        $hidden = p15Http($base, $guestJar, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $hiddenLesson);
         p15Expect($hidden['status'] === 404, 'hidden status ' . $hidden['status']);
         p15Expect(strpos($hidden['body'], 'Hidden lesson content') === false, 'hidden content leaked');
 
-        $draft = p15Http($base, $guestJar, 'GET', '/en/courses/' . $draftSlug . '/lesson/' . $draftLesson);
+        $draft = p15Http($base, $guestJar, 'GET', '/ar/courses/' . $draftSlug . '/lesson/' . $draftLesson);
         p15Expect($draft['status'] === 404, 'draft status ' . $draft['status']);
         p15Expect(strpos($draft['body'], 'Draft lesson content') === false, 'draft content leaked');
 
@@ -316,7 +306,7 @@ try {
     });
 
     p15Check('a lesson deleted after being published stops playing with 404', function () use ($base, $guestJar, $deletedSlug, $deletedLesson, $deletedCourse, $admin) {
-        $path = '/en/courses/' . $deletedSlug . '/lesson/' . $deletedLesson;
+        $path = '/ar/courses/' . $deletedSlug . '/lesson/' . $deletedLesson;
         $before = p15Http($base, $guestJar, 'GET', $path);
         p15Expect($before['status'] === 200, 'published status ' . $before['status']);
         p15Expect(strpos($before['body'], 'Deleted lesson content') !== false, 'published content missing');
@@ -332,34 +322,34 @@ try {
     });
 
     p15Check('unknown course slug without a lesson stays 404', function () use ($base, $guestJar, $missingSlug) {
-        $response = p15Http($base, $guestJar, 'GET', '/en/courses/' . $missingSlug);
+        $response = p15Http($base, $guestJar, 'GET', '/ar/courses/' . $missingSlug);
         p15Expect($response['status'] === 404, 'status ' . $response['status']);
 
         return '404 no fallback-to-home';
     });
 
     p15Check('missing course page redirects to the canonical course for a visible lesson', function () use ($base, $guestJar, $freeSlug, $freeNext, $missingSlug) {
-        $response = p15Http($base, $guestJar, 'GET', '/en/courses/' . $missingSlug . '?lesson=' . $freeNext);
+        $response = p15Http($base, $guestJar, 'GET', '/ar/courses/' . $missingSlug . '?lesson=' . $freeNext);
         p15Expect($response['status'] === 301, 'status ' . $response['status']);
         $location = (string) ($response['headers']['location'][0] ?? '');
-        p15Expect(strpos($location, '/en/courses/' . $freeSlug) !== false, 'location ' . $location);
+        p15Expect(strpos($location, '/ar/courses/' . $freeSlug) !== false, 'location ' . $location);
 
         return '301';
     });
 
     p15Check('paid lesson and its private file stay gated for guests', function () use ($base, $guestJar, $paidSlug, $paidLesson, $paidImage, $secretText) {
-        $lesson = p15Http($base, $guestJar, 'GET', '/en/courses/' . $paidSlug . '/lesson/' . $paidLesson);
+        $lesson = p15Http($base, $guestJar, 'GET', '/ar/courses/' . $paidSlug . '/lesson/' . $paidLesson);
         p15Expect($lesson['status'] === 302, 'lesson status ' . $lesson['status']);
         p15Expect(strpos($lesson['body'], $secretText) === false, 'paid content leaked');
 
-        $media = p15Http($base, $guestJar, 'GET', '/en/media/lesson/' . $paidImage, null, ['Accept: image/png']);
+        $media = p15Http($base, $guestJar, 'GET', '/ar/media/lesson/' . $paidImage, null, ['Accept: image/png']);
         p15Expect(in_array($media['status'], [403, 404], true), 'media status ' . $media['status']);
 
         return '302 + media ' . $media['status'];
     });
 
     p15Check('guest preview curriculum marks the paid lesson locked without leaking content', function () use ($base, $guestJar, $paidSlug, $paidLesson, $previewLesson, $secretText, $paidImage) {
-        $response = p15Http($base, $guestJar, 'GET', '/en/courses/' . $paidSlug . '/lesson/' . $previewLesson);
+        $response = p15Http($base, $guestJar, 'GET', '/ar/courses/' . $paidSlug . '/lesson/' . $previewLesson);
         p15Expect($response['status'] === 200, 'status ' . $response['status']);
         $body = $response['body'];
 
@@ -374,7 +364,7 @@ try {
     });
 
     p15Check('guest preview never auto-advances into a locked lesson', function () use ($base, $guestJar, $paidSlug, $previewLesson) {
-        $response = p15Http($base, $guestJar, 'GET', '/en/courses/' . $paidSlug . '/lesson/' . $previewLesson);
+        $response = p15Http($base, $guestJar, 'GET', '/ar/courses/' . $paidSlug . '/lesson/' . $previewLesson);
         p15Expect($response['status'] === 200, 'status ' . $response['status']);
         $body = $response['body'];
         p15Expect(preg_match('/data-next-url=""/', $body) === 1, 'next URL must be empty when the next lesson is locked');
@@ -384,7 +374,7 @@ try {
     });
 
     p15Check('player previous and next links use canonical lesson URLs', function () use ($base, $guestJar, $freeSlug, $freeLesson, $freeNext) {
-        $first = p15Http($base, $guestJar, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeLesson);
+        $first = p15Http($base, $guestJar, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeLesson);
         p15Expect($first['status'] === 200, 'first status ' . $first['status']);
 
         $getSteps = static function (string $html): array {
@@ -405,20 +395,20 @@ try {
         $steps = $getSteps($first['body']);
         p15Expect(count($steps) === 1, 'first lesson steps ' . json_encode($steps));
         p15Expect(str_ends_with((string) $steps[0]['href'], '/lesson/' . $freeNext), 'next href ' . $steps[0]['href']);
-        p15Expect(strpos((string) $steps[0]['label'], 'Next lesson') !== false, 'next label missing');
+        p15Expect(strpos((string) $steps[0]['label'], 'الدرس التالي') !== false, 'next label missing');
 
-        $second = p15Http($base, $guestJar, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeNext);
+        $second = p15Http($base, $guestJar, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeNext);
         p15Expect($second['status'] === 200, 'second status ' . $second['status']);
         $steps = $getSteps($second['body']);
         p15Expect(count($steps) === 1, 'second lesson steps ' . json_encode($steps));
         p15Expect(str_ends_with((string) $steps[0]['href'], '/lesson/' . $freeLesson), 'previous href ' . $steps[0]['href']);
-        p15Expect(strpos((string) $steps[0]['label'], 'Previous lesson') !== false, 'previous label missing');
+        p15Expect(strpos((string) $steps[0]['label'], 'الدرس السابق') !== false, 'previous label missing');
 
         return 'next/previous canonical';
     });
 
     p15Check('canonical redirects terminate without a loop or homepage fallback', function () use ($base, $guestJar, $freeSlug, $freeNext) {
-        $stale = '/en/courses/p15-loop-' . bin2hex(random_bytes(3)) . '/lesson/' . $freeNext;
+        $stale = '/ar/courses/p15-loop-' . bin2hex(random_bytes(3)) . '/lesson/' . $freeNext;
         $first = p15Http($base, $guestJar, 'GET', $stale);
         p15Expect($first['status'] === 301, 'stale status ' . $first['status']);
         p15Expect($first['location'] !== '', 'redirect Location missing');
@@ -440,7 +430,7 @@ try {
                 $base,
                 $guestJar,
                 'POST',
-                '/en/student/lessons/' . $freeLesson . '/' . $action,
+                '/ar/student/lessons/' . $freeLesson . '/' . $action,
                 $payload,
                 ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']
             );

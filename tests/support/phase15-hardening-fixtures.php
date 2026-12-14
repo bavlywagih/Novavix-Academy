@@ -87,12 +87,9 @@ $_SESSION['auth_last_seen'] = time();
 
 $course = AdminCourses::create($adminId, [
     'title_ar' => $title,
-    'title_en' => $title,
     'slug' => $slug,
     'summary_ar' => 'fixture',
-    'summary_en' => 'fixture',
     'description_ar' => 'fixture',
-    'description_en' => 'fixture',
     'level' => 'beginner',
     'duration' => '1 hour',
     'price' => '',
@@ -106,7 +103,7 @@ if (($course['ok'] ?? false) !== true) {
 $courseId = (int) $course['id'];
 
 $section = AdminCourseContent::createSection($adminId, $courseId, [
-    'title_ar' => 'Section', 'title_en' => 'Section', 'summary_ar' => '', 'summary_en' => '',
+    'title_ar' => 'Section', 'summary_ar' => '',
 ]);
 if (($section['ok'] ?? false) !== true) {
     hfFail('section create failed: ' . json_encode($section));
@@ -118,9 +115,7 @@ foreach ([1, 2] as $index) {
     $lessonTitle = 'Resume lesson ' . $index;
     $lesson = AdminCourseContent::createLesson($adminId, $courseId, $sectionId, [
         'title_ar' => $lessonTitle,
-        'title_en' => $lessonTitle,
         'description_ar' => 'fixture',
-        'description_en' => 'fixture',
         'content' => '',
         'content_type' => 'text',
         'duration_seconds' => '300',
@@ -154,7 +149,6 @@ foreach ([1, 2] as $index) {
         $block = CourseBlocks::create($adminId, $courseId, $lessonId, [
             'type' => 'video',
             'title_ar' => 'Video ' . $n,
-            'title_en' => 'Video ' . $n,
             'file_id' => $fixtureFileId,
         ]);
         if (($block['ok'] ?? false) !== true) {

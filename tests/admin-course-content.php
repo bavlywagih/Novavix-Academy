@@ -95,12 +95,9 @@ function p4cCourseInput(string $slug, array $overrides = []): array
 {
     return array_merge([
         'title_ar'       => 'كورس محتوى ' . $slug,
-        'title_en'       => 'Content course ' . $slug,
         'slug'           => $slug,
         'summary_ar'     => 'ملخص',
-        'summary_en'     => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level'          => 'beginner',
         'duration'       => '2 hours',
         'price'          => '99',
@@ -114,9 +111,7 @@ function p4cSection(string $title, array $overrides = []): array
 {
     return array_merge([
         'title_ar'   => $title,
-        'title_en'   => 'Section ' . $title,
         'summary_ar' => 'ملخص ' . $title,
-        'summary_en' => 'Summary ' . $title,
     ], $overrides);
 }
 
@@ -125,9 +120,7 @@ function p4cLesson(string $title, array $overrides = []): array
 {
     return array_merge([
         'title_ar'         => $title,
-        'title_en'         => 'Lesson ' . $title,
         'description_ar'   => 'وصف ' . $title,
-        'description_en'   => 'Description ' . $title,
         'content'          => 'محتوى ' . $title,
         'content_type'     => 'text',
         'duration_seconds' => '90',
@@ -327,13 +320,13 @@ try {
         p4cReason($missing, 'validation', 'missing section title');
 
         $updated = p4cOk(AdminCourseContent::updateSection($adminId, $courseId, $sectionA, p4cSection('القسم أ', [
-            'title_en' => 'Section A updated',
+            'summary_ar' => 'ملخص محدث',
         ])), 'update A');
         p4cExpect(($updated['changed'] ?? false) === true, 'section update did not change');
 
         $tree = p4cOk(AdminCourseContent::tree($adminId, $courseId), 'tree');
         $section = p4cTreeSection($tree['sections'], 'القسم أ');
-        p4cExpect($section !== null && $section['title_en'] === 'Section A updated', 'section update not reflected');
+        p4cExpect($section !== null && $section['summary_ar'] === 'ملخص محدث', 'section update not reflected');
 
         return 'sections #' . $sectionA . ', #' . $sectionB;
     });

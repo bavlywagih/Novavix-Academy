@@ -189,7 +189,7 @@ class Session {
   }
 
   async login(email, password) {
-    await this.navigate('/en/login');
+    await this.navigate('/ar/login');
     await this.waitFor("document.querySelector('form.auth-form') !== null");
 
     await this.evaluate(`(function(){
@@ -344,11 +344,11 @@ async function main() {
   await admin.page.login(fixture.admin_email, fixture.password);
 
   await check('the admin assignments page renders the create form and navigation', async () => {
-    await admin.page.navigate('/en/admin/assignments');
+    await admin.page.navigate('/ar/admin/assignments');
     const ready = await admin.page.waitFor("document.querySelector('#admin-assignment-form') !== null");
     expect(ready, 'admin assignments page did not render');
     const nav = await admin.page.evaluate("document.querySelector('.admin-subnav-link.is-active') ? document.querySelector('.admin-subnav-link.is-active').textContent.trim() : ''");
-    expect(nav.toLowerCase().indexOf('assignment') !== -1, 'assignments tab is not active: ' + nav);
+    expect(nav.indexOf('الواجبات') !== -1, 'assignments tab is not active: ' + nav);
 
     return 'form + active tab';
   });
@@ -358,7 +358,6 @@ async function main() {
       var form = document.querySelector('#admin-assignment-form');
       form.querySelector('[name=course_id]').value = ${JSON.stringify(String(fixture.course_id))};
       form.querySelector('[name=title_ar]').value = 'واجب المتصفح';
-      form.querySelector('[name=title_en]').value = 'Browser assignment';
       form.querySelector('[name=max_score]').value = '100';
       form.querySelector('[name=due_at]').value = '';
       form.querySelector('[name=instructions_ar]').value = 'سلّم ملفين على الأقل.';
@@ -367,7 +366,7 @@ async function main() {
     })()`);
     await admin.page.submit('#admin-assignment-form');
 
-    const created = await admin.page.waitFor("document.querySelector('.alert-nv') !== null && document.body.textContent.indexOf('Browser assignment') !== -1", 20000);
+    const created = await admin.page.waitFor("document.querySelector('.alert-nv') !== null && document.body.textContent.indexOf('واجب المتصفح') !== -1", 20000);
     expect(created, 'the created assignment is not listed');
 
     const href = await admin.page.evaluate(`(function(){
@@ -386,12 +385,12 @@ async function main() {
 
   await check('the student sees the assignment and submits two private files', async () => {
     await student.page.login(fixture.student_email, fixture.password);
-    await student.page.navigate('/en/student/assignments');
+    await student.page.navigate('/ar/student/assignments');
 
     const card = await student.page.waitFor("document.querySelector('.student-assignment-card') !== null");
     expect(card, 'the student does not see the assignment');
     const title = await student.page.evaluate("document.querySelector('.student-assignment-title').textContent.trim()");
-    expect(title === 'Browser assignment', 'wrong assignment title: ' + title);
+    expect(title === 'واجب المتصفح', 'wrong assignment title: ' + title);
     const best = await student.page.evaluate("document.querySelector('.student-assignment-grade-value').textContent.trim()");
     expect(best === '—', 'unexpected initial grade: ' + best);
 
@@ -401,7 +400,7 @@ async function main() {
     const submitted = await student.page.waitFor("document.querySelector('.alert-nv') !== null", 20000);
     const flashText = await student.page.evaluate("document.querySelector('.alert-nv') ? document.querySelector('.alert-nv').textContent.trim() : ''");
     expect(submitted && flashText.length > 0, 'submission flash is missing: ' + flashText);
-    expect(flashText.toLowerCase().indexOf('submitted') !== -1, 'unexpected submission flash: ' + flashText);
+    expect(flashText.indexOf('تم تسليم') !== -1, 'unexpected submission flash: ' + flashText);
     const attempts = await student.page.evaluate("document.querySelectorAll('.student-assignment-attempt-list > li').length");
     expect(attempts === 1, 'expected one attempt, got ' + attempts);
     const links = await student.page.evaluate("Array.from(document.querySelectorAll('.student-assignment-files a')).map(function(a){ return a.getAttribute('href'); })");
@@ -428,7 +427,7 @@ async function main() {
   });
 
   await check('the admin grades the first attempt from the detail screen', async () => {
-    await admin.page.navigate('/en/admin/assignments/' + assignmentId);
+    await admin.page.navigate('/ar/admin/assignments/' + assignmentId);
     const ready = await admin.page.waitFor("document.querySelector('form.admin-assignment-grade') !== null");
     expect(ready, 'grade form missing');
 
@@ -440,7 +439,7 @@ async function main() {
     })()`);
     await admin.page.submit('form.admin-assignment-grade', 0);
 
-    const graded = await admin.page.waitFor("document.body.textContent.indexOf('Grade saved') !== -1", 20000);
+    const graded = await admin.page.waitFor("document.body.textContent.indexOf('تم حفظ الدرجة') !== -1", 20000);
     expect(graded, 'grading flash missing');
     const badges = await admin.page.evaluate("document.querySelectorAll('form.admin-assignment-grade').length");
     expect(badges === 1, 'expected one attempt row');
@@ -449,7 +448,7 @@ async function main() {
   });
 
   await check('a second attempt is kept and the best grade uses the highest score', async () => {
-    await student.page.navigate('/en/student/assignments');
+    await student.page.navigate('/ar/student/assignments');
     const best = await student.page.waitFor("document.querySelector('.student-assignment-grade-value').textContent.trim() === '60 / 100'", 15000);
     expect(best, 'best grade did not show 60 / 100');
 
@@ -460,7 +459,7 @@ async function main() {
     const bestStill = await student.page.evaluate("document.querySelector('.student-assignment-grade-value').textContent.trim()");
     expect(bestStill === '60 / 100', 'best grade changed before grading: ' + bestStill);
 
-    await admin.page.navigate('/en/admin/assignments/' + assignmentId);
+    await admin.page.navigate('/ar/admin/assignments/' + assignmentId);
     await admin.page.waitFor("document.querySelectorAll('form.admin-assignment-grade').length === 2");
     await admin.page.evaluate(`(function(){
       var form = document.querySelectorAll('form.admin-assignment-grade')[1];
@@ -469,9 +468,9 @@ async function main() {
       return true;
     })()`);
     await admin.page.submit('form.admin-assignment-grade', 1);
-    await admin.page.waitFor("document.body.textContent.indexOf('Grade saved') !== -1", 20000);
+    await admin.page.waitFor("document.body.textContent.indexOf('تم حفظ الدرجة') !== -1", 20000);
 
-    await student.page.navigate('/en/student/assignments');
+    await student.page.navigate('/ar/student/assignments');
     const bestFinal = await student.page.waitFor("document.querySelector('.student-assignment-grade-value').textContent.trim() === '95.5 / 100'", 15000);
     expect(bestFinal, 'best grade is not 95.5 / 100');
     const feedback = await student.page.evaluate("document.body.textContent.indexOf('Excellent second attempt') !== -1");
@@ -485,7 +484,7 @@ async function main() {
     expect(links.length > 0, 'no submission link to test');
 
     await outsider.page.login(fixture.outsider_email, fixture.password);
-    await outsider.page.navigate('/en/student/assignments');
+    await outsider.page.navigate('/ar/student/assignments');
     const visible = await outsider.page.evaluate("document.querySelectorAll('.student-assignment-card').length");
     expect(visible === 0, 'outsider sees a published assignment from a course they are not enrolled in');
 
@@ -500,7 +499,7 @@ async function main() {
 
   await check('phone controls keep 44px targets and no horizontal overflow', async () => {
     await student.page.viewport(390, 844, true);
-    await student.page.navigate('/en/student/assignments');
+    await student.page.navigate('/ar/student/assignments');
     await sleep(300);
 
     const sizes = await student.page.evaluate(`(function(){
@@ -509,7 +508,7 @@ async function main() {
       return {
         button: button ? Math.round(button.getBoundingClientRect().height) : 0,
         width: card ? Math.round(card.getBoundingClientRect().width) : 0,
-        viewport: window.innerWidth,
+        viewport: (document.documentElement.clientWidth || window.innerWidth),
         scroll: document.documentElement.scrollWidth
       };
     })()`);

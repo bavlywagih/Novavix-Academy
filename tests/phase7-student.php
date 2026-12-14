@@ -73,12 +73,9 @@ function p7Course(int $adminId, string $slug, array $overrides = []): int
 {
     $form = array_merge([
         'title_ar'       => 'كورس المرحلة ' . $slug,
-        'title_en'       => 'Phase Seven ' . $slug,
         'slug'           => $slug,
         'summary_ar'     => 'ملخص',
-        'summary_en'     => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level'          => 'beginner',
         'duration'       => '2 hours',
         'price'          => '0',
@@ -102,8 +99,8 @@ function p7Course(int $adminId, string $slug, array $overrides = []): int
 function p7Lessons(int $courseId, int $count, int $seconds = 600): array
 {
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order) VALUES (?, ?, ?, ?)',
-        [$courseId, 'القسم', 'Section', 0]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order) VALUES (?, ?, ?)',
+        [$courseId, 'القسم', 0]
     );
     $sectionId = DB::lastInsertId();
 
@@ -112,9 +109,9 @@ function p7Lessons(int $courseId, int $count, int $seconds = 600): array
     for ($i = 1; $i <= $count; $i++) {
         DB::execute(
             'INSERT INTO nv_course_lessons
-                (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible, is_free)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [$courseId, $sectionId, 'درس ' . $i, 'Lesson ' . $i, 'text', $seconds, 1, 1]
+                (course_id, section_id, title_ar, content_type, duration_seconds, is_visible, is_free)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [$courseId, $sectionId, 'درس ' . $i, 'text', $seconds, 1, 1]
         );
         $lessons[] = DB::lastInsertId();
     }
@@ -125,7 +122,6 @@ function p7Lessons(int $courseId, int $count, int $seconds = 600): array
 // ------------------------------------------------------------------ fixtures
 
 Lang::load('ar');
-Lang::load('en');
 Locale::set('ar');
 
 $adminRole   = p7RoleId('admin');
@@ -396,20 +392,15 @@ try {
         return 'isolated';
     });
 
-    p7Check('both translation files define the student strings used here', function () {
-        foreach (['ar', 'en'] as $code) {
-            Lang::load($code);
-            Locale::set($code);
+    p7Check('the Arabic translation defines the student strings used here', function () {
+        Lang::load('ar');
+        Locale::set('ar');
 
-            foreach (['student.course.completed_of', 'student.player.mark_complete', 'student.errors.enrollment_required'] as $key) {
-                p7Expect((string) __($key) !== $key, $code . ' missing ' . $key);
-            }
+        foreach (['student.course.completed_of', 'student.player.mark_complete', 'student.errors.enrollment_required'] as $key) {
+            p7Expect((string) __($key) !== $key, 'ar missing ' . $key);
         }
 
-        Locale::set('ar');
-        Lang::load('ar');
-
-        return 'ar + en';
+        return 'ar';
     });
 } catch (Throwable $exception) {
     $results[] = ['name' => 'fixture setup', 'ok' => false, 'detail' => $exception->getMessage()];

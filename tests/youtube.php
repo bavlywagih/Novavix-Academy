@@ -62,7 +62,7 @@ ytCheck('common watch and short URLs yield the same id', static function () {
 
 ytCheck('the embed URL uses the privacy-enhanced host and fixed parameters', static function () {
     $embed = YouTube::embedUrl('https://youtu.be/dQw4w9WgXcQ');
-    ytExpect($embed === 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&modestbranding=1&playsinline=1', 'embed mismatch: ' . (string) $embed);
+    ytExpect($embed === 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&iv_load_policy=3&controls=0&hl=ar', 'embed mismatch: ' . (string) $embed);
     ytExpect(str_contains((string) $embed, 'youtube.com/watch') === false, 'embed leaked watch host');
 
     return 'nocookie';

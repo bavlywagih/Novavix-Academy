@@ -17,7 +17,8 @@ const read = function (relative) {
 const index = read('app/Views/courses/index.php');
 const grid = read('app/Views/courses/_catalog_grid.php');
 const show = read('app/Views/courses/show.php');
-const player = read('app/Views/courses/player.php');
+const player = read('app/Views/courses/player.php')
+    + '\n' + read('app/Views/courses/_player_media.php');
 const youtube = read('app/Services/YouTube.php');
 const js = read('assets/js/courses-catalog.js');
 const css = read('assets/css/app.css');
@@ -60,7 +61,7 @@ section('2. Server-rendered strings and safety');
 check('catalogue labels come from translations', /course_catalog\.title/.test(index) && /course_catalog\.search_label/.test(grid) === false && /course_catalog\.search_label/.test(index));
 check('cards escape every dynamic value', /e\(\$item\['title'\]\)/.test(grid) && /e\(\$item\['summary'\]\)/.test(grid) && /e\(\$item\['url'\]\)/.test(grid));
 check('empty states distinguish filtered and unfiltered results', /empty_all_title/.test(grid) && /empty_title/.test(grid));
-check('pagination arrows follow the reading direction', /is_rtl\(\) \? 'chevron-right'/.test(grid) && /is_rtl\(\) \? 'chevron-left'/.test(grid));
+check('pagination arrows follow the reading direction', /\$prevIcon = 'chevron-right'/.test(grid) && /\$nextIcon = 'chevron-left'/.test(grid));
 check('navbar links to the public catalogue for guests', /url\('courses'\)/.test(header) && /nav\.courses/.test(header));
 check('layout emits og:image only when provided', /og:image/.test(layout) && /ogImage !== ''/.test(layout));
 
@@ -69,9 +70,9 @@ section('3. Course page and player');
 check('course page localizes lesson and section titles', /\$section\['title'\]/.test(show) && /\$lesson\['title'\]/.test(show));
 check('paid lessons render a lock icon and no content', /course-lesson-lock/.test(show) && /selected\['locked'\]/.test(show));
 check('free lesson exposes a start control', /course_public\.start/.test(show) && /watch_url/.test(show));
-check('player embeds only the validated URL', /media\['embed_url'\]/.test(player) && /youtube-nocookie/.test(youtube) && /iframe src="<\?= e\(\$media\['embed_url'\]\)/.test(player));
+check('player embeds only the validated URL', /media\['embed_url'\]/.test(player) && /youtube-nocookie/.test(youtube) && /data-embed="<\?= e\(\(string\) \(\$nv\['embed'\]/.test(player) && /data-nv-iframe/.test(player));
 check('player renders local media through the media route', /course_public\.files/.test(player) && /file\['url'\]/.test(player) && !/storage\//.test(player));
-check('player navigation is direction-aware', /is_rtl\(\)/.test(player) && /previous_lesson/.test(player));
+check('player navigation is direction-aware', /\$prevIcon = 'chevron-right'/.test(player) && /\$nextIcon = 'chevron-left'/.test(player) && /previous_lesson/.test(player));
 check('structured data is JSON encoded with HTML-safe flags', /JSON_HEX_TAG/.test(show) && /application\/ld\+json/.test(show));
 
 section('4. Responsive static layout');

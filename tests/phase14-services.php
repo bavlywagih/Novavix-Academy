@@ -105,20 +105,20 @@ function p14sCourse(string $slug, int $instructorId): array
 {
     DB::execute(
         'INSERT INTO nv_courses
-            (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+            (title_ar, slug, summary_ar, description_ar,
              level, duration, price, is_free, status, instructor_id, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
-            'دورة ' . $slug, 'Course ' . $slug, $slug,
-            'ملخص', 'Summary', 'وصف', 'Description',
+            'دورة ' . $slug, $slug,
+            'ملخص', 'وصف',
             'beginner', '2 hours', null, 1, 'published', $instructorId, $instructorId,
         ]
     );
     $courseId = DB::lastInsertId();
 
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order) VALUES (?, ?, ?, ?)',
-        [$courseId, 'القسم', 'Section', 0]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order) VALUES (?, ?, ?)',
+        [$courseId, 'القسم', 0]
     );
     $sectionId = DB::lastInsertId();
 
@@ -126,9 +126,9 @@ function p14sCourse(string $slug, int $instructorId): array
     for ($i = 1; $i <= 2; $i++) {
         DB::execute(
             'INSERT INTO nv_course_lessons
-                (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible, is_free)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [$courseId, $sectionId, 'درس ' . $i, 'Lesson ' . $i, 'text', 600, 1, 1]
+                (course_id, section_id, title_ar, content_type, duration_seconds, is_visible, is_free)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [$courseId, $sectionId, 'درس ' . $i, 'text', 600, 1, 1]
         );
         $lessons[] = DB::lastInsertId();
     }
@@ -145,22 +145,15 @@ function p14sEnroll(int $userId, int $courseId, string $status = 'active'): void
     );
 }
 
-p14sCheck('phase14 language keys match between Arabic and English', static function () {
+p14sCheck('phase14 Arabic language block is present', static function () {
     $ar = require NV_BASE_PATH . '/lang/ar.php';
-    $en = require NV_BASE_PATH . '/lang/en.php';
 
-    p14sExpect(isset($ar['phase14'], $en['phase14']), 'phase14 block missing');
+    p14sExpect(isset($ar['phase14']) && is_array($ar['phase14']), 'phase14 block missing');
 
     $arKeys = p14sKeys($ar['phase14'], 'phase14');
-    $enKeys = p14sKeys($en['phase14'], 'phase14');
+    p14sExpect(count($arKeys) > 0, 'phase14 block is empty');
 
-    $missingEn = array_diff($arKeys, $enKeys);
-    $missingAr = array_diff($enKeys, $arKeys);
-
-    p14sExpect($missingEn === [], 'missing English keys: ' . implode(', ', array_slice($missingEn, 0, 5)));
-    p14sExpect($missingAr === [], 'missing Arabic keys: ' . implode(', ', array_slice($missingAr, 0, 5)));
-
-    return count($arKeys) . ' keys in both';
+    return count($arKeys) . ' Arabic keys';
 });
 
 // ----------------------------------------------------------------- fixtures
@@ -321,9 +314,7 @@ try {
     ) {
         $input = [
             'title_ar'     => 'إعلان',
-            'title_en'     => 'Announcement',
             'body_ar'      => 'نص الإعلان',
-            'body_en'      => 'Body',
             'is_pinned'    => 1,
             'is_published' => 1,
         ];
@@ -343,8 +334,8 @@ try {
         p14sExpect(($draft['ok'] ?? false) === true, 'draft create failed');
 
         $public = Announcements::forCourse($course['id']);
-        $titles = array_map(static fn (array $row): string => (string) $row['title_en'], $public);
-        p14sExpect(in_array('Announcement', $titles, true), 'published announcement hidden');
+        $titles = array_map(static fn (array $row): string => (string) $row['title_ar'], $public);
+        p14sExpect(in_array('إعلان', $titles, true), 'published announcement hidden');
         p14sExpect(!in_array('مسودة', $titles, true), 'draft leaked to students');
 
         $notified = (int) DB::scalar(

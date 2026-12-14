@@ -146,14 +146,14 @@ function clLogin(string $base, string $jar, string $email, string $password): vo
 {
     @unlink($jar);
 
-    $form = clHttp($base, $jar, 'GET', '/en/login');
+    $form = clHttp($base, $jar, 'GET', '/ar/login');
     clExpect($form['status'] === 200, 'login page ' . $form['status']);
 
     if (preg_match('/name="_token" value="([a-f0-9]{64})"/', $form['body'], $match) !== 1) {
         throw new RuntimeException('login CSRF token not found');
     }
 
-    $login = clHttp($base, $jar, 'POST', '/en/login', [
+    $login = clHttp($base, $jar, 'POST', '/ar/login', [
         '_token'   => $match[1],
         'email'    => $email,
         'password' => $password,
@@ -244,16 +244,16 @@ try {
 
     clCheck('Guest is redirected from /code-lab and gets 401 JSON from the API', function () use ($base) {
         $jar   = clJar('guest');
-        $page  = clHttp($base, $jar, 'GET', '/en/code-lab');
+        $page  = clHttp($base, $jar, 'GET', '/ar/code-lab');
         clExpect($page['status'] === 302, 'page status ' . $page['status']);
-        clExpect(stripos(clHeader($page, 'location'), '/en/login') !== false, 'redirect target ' . clHeader($page, 'location'));
+        clExpect(stripos(clHeader($page, 'location'), '/ar/login') !== false, 'redirect target ' . clHeader($page, 'location'));
 
-        $data = clHttp($base, $jar, 'GET', '/en/code-lab/data', null, clAjax());
+        $data = clHttp($base, $jar, 'GET', '/ar/code-lab/data', null, clAjax());
         clExpect($data['status'] === 401, 'data status ' . $data['status']);
         $json = clJson($data, 'guest data');
         clExpect(($json['error']['code'] ?? '') === 'guest', 'guest data code');
 
-        $preview = clHttp($base, $jar, 'GET', '/en/code-lab/preview');
+        $preview = clHttp($base, $jar, 'GET', '/ar/code-lab/preview');
         clExpect($preview['status'] === 302, 'preview status ' . $preview['status']);
 
         return '302 + 401 JSON';
@@ -267,7 +267,7 @@ try {
     $pageToken = '';
 
     clCheck('Workspace page renders the editor, preview and dialogs', function () use ($base, $jarA, &$pageToken) {
-        $page = clHttp($base, $jarA, 'GET', '/en/code-lab');
+        $page = clHttp($base, $jarA, 'GET', '/ar/code-lab');
         clExpect($page['status'] === 200, 'page status ' . $page['status']);
         clPrivate($page, 'workspace page');
 
@@ -295,7 +295,7 @@ try {
     });
 
     clCheck('Data endpoint returns languages, projects and real SQL availability', function () use ($base, $jarA) {
-        $response = clHttp($base, $jarA, 'GET', '/en/code-lab/data', null, clAjax());
+        $response = clHttp($base, $jarA, 'GET', '/ar/code-lab/data', null, clAjax());
         clExpect($response['status'] === 200, 'status ' . $response['status']);
         clPrivate($response, 'data');
 
@@ -314,7 +314,7 @@ try {
     });
 
     clCheck('Preview shell carries its own restrictive CSP and no student code', function () use ($base, $jarA) {
-        $response = clHttp($base, $jarA, 'GET', '/en/code-lab/preview');
+        $response = clHttp($base, $jarA, 'GET', '/ar/code-lab/preview');
         clExpect($response['status'] === 200, 'status ' . $response['status']);
 
         $csp = clHeader($response, 'content-security-policy');
@@ -337,7 +337,7 @@ try {
     // ---------------------------------------------------------------- CSRF
 
     clCheck('Writes require a CSRF token', function () use ($base, $jarA) {
-        $response = clHttp($base, $jarA, 'POST', '/en/code-lab/projects', ['name' => 'No token'], clAjax());
+        $response = clHttp($base, $jarA, 'POST', '/ar/code-lab/projects', ['name' => 'No token'], clAjax());
         clExpect($response['status'] === 419, 'status ' . $response['status']);
         $json = clJson($response, 'csrf');
         clExpect(($json['error']['code'] ?? '') === 'csrf', 'csrf code');
@@ -352,7 +352,7 @@ try {
     $filePath  = '';
 
     clCheck('Create a project from a template and read it back', function () use ($base, $jarA, &$pageToken, &$projectId, &$fileId, &$filePath) {
-        $created = clPost($base, $jarA, '/en/code-lab/projects', $pageToken, [
+        $created = clPost($base, $jarA, '/ar/code-lab/projects', $pageToken, [
             'name'     => 'HTTP CSS project',
             'template' => 'css',
         ]);
@@ -365,7 +365,7 @@ try {
         $projectId = (int) ($json['data']['project']['id'] ?? 0);
         clExpect($projectId > 0, 'project id');
 
-        $detail = clHttp($base, $jarA, 'GET', '/en/code-lab/projects/' . $projectId, null, clAjax());
+        $detail = clHttp($base, $jarA, 'GET', '/ar/code-lab/projects/' . $projectId, null, clAjax());
         clExpect($detail['status'] === 200, 'detail status ' . $detail['status']);
         $data = clJson($detail, 'detail');
         $files = (array) ($data['data']['project']['files'] ?? []);
@@ -381,7 +381,7 @@ try {
 
         clExpect($fileId > 0, 'style.css id');
 
-        $duplicate = clPost($base, $jarA, '/en/code-lab/projects', $pageToken, [
+        $duplicate = clPost($base, $jarA, '/ar/code-lab/projects', $pageToken, [
             'name'     => 'HTTP CSS project',
             'template' => 'blank',
         ]);
@@ -391,7 +391,7 @@ try {
     });
 
     clCheck('Save writes content, renames the path and reports size', function () use ($base, $jarA, &$pageToken, &$fileId) {
-        $saved = clPost($base, $jarA, '/en/code-lab/files/' . $fileId, $pageToken, [
+        $saved = clPost($base, $jarA, '/ar/code-lab/files/' . $fileId, $pageToken, [
             'content' => "h1 { color: #e11d48; text-align: center; }",
             'path'    => 'theme.css',
         ]);
@@ -401,13 +401,13 @@ try {
         clExpect(($json['data']['file']['path'] ?? '') === 'theme.css', 'saved path');
         clExpect((int) ($json['data']['file']['size'] ?? 0) > 0, 'saved size');
 
-        $bad = clPost($base, $jarA, '/en/code-lab/files/' . $fileId, $pageToken, [
+        $bad = clPost($base, $jarA, '/ar/code-lab/files/' . $fileId, $pageToken, [
             'content' => 'x',
             'path'    => '../escape.css',
         ]);
         clExpect($bad['status'] === 422, 'traversal status ' . $bad['status']);
 
-        $badExt = clPost($base, $jarA, '/en/code-lab/files/' . $fileId, $pageToken, [
+        $badExt = clPost($base, $jarA, '/ar/code-lab/files/' . $fileId, $pageToken, [
             'content' => 'x',
             'path'    => 'tool.exe',
         ]);
@@ -417,7 +417,7 @@ try {
     });
 
     clCheck('Oversized files are rejected with 413', function () use ($base, $jarA, &$pageToken, &$fileId) {
-        $response = clPost($base, $jarA, '/en/code-lab/files/' . $fileId, $pageToken, [
+        $response = clPost($base, $jarA, '/ar/code-lab/files/' . $fileId, $pageToken, [
             'content' => str_repeat('a', 262145),
         ]);
 
@@ -428,31 +428,60 @@ try {
         return '413';
     });
 
+    clCheck('Duplicate project copies files, is CSRF-protected and ownership-scoped', function () use ($base, $jarA, $jarB, &$projectId, &$pageToken) {
+        $noToken = clHttp($base, $jarA, 'POST', '/ar/code-lab/projects/' . $projectId . '/duplicate', [], clAjax());
+        clExpect($noToken['status'] === 419, 'duplicate without CSRF ' . $noToken['status']);
+
+        $copy = clHttp($base, $jarA, 'POST', '/ar/code-lab/projects/' . $projectId . '/duplicate', [], array_merge(clAjax(), ['X-CSRF-Token: ' . $pageToken]));
+        clExpect($copy['status'] === 201, 'duplicate status ' . $copy['status']);
+        clPrivate($copy, 'duplicate');
+        $copyJson = clJson($copy, 'duplicate');
+        $copyId = (int) ($copyJson['data']['project']['id'] ?? 0);
+        clExpect($copyId > 0 && $copyId !== $projectId, 'copy id');
+        clExpect(($copyJson['data']['project']['name'] ?? '') === 'HTTP CSS project - نسخة', 'copy name ' . ($copyJson['data']['project']['name'] ?? ''));
+
+        $detail = clJson(clHttp($base, $jarA, 'GET', '/ar/code-lab/projects/' . $copyId, null, clAjax()), 'copy detail');
+        $paths = array_column((array) ($detail['data']['project']['files'] ?? []), 'path');
+        sort($paths);
+        clExpect($paths === ['index.html', 'theme.css'], 'copy paths ' . json_encode($paths));
+
+        $second = clPost($base, $jarA, '/ar/code-lab/projects/' . $projectId . '/duplicate', $pageToken, []);
+        $secondJson = clJson($second, 'second duplicate');
+        clExpect($second['status'] === 201 && ($secondJson['data']['project']['name'] ?? '') === 'HTTP CSS project - نسخة 2', 'second copy name');
+
+        $page = clHttp($base, $jarB, 'GET', '/ar/code-lab');
+        $tokenB = clToken($page['body'], 'B token');
+        $foreign = clPost($base, $jarB, '/ar/code-lab/projects/' . $projectId . '/duplicate', $tokenB, []);
+        clExpect($foreign['status'] === 404, 'foreign duplicate ' . $foreign['status']);
+
+        return 'copy #' . $copyId . ' + unique name + foreign 404';
+    });
+
     // ---------------------------------------------------------------- IDOR
 
     clCheck('Another student cannot open, save, rename or delete my project', function () use ($base, $jarB, &$projectId, &$fileId, &$pageToken) {
-        $page = clHttp($base, $jarB, 'GET', '/en/code-lab');
+        $page = clHttp($base, $jarB, 'GET', '/ar/code-lab');
         clExpect($page['status'] === 200, 'B page');
         $tokenB = clToken($page['body'], 'B page');
 
-        $detail = clHttp($base, $jarB, 'GET', '/en/code-lab/projects/' . $projectId, null, clAjax());
+        $detail = clHttp($base, $jarB, 'GET', '/ar/code-lab/projects/' . $projectId, null, clAjax());
         clExpect($detail['status'] === 404, 'detail ' . $detail['status']);
 
-        $save = clPost($base, $jarB, '/en/code-lab/files/' . $fileId, $tokenB, ['content' => 'hacked']);
+        $save = clPost($base, $jarB, '/ar/code-lab/files/' . $fileId, $tokenB, ['content' => 'hacked']);
         clExpect($save['status'] === 404, 'save ' . $save['status']);
 
-        $rename = clPost($base, $jarB, '/en/code-lab/projects/' . $projectId . '/rename', $tokenB, ['name' => 'Hijack']);
+        $rename = clPost($base, $jarB, '/ar/code-lab/projects/' . $projectId . '/rename', $tokenB, ['name' => 'Hijack']);
         clExpect($rename['status'] === 404, 'rename ' . $rename['status']);
 
-        $delete = clPost($base, $jarB, '/en/code-lab/projects/' . $projectId . '/delete', $tokenB, []);
+        $delete = clPost($base, $jarB, '/ar/code-lab/projects/' . $projectId . '/delete', $tokenB, []);
         clExpect($delete['status'] === 404, 'delete ' . $delete['status']);
 
         return '4 endpoints rejected';
     });
 
     clCheck('Projects are listed per student', function () use ($base, $jarA, $jarB, &$projectId) {
-        $dataA = clJson(clHttp($base, $jarA, 'GET', '/en/code-lab/data', null, clAjax()), 'A data');
-        $dataB = clJson(clHttp($base, $jarB, 'GET', '/en/code-lab/data', null, clAjax()), 'B data');
+        $dataA = clJson(clHttp($base, $jarA, 'GET', '/ar/code-lab/data', null, clAjax()), 'A data');
+        $dataB = clJson(clHttp($base, $jarB, 'GET', '/ar/code-lab/data', null, clAjax()), 'B data');
 
         $idsA = array_map(static fn ($p) => (int) $p['id'], (array) $dataA['data']['projects']);
         $idsB = array_map(static fn ($p) => (int) $p['id'], (array) $dataB['data']['projects']);
@@ -466,20 +495,20 @@ try {
     // ----------------------------------------------------------------- SQL
 
     clCheck('SQL executes real statements in the training database', function () use ($base, $jarA, &$pageToken) {
-        $create = clPost($base, $jarA, '/en/code-lab/sql/execute', $pageToken, [
+        $create = clPost($base, $jarA, '/ar/code-lab/sql/execute', $pageToken, [
             'sql' => 'CREATE TABLE students (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(60) NOT NULL)',
         ]);
         clExpect($create['status'] === 200, 'create status ' . $create['status']);
         $created = clJson($create, 'create');
         clExpect(($created['data']['result']['statement'] ?? '') === 'CREATE', 'create statement');
 
-        $insert = clPost($base, $jarA, '/en/code-lab/sql/execute', $pageToken, [
+        $insert = clPost($base, $jarA, '/ar/code-lab/sql/execute', $pageToken, [
             'sql' => "INSERT INTO students (name) VALUES ('Mona'), ('Ali')",
         ]);
         $inserted = clJson($insert, 'insert');
         clExpect((int) ($inserted['data']['result']['affected'] ?? 0) === 2, 'insert affected');
 
-        $select = clPost($base, $jarA, '/en/code-lab/sql/execute', $pageToken, [
+        $select = clPost($base, $jarA, '/ar/code-lab/sql/execute', $pageToken, [
             'sql' => 'SELECT * FROM students ORDER BY name',
         ]);
         $selected = clJson($select, 'select');
@@ -493,29 +522,29 @@ try {
     });
 
     clCheck('SQL blocks academy data and destructive statements', function () use ($base, $jarA, &$pageToken) {
-        $academy = clPost($base, $jarA, '/en/code-lab/sql/execute', $pageToken, [
+        $academy = clPost($base, $jarA, '/ar/code-lab/sql/execute', $pageToken, [
             'sql' => 'SELECT * FROM nv_users',
         ]);
         clExpect($academy['status'] === 422, 'academy status ' . $academy['status']);
         $academyJson = clJson($academy, 'academy');
         clExpect(($academyJson['error']['code'] ?? '') === 'db_error', 'academy code');
 
-        $drop = clPost($base, $jarA, '/en/code-lab/sql/execute', $pageToken, ['sql' => 'DROP TABLE students']);
+        $drop = clPost($base, $jarA, '/ar/code-lab/sql/execute', $pageToken, ['sql' => 'DROP TABLE students']);
         clExpect($drop['status'] === 422, 'drop status ' . $drop['status']);
         clExpect((clJson($drop, 'drop')['error']['code'] ?? '') === 'not_allowed', 'drop code');
 
-        $multi = clPost($base, $jarA, '/en/code-lab/sql/execute', $pageToken, [
+        $multi = clPost($base, $jarA, '/ar/code-lab/sql/execute', $pageToken, [
             'sql' => 'SELECT * FROM students; DROP TABLE students',
         ]);
         clExpect($multi['status'] === 422, 'multi status ' . $multi['status']);
         clExpect((clJson($multi, 'multi')['error']['code'] ?? '') === 'multiple_statements', 'multi code');
 
-        $tables = clHttp($base, $jarA, 'GET', '/en/code-lab/sql/tables', null, clAjax());
+        $tables = clHttp($base, $jarA, 'GET', '/ar/code-lab/sql/tables', null, clAjax());
         clExpect($tables['status'] === 200, 'tables status ' . $tables['status']);
         $tableJson = clJson($tables, 'tables');
         clExpect(array_column((array) $tableJson['data']['tables'], 'name') === ['students'], 'table list');
 
-        $detail = clHttp($base, $jarA, 'GET', '/en/code-lab/sql/table/students', null, clAjax());
+        $detail = clHttp($base, $jarA, 'GET', '/ar/code-lab/sql/table/students', null, clAjax());
         clExpect($detail['status'] === 200, 'detail status ' . $detail['status']);
         clExpect(count((array) (clJson($detail, 'table detail')['data']['table']['rows'] ?? [])) === 2, 'table rows');
 
@@ -529,7 +558,7 @@ try {
 
         for ($i = 0; $i < 35; $i++) {
             $hits++;
-            $response = clPost($base, $jarA, '/en/code-lab/sql/execute', $pageToken, ['sql' => 'SELECT * FROM students']);
+            $response = clPost($base, $jarA, '/ar/code-lab/sql/execute', $pageToken, ['sql' => 'SELECT * FROM students']);
             $status = $response['status'];
 
             if ($status === 429) {
@@ -546,20 +575,47 @@ try {
         return $hits . ' requests';
     });
 
+    clCheck('SQL reset drops only the caller tables over HTTP', function () use ($base, $jarA, $jarB, &$pageToken, $labPdo, $prefixA, $prefixB) {
+        $noToken = clHttp($base, $jarA, 'POST', '/ar/code-lab/sql/reset', [], clAjax());
+        clExpect($noToken['status'] === 419, 'reset without CSRF ' . $noToken['status']);
+
+        $page = clHttp($base, $jarB, 'GET', '/ar/code-lab');
+        $tokenB = clToken($page['body'], 'B reset token');
+        $createB = clPost($base, $jarB, '/ar/code-lab/sql/execute', $tokenB, [
+            'sql' => 'CREATE TABLE b_keep (id INT NOT NULL PRIMARY KEY)',
+        ]);
+        clExpect($createB['status'] === 200, 'B create ' . $createB['status']);
+
+        $reset = clHttp($base, $jarA, 'POST', '/ar/code-lab/sql/reset', [], array_merge(clAjax(), ['X-CSRF-Token: ' . $pageToken]));
+        clExpect($reset['status'] === 200, 'reset status ' . $reset['status']);
+        $json = clJson($reset, 'reset');
+        $dropped = (int) ($json['data']['dropped'] ?? 0);
+        clExpect($dropped >= 1, 'dropped count ' . $dropped);
+        clExpect((array) ($json['data']['tables'] ?? []) === [], 'caller tables remain');
+
+        $tables = $labPdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($tables as $table) {
+            clExpect(strpos((string) $table, $prefixA) !== 0, 'caller table survived: ' . $table);
+        }
+        clExpect(in_array($prefixB . 'b_keep', $tables, true), 'other user table was dropped');
+
+        return $dropped . ' dropped, other user kept';
+    });
+
     // ------------------------------------------------------ session expiry
 
     clCheck('After logout the API returns 401 and writes are refused', function () use ($base, $jarA, &$pageToken, &$fileId) {
-        $page = clHttp($base, $jarA, 'GET', '/en/code-lab');
+        $page = clHttp($base, $jarA, 'GET', '/ar/code-lab');
         clExpect($page['status'] === 200, 'page before logout');
         $token = clToken($page['body']);
 
-        $logout = clHttp($base, $jarA, 'POST', '/en/logout', ['_token' => $token], clAjax());
+        $logout = clHttp($base, $jarA, 'POST', '/ar/logout', ['_token' => $token], clAjax());
         clExpect(in_array($logout['status'], [302, 200], true), 'logout status ' . $logout['status']);
 
-        $data = clHttp($base, $jarA, 'GET', '/en/code-lab/data', null, clAjax());
+        $data = clHttp($base, $jarA, 'GET', '/ar/code-lab/data', null, clAjax());
         clExpect($data['status'] === 401, 'data after logout ' . $data['status']);
 
-        $save = clHttp($base, $jarA, 'POST', '/en/code-lab/files/' . $fileId, [
+        $save = clHttp($base, $jarA, 'POST', '/ar/code-lab/files/' . $fileId, [
             '_token'   => $pageToken,
             'content'  => 'after logout',
         ], clAjax());

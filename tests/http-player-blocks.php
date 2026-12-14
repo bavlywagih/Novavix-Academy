@@ -126,11 +126,11 @@ function hpSession(int $userId): void
 
 function hpLogin(string $base, string $jar, string $email): void
 {
-    $form = hpHttp($base, $jar, 'GET', '/en/login', null, ['Accept: text/html']);
+    $form = hpHttp($base, $jar, 'GET', '/ar/login', null, ['Accept: text/html']);
     hpExpect($form['status'] === 200, 'login page ' . $form['status']);
     hpExpect(preg_match('/name="_token" value="([a-f0-9]{64})"/', $form['body'], $match) === 1, 'login token missing');
 
-    $login = hpHttp($base, $jar, 'POST', '/en/login', [
+    $login = hpHttp($base, $jar, 'POST', '/ar/login', [
         '_token' => $match[1],
         'email' => $email,
         'password' => 'Password12345',
@@ -185,12 +185,9 @@ $deleteTarget = 0;
 try {
     $course = AdminCourses::create($admin['id'], [
         'title_ar' => 'كورس بلوكات HTTP',
-        'title_en' => 'HTTP blocks course',
         'slug' => $slug,
         'summary_ar' => 'ملخص',
-        'summary_en' => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level' => 'beginner',
         'duration' => '1 hour',
         'price' => '',
@@ -201,42 +198,42 @@ try {
     $freeCourse = (int) $course['id'];
 
     $section = AdminCourseContent::createSection($admin['id'], $freeCourse, [
-        'title_ar' => 'القسم', 'title_en' => 'Section', 'summary_ar' => '', 'summary_en' => '',
+        'title_ar' => 'القسم', 'summary_ar' => '',
     ]);
     $sectionId = (int) $section['id'];
 
     $lesson = AdminCourseContent::createLesson($admin['id'], $freeCourse, $sectionId, [
-        'title_ar' => 'درس بلوكات', 'title_en' => 'Blocks lesson',
-        'description_ar' => 'وصف', 'description_en' => 'Description',
+        'title_ar' => 'درس بلوكات',
+        'description_ar' => 'وصف',
         'content' => '', 'content_type' => 'text',
         'duration_seconds' => '180', 'is_free' => '1', 'is_visible' => '1',
     ]);
     $freeLesson = (int) $lesson['id'];
 
     $hidden = AdminCourseContent::createLesson($admin['id'], $freeCourse, $sectionId, [
-        'title_ar' => 'درس مخفي', 'title_en' => 'Hidden lesson',
-        'description_ar' => '', 'description_en' => '',
+        'title_ar' => 'درس مخفي',
+        'description_ar' => '',
         'content' => '', 'content_type' => 'text',
         'duration_seconds' => '60', 'is_free' => '1', 'is_visible' => '0',
     ]);
     $hiddenLesson = (int) $hidden['id'];
 
     $paid = AdminCourses::create($admin['id'], [
-        'title_ar' => 'كورس مدفوع HTTP', 'title_en' => 'HTTP paid course',
+        'title_ar' => 'كورس مدفوع HTTP',
         'slug' => $paidSlug,
-        'summary_ar' => 'ملخص', 'summary_en' => 'Summary',
-        'description_ar' => 'وصف', 'description_en' => 'Description',
+        'summary_ar' => 'ملخص',
+        'description_ar' => 'وصف',
         'level' => 'beginner', 'duration' => '1 hour',
         'price' => '100', 'discount_price' => '', 'status' => 'published',
     ]);
     $paidCourse = (int) $paid['id'];
 
     $paidSection = AdminCourseContent::createSection($admin['id'], $paidCourse, [
-        'title_ar' => 'قسم', 'title_en' => 'Section', 'summary_ar' => '', 'summary_en' => '',
+        'title_ar' => 'قسم', 'summary_ar' => '',
     ]);
     $paidRow = AdminCourseContent::createLesson($admin['id'], $paidCourse, (int) $paidSection['id'], [
-        'title_ar' => 'درس مدفوع', 'title_en' => 'Paid lesson',
-        'description_ar' => '', 'description_en' => '',
+        'title_ar' => 'درس مدفوع',
+        'description_ar' => '',
         'content' => '', 'content_type' => 'text',
         'duration_seconds' => '60', 'is_free' => '0', 'is_visible' => '1',
     ]);
@@ -249,9 +246,7 @@ try {
     CourseBlocks::create($admin['id'], $freeCourse, $freeLesson, [
         'type' => 'text',
         'title_ar' => 'نص آمن',
-        'title_en' => 'Safe text',
         'body_ar' => '<p>نص <strong>آمن</strong><script>alert(1)</script><a href="javascript:alert(2)">x</a></p>',
-        'body_en' => '<p>Safe <strong>text</strong></p>',
     ]);
 
     CourseBlocks::create($admin['id'], $freeCourse, $freeLesson, [
@@ -264,14 +259,13 @@ try {
         'type' => 'gallery',
         'title_ar' => 'معرض',
         'images' => [
-            ['file_id' => (string) $image['id'], 'caption_ar' => 'صورة أولى', 'caption_en' => 'First image'],
+            ['file_id' => (string) $image['id'], 'caption_ar' => 'صورة أولى'],
         ],
     ]);
 
     $hiddenBlock = CourseBlocks::create($admin['id'], $freeCourse, $freeLesson, [
         'type' => 'text',
         'body_ar' => 'محتوى مخفي',
-        'body_en' => 'Hidden content',
         'is_visible' => '0',
     ]);
     hpExpect(($hiddenBlock['ok'] ?? false) === true, 'hidden block');
@@ -279,20 +273,18 @@ try {
     $hiddenLessonBlock = CourseBlocks::create($admin['id'], $freeCourse, $hiddenLesson, [
         'type' => 'text',
         'body_ar' => 'درس مخفي بمحتوى',
-        'body_en' => 'Hidden lesson content',
     ]);
     hpExpect(($hiddenLessonBlock['ok'] ?? false) === true, 'hidden lesson block');
 
     $secret = CourseBlocks::create($admin['id'], $paidCourse, $paidLesson, [
         'type' => 'text',
         'body_ar' => 'سر المدفوع',
-        'body_en' => 'Paid secret',
         'youtube_url' => '',
     ]);
     $secretBlock = (int) $secret['id'];
 
     $deleteTarget = (int) CourseBlocks::create($admin['id'], $freeCourse, $freeLesson, [
-        'type' => 'text', 'body_ar' => 'قابل للحذف', 'body_en' => 'Delete me',
+        'type' => 'text', 'body_ar' => 'قابل للحذف',
     ])['id'];
 
     $guestJar = hpJar('guest');
@@ -359,13 +351,14 @@ try {
         return '206 + 416';
     });
 
-    hpCheck('English player is LTR and localized', function () use ($base, $guestJar, $slug, $freeLesson) {
-        $response = hpHttp($base, $guestJar, 'GET', '/en/courses/' . $slug . '/lesson/' . $freeLesson, null, ['Accept: text/html']);
-        hpExpect($response['status'] === 200, 'EN player ' . $response['status']);
-        hpExpect(strpos($response['body'], 'Safe <strong>text</strong>') !== false, 'English body missing');
-        hpExpect(strpos($response['body'], 'dir="ltr"') !== false, 'LTR body direction missing');
+    hpCheck('Arabic player is RTL and localized', function () use ($base, $guestJar, $slug, $freeLesson) {
+        $response = hpHttp($base, $guestJar, 'GET', '/ar/courses/' . $slug . '/lesson/' . $freeLesson, null, ['Accept: text/html']);
+        hpExpect($response['status'] === 200, 'AR player ' . $response['status']);
+        hpExpect(strpos($response['body'], 'نص <strong>آمن</strong>') !== false, 'Arabic body missing');
+        hpExpect(strpos($response['body'], 'Safe <strong>text</strong>') === false, 'English body still rendered');
+        hpExpect(strpos($response['body'], 'dir="rtl"') !== false, 'RTL body direction missing');
 
-        return 'EN ok';
+        return 'AR ok';
     });
 
     hpCheck('hidden lessons are unreachable by URL', function () use ($base, $guestJar, $slug, $hiddenLesson) {
@@ -398,7 +391,7 @@ try {
         hpExpect(in_array($student['status'], [401, 403], true), 'student data status ' . $student['status']);
 
         $write = hpHttp($base, $studentJar, 'POST', '/ar/admin/courses/' . (int) $GLOBALS['freeCourse'] . '/lessons/' . $freeLesson . '/blocks', [
-            'type' => 'text', 'body_en' => 'Nope',
+            'type' => 'text', 'body_ar' => 'ممنوع',
         ]);
         hpExpect(in_array($write['status'], [401, 403], true), 'student write status ' . $write['status']);
 
@@ -410,15 +403,15 @@ try {
         $token = $match[1];
 
         $noToken = hpHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . (int) $GLOBALS['freeCourse'] . '/lessons/' . $freeLesson . '/blocks', [
-            'type' => 'text', 'body_en' => 'No token',
+            'type' => 'text', 'body_ar' => 'بدون رمز',
         ]);
         hpExpect($noToken['status'] === 419, 'missing CSRF status ' . $noToken['status']);
 
         $created = hpHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . (int) $GLOBALS['freeCourse'] . '/lessons/' . $freeLesson . '/blocks', [
             '_token' => $token,
             'type' => 'text',
-            'title_en' => 'AJAX block',
-            'body_en' => 'Created over HTTP',
+            'title_ar' => 'كتلة AJAX',
+            'body_ar' => 'Created over HTTP',
             'is_visible' => '1',
         ]);
         hpExpect($created['status'] === 200, 'create status ' . $created['status']);
@@ -430,6 +423,46 @@ try {
         hpExpect(strpos($data['body'], 'Created over HTTP') !== false, 'created block missing from tree');
 
         return '401/403/419/200';
+    });
+
+    hpCheck('a meeting block is created over AJAX and joined from the public lesson', function () use ($base, $guestJar, $slug, $freeLesson) {
+        $adminJar = hpJar('meeting-admin');
+        hpLogin($base, $adminJar, $GLOBALS['admin']['email']);
+        $page = hpHttp($base, $adminJar, 'GET', '/ar/admin/courses/' . (int) $GLOBALS['freeCourse'] . '/content', null, ['Accept: text/html']);
+        hpExpect($page['status'] === 200, 'admin page ' . $page['status']);
+        hpExpect(preg_match('/data-csrf="([a-f0-9]{64})"/', $page['body'], $match) === 1, 'csrf token missing');
+
+        $zoomUrl = 'https://us02web.zoom.us/j/12345678901?pwd=AbCdEf';
+        $created = hpHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . (int) $GLOBALS['freeCourse'] . '/lessons/' . $freeLesson . '/blocks', [
+            '_token' => $match[1],
+            'type' => 'meeting',
+            'title_ar' => 'جلسة مباشرة',
+            'meeting_provider' => 'zoom',
+            'meeting_url' => $zoomUrl,
+            'is_visible' => '1',
+        ]);
+        hpExpect($created['status'] === 200, 'meeting create ' . $created['status'] . ' ' . $created['body']);
+        $payload = json_decode($created['body'], true);
+        hpExpect(is_array($payload) && ($payload['ok'] ?? null) === true, 'meeting create payload');
+
+        $bad = hpHttp($base, $adminJar, 'POST', '/ar/admin/courses/' . (int) $GLOBALS['freeCourse'] . '/lessons/' . $freeLesson . '/blocks', [
+            '_token' => $match[1],
+            'type' => 'meeting',
+            'meeting_provider' => 'meet',
+            'meeting_url' => 'https://zoom.us/j/12345678901',
+        ]);
+        hpExpect($bad['status'] === 422, 'mismatched meeting status ' . $bad['status']);
+        $badPayload = json_decode($bad['body'], true);
+        hpExpect(is_array($badPayload) && isset($badPayload['error']['fields']['meeting_url']), 'meeting field error missing');
+
+        $public = hpHttp($base, $guestJar, 'GET', '/ar/courses/' . $slug . '/lesson/' . $freeLesson, null, ['Accept: text/html']);
+        hpExpect($public['status'] === 200, 'public lesson ' . $public['status']);
+        hpExpect(strpos($public['body'], 'lesson-meeting') !== false, 'meeting card missing');
+        hpExpect(strpos($public['body'], 'انضم للاجتماع') !== false, 'join button missing');
+        hpExpect(strpos($public['body'], $zoomUrl) !== false, 'meeting url missing');
+        hpExpect(strpos($public['body'], 'rel="noopener noreferrer"') !== false, 'meeting link not isolated');
+
+        return '200 / 422 / rendered';
     });
 
     hpCheck('deleting a block removes it from the public lesson', function () use ($base, $guestJar, $slug, $freeLesson, $deleteTarget) {

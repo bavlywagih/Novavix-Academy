@@ -77,12 +77,9 @@ function p9Course(string $slug, array $overrides = []): array
 {
     $base = [
         'title_ar'          => 'كورس ' . $slug,
-        'title_en'          => 'Course ' . $slug,
         'slug'              => $slug,
         'summary_ar'        => 'ملخص ' . $slug,
-        'summary_en'        => 'Summary ' . $slug,
         'description_ar'    => 'وصف ' . $slug,
-        'description_en'    => 'Description ' . $slug,
         'level'             => 'beginner',
         'duration'          => '2 hours',
         'price'             => null,
@@ -97,14 +94,13 @@ function p9Course(string $slug, array $overrides = []): array
 
     DB::execute(
         'INSERT INTO nv_courses
-            (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+            (title_ar, slug, summary_ar, description_ar,
              level, duration, price, discount_price, discount_starts_at, discount_ends_at,
              is_free, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
-            $row['title_ar'], $row['title_en'], $row['slug'],
-            $row['summary_ar'], $row['summary_en'],
-            $row['description_ar'], $row['description_en'],
+            $row['title_ar'], $row['slug'],
+            $row['summary_ar'], $row['description_ar'],
             $row['level'], $row['duration'],
             $row['price'], $row['discount_price'],
             $row['discount_starts_at'], $row['discount_ends_at'],
@@ -122,24 +118,19 @@ function p9Method(string $slug, array $overrides = []): int
 {
     $row = array_merge([
         'name_ar'         => 'طريقة ' . $slug,
-        'name_en'         => 'Method ' . $slug,
         'instructions_ar' => 'حوّل المبلغ ثم ارفع الإيصال.',
-        'instructions_en' => 'Transfer the amount, then upload the receipt.',
         'details_ar'      => 'بيانات الاستلام يكتبها المدير.',
-        'details_en'      => 'Receiving details are written by the administrator.',
         'is_active'       => 1,
         'sort_order'      => 0,
     ], $overrides);
 
     DB::execute(
         'INSERT INTO nv_payment_methods
-            (slug, name_ar, name_en, instructions_ar, instructions_en,
-             details_ar, details_en, provider, is_active, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            (slug, name_ar, name_en, instructions_ar, details_ar, provider, is_active, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         [
-            $slug, $row['name_ar'], $row['name_en'],
-            $row['instructions_ar'], $row['instructions_en'],
-            $row['details_ar'], $row['details_en'],
+            $slug, $row['name_ar'], '',
+            $row['instructions_ar'], $row['details_ar'],
             $row['provider'] ?? 'manual', (int) $row['is_active'], (int) $row['sort_order'],
         ]
     );
@@ -206,7 +197,6 @@ function p9RemovePrivate(int $orderId): void
 // ------------------------------------------------------------------ fixtures
 
 Lang::load('ar');
-Lang::load('en');
 Locale::set('ar');
 
 $adminRole   = p9RoleId('admin');
@@ -711,11 +701,8 @@ try {
         $created = PaymentMethodsService::create($adminId, [
             'slug' => $pmBase . 'service',
             'name_ar' => 'فودافون كاش',
-            'name_en' => 'Vodafone Cash',
             'instructions_ar' => 'اكتب رقم المحفظة هنا.',
-            'instructions_en' => 'Write the wallet number here.',
             'details_ar' => 'الرقم يضعه المدير.',
-            'details_en' => 'The administrator enters the number.',
             'is_active' => '1',
             'sort_order' => '5',
         ]);
@@ -741,11 +728,8 @@ try {
         $same = PaymentMethodsService::update($adminId, $id, [
             'slug' => $pmBase . 'service',
             'name_ar' => 'فودافون كاش',
-            'name_en' => 'Vodafone Cash',
             'instructions_ar' => 'اكتب رقم المحفظة هنا.',
-            'instructions_en' => 'Write the wallet number here.',
             'details_ar' => 'الرقم يضعه المدير.',
-            'details_en' => 'The administrator enters the number.',
             'sort_order' => '5',
             'is_active' => '1',
         ]);
@@ -754,11 +738,8 @@ try {
         $changed = PaymentMethodsService::update($adminId, $id, [
             'slug' => $pmBase . 'service',
             'name_ar' => 'فودافون كاش',
-            'name_en' => 'Vodafone Cash',
             'instructions_ar' => 'نص محدث.',
-            'instructions_en' => 'Updated text.',
             'details_ar' => 'الرقم يضعه المدير.',
-            'details_en' => 'The administrator enters the number.',
             'sort_order' => '5',
             'is_active' => '1',
         ]);
@@ -857,19 +838,14 @@ try {
             'admin.courses.errors.date_order',
         ];
 
-        foreach (['ar', 'en'] as $code) {
-            Lang::load($code);
-            Locale::set($code);
+        Lang::load('ar');
+        Locale::set('ar');
 
-            foreach ($keys as $key) {
-                p9Expect((string) __($key) !== $key, $code . ' missing ' . $key);
-            }
+        foreach ($keys as $key) {
+            p9Expect((string) __($key) !== $key, 'ar missing ' . $key);
         }
 
-        Locale::set('ar');
-        Lang::load('ar');
-
-        return 'ar + en';
+        return 'ar';
     });
 } catch (Throwable $exception) {
     $results[] = ['name' => 'fixture setup', 'ok' => false, 'detail' => $exception->getMessage()];

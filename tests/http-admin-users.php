@@ -122,10 +122,10 @@ function usersLogin(string $base, string $jar, string $email, string $password):
 {
     @unlink($jar);
 
-    $form = usersHttp($base, $jar, 'GET', '/en/login');
+    $form = usersHttp($base, $jar, 'GET', '/ar/login');
     usersHttpExpect($form['status'] === 200, 'login page ' . $form['status']);
 
-    $login = usersHttp($base, $jar, 'POST', '/en/login', [
+    $login = usersHttp($base, $jar, 'POST', '/ar/login', [
         '_token'   => usersToken($form['body']),
         'email'    => $email,
         'password' => $password,
@@ -279,14 +279,14 @@ try {
     usersLogin($base, $adminJar, $adminEmail, $password);
 
     usersHttpCheck('Guest is redirected from the page and gets JSON 401', static function () use ($base, $guestJar) {
-        $page = usersHttp($base, $guestJar, 'GET', '/en/admin/users');
+        $page = usersHttp($base, $guestJar, 'GET', '/ar/admin/users');
         usersHttpExpect($page['status'] === 302, 'page status ' . $page['status']);
         usersHttpExpect(
-            strpos((string) ($page['headers']['location'] ?? ''), '/en/login?next=') !== false,
+            strpos((string) ($page['headers']['location'] ?? ''), '/ar/login?next=') !== false,
             'page redirect target missing'
         );
 
-        $json = usersHttp($base, $guestJar, 'GET', '/en/admin/users/data', null, ['Accept: application/json']);
+        $json = usersHttp($base, $guestJar, 'GET', '/ar/admin/users/data', null, ['Accept: application/json']);
         usersHttpExpect($json['status'] === 401, 'JSON status ' . $json['status']);
         usersHttpExpect(
             stripos((string) ($json['headers']['cache-control'] ?? ''), 'no-store') !== false
@@ -302,10 +302,10 @@ try {
     });
 
     usersHttpCheck('Student is rejected from HTML and JSON', static function () use ($base, $studentJar) {
-        $page = usersHttp($base, $studentJar, 'GET', '/en/admin/users');
+        $page = usersHttp($base, $studentJar, 'GET', '/ar/admin/users');
         usersHttpExpect($page['status'] === 403, 'page status ' . $page['status']);
 
-        $json = usersHttp($base, $studentJar, 'GET', '/en/admin/users/data', null, ['Accept: application/json']);
+        $json = usersHttp($base, $studentJar, 'GET', '/ar/admin/users/data', null, ['Accept: application/json']);
         usersHttpExpect($json['status'] === 403, 'JSON status ' . $json['status']);
         $data = usersJson($json, 'student JSON');
         usersHttpExpect(($data['error']['code'] ?? '') === 'forbidden', 'student JSON error code');
@@ -509,14 +509,14 @@ try {
 
     usersHttpCheck('Stored HTML is escaped in the page and stays JSON in the API', static function () use ($base, $adminJar, $prefix) {
         $email = $prefix . 'xss@novavix.test';
-        $pagePath = '/en/admin/users?' . http_build_query(['q' => $email]);
+        $pagePath = '/ar/admin/users?' . http_build_query(['q' => $email]);
         $page = usersHttp($base, $adminJar, 'GET', $pagePath);
 
         usersHttpExpect($page['status'] === 200, 'page status ' . $page['status']);
         usersHttpExpect(strpos($page['body'], '<img src=x onerror=window.__xss=1>') === false, 'raw stored HTML reached the page');
         usersHttpExpect(strpos($page['body'], '&lt;img src=x onerror=window.__xss=1&gt;') !== false, 'escaped stored HTML missing');
 
-        $jsonPath = '/en/admin/users/data?' . http_build_query(['q' => $email]);
+        $jsonPath = '/ar/admin/users/data?' . http_build_query(['q' => $email]);
         $json = usersHttp($base, $adminJar, 'GET', $jsonPath, null, ['Accept: application/json']);
         usersHttpExpect($json['status'] === 200, 'JSON status ' . $json['status']);
         $type = (string) ($json['headers']['content-type'] ?? '');
@@ -555,10 +555,10 @@ try {
                 'users.view was removed with admin.access'
             );
 
-            $page = usersHttp($base, $adminJar, 'GET', '/en/admin/users');
+            $page = usersHttp($base, $adminJar, 'GET', '/ar/admin/users');
             usersHttpExpect($page['status'] === 403, 'page status ' . $page['status']);
 
-            $json = usersHttp($base, $adminJar, 'GET', '/en/admin/users/data', null, ['Accept: application/json']);
+            $json = usersHttp($base, $adminJar, 'GET', '/ar/admin/users/data', null, ['Accept: application/json']);
             usersHttpExpect($json['status'] === 403, 'JSON status ' . $json['status']);
             usersHttpExpect(
                 stripos((string) ($json['headers']['cache-control'] ?? ''), 'no-store') !== false
@@ -576,7 +576,7 @@ try {
             unset($removedPermissions[$accessPermissionId]);
         }
 
-        $again = usersHttp($base, $adminJar, 'GET', '/en/admin/users/data', null, ['Accept: application/json']);
+        $again = usersHttp($base, $adminJar, 'GET', '/ar/admin/users/data', null, ['Accept: application/json']);
         usersHttpExpect($again['status'] === 200, 'restored JSON status ' . $again['status']);
 
         return '403 -> restore -> 200';
@@ -606,10 +606,10 @@ try {
                 'admin.access was removed with users.view'
             );
 
-            $page = usersHttp($base, $adminJar, 'GET', '/en/admin/users');
+            $page = usersHttp($base, $adminJar, 'GET', '/ar/admin/users');
             usersHttpExpect($page['status'] === 403, 'page status ' . $page['status']);
 
-            $json = usersHttp($base, $adminJar, 'GET', '/en/admin/users/data', null, ['Accept: application/json']);
+            $json = usersHttp($base, $adminJar, 'GET', '/ar/admin/users/data', null, ['Accept: application/json']);
             usersHttpExpect($json['status'] === 403, 'JSON status ' . $json['status']);
             usersHttpExpect(
                 stripos((string) ($json['headers']['cache-control'] ?? ''), 'no-store') !== false
@@ -627,7 +627,7 @@ try {
             unset($removedPermissions[$viewPermissionId]);
         }
 
-        $again = usersHttp($base, $adminJar, 'GET', '/en/admin/users/data', null, ['Accept: application/json']);
+        $again = usersHttp($base, $adminJar, 'GET', '/ar/admin/users/data', null, ['Accept: application/json']);
         usersHttpExpect($again['status'] === 200, 'restored JSON status ' . $again['status']);
 
         return '403 -> restore -> 200';

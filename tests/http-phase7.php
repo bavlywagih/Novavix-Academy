@@ -152,7 +152,7 @@ function p7hToken(string $body, string $label = 'page'): string
     throw new RuntimeException($label . ' CSRF token not found');
 }
 
-function p7hLogin(string $base, string $jar, string $email, string $password, string $locale = 'en'): void
+function p7hLogin(string $base, string $jar, string $email, string $password, string $locale = 'ar'): void
 {
     @unlink($jar);
 
@@ -211,21 +211,21 @@ function p7hCourse(string $slug, bool $free, string $status, int $lessonCount): 
 {
     DB::execute(
         'INSERT INTO nv_courses
-            (title_ar, title_en, slug, summary_ar, summary_en, description_ar, description_en,
+            (title_ar, slug, summary_ar, description_ar,
              level, duration, price, is_free, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
-            'كورس ' . $slug, 'Course ' . $slug, $slug,
-            'ملخص ' . $slug, 'Summary ' . $slug,
-            'وصف ' . $slug, 'Description ' . $slug,
+            'كورس ' . $slug, $slug,
+            'ملخص ' . $slug,
+            'وصف ' . $slug,
             'beginner', '2 hours', $free ? null : 199.00, $free ? 1 : 0, $status,
         ]
     );
     $courseId = DB::lastInsertId();
 
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order) VALUES (?, ?, ?, ?)',
-        [$courseId, 'القسم', 'Section', 0]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order, created_by, updated_by) VALUES (?, ?, ?, NULL, NULL)',
+        [$courseId, 'القسم', 0]
     );
     $sectionId = DB::lastInsertId();
 
@@ -234,9 +234,9 @@ function p7hCourse(string $slug, bool $free, string $status, int $lessonCount): 
     for ($i = 1; $i <= $lessonCount; $i++) {
         DB::execute(
             'INSERT INTO nv_course_lessons
-                (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible, is_free)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [$courseId, $sectionId, 'درس ' . $i . ' ' . $slug, 'Lesson ' . $i . ' ' . $slug, 'text', 600, 1, 1]
+                (course_id, section_id, title_ar, content_type, duration_seconds, is_visible, is_free, created_by, updated_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
+            [$courseId, $sectionId, 'درس ' . $i . ' ' . $slug, 'text', 600, 1, 1]
         );
         $lessons[] = DB::lastInsertId();
     }
@@ -268,17 +268,17 @@ try {
 
     p7hCheck('guests are redirected from the student dashboard to login', function () use ($base) {
         $jar      = p7hJar('guest');
-        $response = p7hHttp($base, $jar, 'GET', '/en/student');
+        $response = p7hHttp($base, $jar, 'GET', '/ar/student');
 
         p7hExpect($response['status'] === 302, 'status ' . $response['status']);
-        p7hExpect(str_contains(p7hHeader($response, 'location'), '/en/login'), 'location ' . p7hHeader($response, 'location'));
+        p7hExpect(str_contains(p7hHeader($response, 'location'), '/ar/login'), 'location ' . p7hHeader($response, 'location'));
 
         return 'redirected';
     });
 
     p7hCheck('guests can still watch a free lesson but get no tracking', function () use ($base, $freeSlug, $freeLesson1) {
         $jar      = p7hJar('guest-player');
-        $response = p7hHttp($base, $jar, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
+        $response = p7hHttp($base, $jar, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
 
         p7hExpect($response['status'] === 200, 'status ' . $response['status']);
         p7hNoLeak($response['body'], 'guest player');
@@ -296,7 +296,7 @@ try {
 
     p7hCheck('an unknown lesson id answers 404 without a server error', function () use ($base, $freeSlug) {
         $jar      = p7hJar('guest-missing-lesson');
-        $response = p7hHttp($base, $jar, 'GET', '/en/courses/' . $freeSlug . '/lesson/999999');
+        $response = p7hHttp($base, $jar, 'GET', '/ar/courses/' . $freeSlug . '/lesson/999999');
 
         p7hExpect(in_array($response['status'], [403, 404], true), 'status ' . $response['status']);
         p7hNoLeak($response['body'], 'missing lesson');
@@ -306,7 +306,7 @@ try {
 
     p7hCheck('guest progress endpoints answer JSON 401 (never a redirect)', function () use ($base, $freeLesson1) {
         $jar = p7hJar('guest-api');
-        $response = p7hHttp($base, $jar, 'POST', '/en/student/lessons/' . $freeLesson1 . '/complete', [
+        $response = p7hHttp($base, $jar, 'POST', '/ar/student/lessons/' . $freeLesson1 . '/complete', [
             'completed' => '1',
             '_token'    => str_repeat('a', 64),
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
@@ -327,25 +327,25 @@ try {
     p7hCheck('a student logs in and lands on the empty dashboard', function () use ($base, $jarA, $emailBase, $password) {
         p7hLogin($base, $jarA, $emailBase . 'a@novavix.test', $password);
 
-        $response = p7hHttp($base, $jarA, 'GET', '/en/student');
+        $response = p7hHttp($base, $jarA, 'GET', '/ar/student');
         p7hExpect($response['status'] === 200, 'dashboard status ' . $response['status']);
         p7hPrivate($response, 'dashboard');
         p7hNoLeak($response['body'], 'dashboard');
 
         p7hExpect(str_contains($response['body'], 'student-empty'), 'empty state missing');
         p7hExpect(str_contains($response['body'], 'data-course-filters') === false, 'filters should not render when empty');
-        p7hExpect(str_contains($response['body'], '/en/courses'), 'explore link missing');
+        p7hExpect(str_contains($response['body'], '/ar/courses'), 'explore link missing');
         p7hExpect(str_contains($response['body'], 'Nour'), 'student name missing');
 
         return 'empty dashboard';
     });
 
     p7hCheck('the course page offers the enroll form to a signed-in guest of the course', function () use ($base, $jarA, $freeSlug, $emailBase) {
-        $response = p7hHttp($base, $jarA, 'GET', '/en/courses/' . $freeSlug);
+        $response = p7hHttp($base, $jarA, 'GET', '/ar/courses/' . $freeSlug);
         p7hExpect($response['status'] === 200, 'course status ' . $response['status']);
 
         p7hExpect(str_contains($response['body'], 'data-enroll-form'), 'enroll form missing');
-        p7hExpect(str_contains($response['body'], '/en/student/enroll'), 'enroll action missing');
+        p7hExpect(str_contains($response['body'], '/ar/student/enroll'), 'enroll action missing');
         p7hExpect(str_contains($response['body'], 'name="slug" value="' . $freeSlug . '"'), 'slug field missing');
         p7hExpect(str_contains($response['body'], 'student.course_detail.enroll') === false, 'raw translation key leaked');
 
@@ -353,16 +353,16 @@ try {
     });
 
     p7hCheck('enrolling through the form redirects back to the course with a flash', function () use ($base, $jarA, $freeSlug, $emailBase) {
-        $form = p7hHttp($base, $jarA, 'GET', '/en/courses/' . $freeSlug);
+        $form = p7hHttp($base, $jarA, 'GET', '/ar/courses/' . $freeSlug);
         $token = p7hToken($form['body'], 'course enroll');
 
-        $response = p7hHttp($base, $jarA, 'POST', '/en/student/enroll', [
+        $response = p7hHttp($base, $jarA, 'POST', '/ar/student/enroll', [
             '_token' => $token,
             'slug'   => $freeSlug,
         ]);
 
         p7hExpect($response['status'] === 302, 'enroll status ' . $response['status']);
-        p7hExpect(str_contains(p7hHeader($response, 'location'), '/en/courses/' . $freeSlug), 'redirect ' . p7hHeader($response, 'location'));
+        p7hExpect(str_contains(p7hHeader($response, 'location'), '/ar/courses/' . $freeSlug), 'redirect ' . p7hHeader($response, 'location'));
 
         $count = (int) DB::scalar(
             'SELECT COUNT(*) FROM nv_course_enrollments e
@@ -376,10 +376,10 @@ try {
     });
 
     p7hCheck('duplicate enrollment stays one row and is reported as already', function () use ($base, $jarA, $freeSlug, $freeLesson1, $emailBase) {
-        $player = p7hHttp($base, $jarA, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
+        $player = p7hHttp($base, $jarA, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
         p7hExpect(preg_match('/data-csrf="([a-f0-9]{64})"/', $player['body'], $match) === 1, 'player token missing');
 
-        $response = p7hHttp($base, $jarA, 'POST', '/en/student/enroll', [
+        $response = p7hHttp($base, $jarA, 'POST', '/ar/student/enroll', [
             '_token' => $match[1],
             'slug'   => $freeSlug,
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
@@ -401,11 +401,11 @@ try {
     });
 
     p7hCheck('paid and draft courses are rejected server-side even over AJAX', function () use ($base, $jarA, $slugBase, $freeSlug, $freeLesson1, $emailBase) {
-        $player = p7hHttp($base, $jarA, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
+        $player = p7hHttp($base, $jarA, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
         p7hExpect(preg_match('/data-csrf="([a-f0-9]{64})"/', $player['body'], $match) === 1, 'player token missing');
         $token = $match[1];
 
-        $paid = p7hHttp($base, $jarA, 'POST', '/en/student/enroll', [
+        $paid = p7hHttp($base, $jarA, 'POST', '/ar/student/enroll', [
             '_token' => $token,
             'slug'   => $slugBase . 'paid',
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
@@ -414,7 +414,7 @@ try {
         $paidJson = p7hJson($paid, 'paid enroll');
         p7hExpect((string) ($paidJson['error']['code'] ?? '') === 'payment_required', 'paid code ' . ($paidJson['error']['code'] ?? ''));
 
-        $draft = p7hHttp($base, $jarA, 'POST', '/en/student/enroll', [
+        $draft = p7hHttp($base, $jarA, 'POST', '/ar/student/enroll', [
             '_token' => $token,
             'slug'   => $slugBase . 'draft',
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
@@ -436,7 +436,7 @@ try {
     });
 
     p7hCheck('My Courses lists the course with progress and filters', function () use ($base, $jarA, $slugBase) {
-        $response = p7hHttp($base, $jarA, 'GET', '/en/student/courses');
+        $response = p7hHttp($base, $jarA, 'GET', '/ar/student/courses');
         p7hExpect($response['status'] === 200, 'status ' . $response['status']);
         p7hPrivate($response, 'my courses');
         p7hNoLeak($response['body'], 'my courses');
@@ -444,7 +444,7 @@ try {
         p7hExpect(str_contains($response['body'], 'data-course-list'), 'list missing');
         p7hExpect(str_contains($response['body'], 'data-course-filters'), 'filters missing');
         p7hExpect(str_contains($response['body'], 'data-status="not_started"'), 'status missing');
-        p7hExpect(str_contains($response['body'], 'Course ' . $slugBase . 'free'), 'title missing');
+        p7hExpect(str_contains($response['body'], 'كورس ' . $slugBase . 'free'), 'title missing');
         p7hExpect(str_contains($response['body'], 'assets/js/student.js'), 'student script missing');
         p7hExpect(str_contains($response['body'], 'role="progressbar"'), 'progress bar missing');
 
@@ -454,15 +454,15 @@ try {
     // ------------------------------------------------------------- player
 
     p7hCheck('the enrolled player exposes progress, completion and resume data', function () use ($base, $jarA, $freeSlug, $freeLesson1, $emailBase) {
-        $response = p7hHttp($base, $jarA, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
+        $response = p7hHttp($base, $jarA, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
         p7hExpect($response['status'] === 200, 'status ' . $response['status']);
         p7hPrivate($response, 'player');
         p7hNoLeak($response['body'], 'player');
 
         foreach ([
             'data-enrolled="1"',
-            'data-complete-url="' . $base . '/en/student/lessons/' . $freeLesson1 . '/complete"',
-            'data-position-url="' . $base . '/en/student/lessons/' . $freeLesson1 . '/position"',
+            'data-complete-url="' . $base . '/ar/student/lessons/' . $freeLesson1 . '/complete"',
+            'data-position-url="' . $base . '/ar/student/lessons/' . $freeLesson1 . '/position"',
             'data-csrf="',
             'data-lesson-progress',
             'data-lesson-complete',
@@ -478,10 +478,10 @@ try {
     });
 
     p7hCheck('completing a lesson updates progress and the dashboard', function () use ($base, $jarA, $freeSlug, $freeLesson1, $emailBase) {
-        $player = p7hHttp($base, $jarA, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
+        $player = p7hHttp($base, $jarA, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
         p7hExpect(preg_match('/data-csrf="([a-f0-9]{64})"/', $player['body'], $match) === 1, 'player token missing');
 
-        $response = p7hHttp($base, $jarA, 'POST', '/en/student/lessons/' . $freeLesson1 . '/complete', [
+        $response = p7hHttp($base, $jarA, 'POST', '/ar/student/lessons/' . $freeLesson1 . '/complete', [
             '_token'    => $match[1],
             'completed' => '1',
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
@@ -494,7 +494,7 @@ try {
         p7hExpect((int) ($json['data']['progress']['completed'] ?? -1) === 1, 'completed count');
         p7hExpect((int) ($json['data']['progress']['percent'] ?? -1) === 50, 'percent ' . ($json['data']['progress']['percent'] ?? ''));
 
-        $dashboard = p7hHttp($base, $jarA, 'GET', '/en/student');
+        $dashboard = p7hHttp($base, $jarA, 'GET', '/ar/student');
         p7hExpect(str_contains($dashboard['body'], '>50<') || str_contains($dashboard['body'], '50%'), 'dashboard percent not updated');
         p7hExpect(str_contains($dashboard['body'], 'student-stats'), 'stats missing');
 
@@ -502,10 +502,10 @@ try {
     });
 
     p7hCheck('uncompleting a lesson clears the mark', function () use ($base, $jarA, $freeSlug, $freeLesson1, $emailBase) {
-        $player = p7hHttp($base, $jarA, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
+        $player = p7hHttp($base, $jarA, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
         p7hExpect(preg_match('/data-csrf="([a-f0-9]{64})"/', $player['body'], $match) === 1, 'player token missing');
 
-        $response = p7hHttp($base, $jarA, 'POST', '/en/student/lessons/' . $freeLesson1 . '/complete', [
+        $response = p7hHttp($base, $jarA, 'POST', '/ar/student/lessons/' . $freeLesson1 . '/complete', [
             '_token'    => $match[1],
             'completed' => '0',
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
@@ -518,11 +518,11 @@ try {
     });
 
     p7hCheck('video positions are saved, validated and clamped', function () use ($base, $jarA, $freeSlug, $freeLesson1, $emailBase) {
-        $player = p7hHttp($base, $jarA, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
+        $player = p7hHttp($base, $jarA, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
         p7hExpect(preg_match('/data-csrf="([a-f0-9]{64})"/', $player['body'], $match) === 1, 'player token missing');
         $token = $match[1];
 
-        $ok = p7hHttp($base, $jarA, 'POST', '/en/student/lessons/' . $freeLesson1 . '/position', [
+        $ok = p7hHttp($base, $jarA, 'POST', '/ar/student/lessons/' . $freeLesson1 . '/position', [
             '_token'   => $token,
             'position' => '125',
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
@@ -531,7 +531,7 @@ try {
         $okJson = p7hJson($ok, 'position');
         p7hExpect((int) ($okJson['data']['position'] ?? -1) === 125, 'position ' . ($okJson['data']['position'] ?? ''));
 
-        $clamped = p7hHttp($base, $jarA, 'POST', '/en/student/lessons/' . $freeLesson1 . '/position', [
+        $clamped = p7hHttp($base, $jarA, 'POST', '/ar/student/lessons/' . $freeLesson1 . '/position', [
             '_token'   => $token,
             'position' => '5000',
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
@@ -539,7 +539,7 @@ try {
         $clampedJson = p7hJson($clamped, 'clamped position');
         p7hExpect((int) ($clampedJson['data']['position'] ?? -1) === 600, 'not clamped: ' . ($clampedJson['data']['position'] ?? ''));
 
-        $bad = p7hHttp($base, $jarA, 'POST', '/en/student/lessons/' . $freeLesson1 . '/position', [
+        $bad = p7hHttp($base, $jarA, 'POST', '/ar/student/lessons/' . $freeLesson1 . '/position', [
             '_token'   => $token,
             'position' => '-3',
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
@@ -548,14 +548,14 @@ try {
         $badJson = p7hJson($bad, 'bad position');
         p7hExpect((string) ($badJson['error']['code'] ?? '') === 'position', 'bad code ' . ($badJson['error']['code'] ?? ''));
 
-        $reopen = p7hHttp($base, $jarA, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
+        $reopen = p7hHttp($base, $jarA, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeLesson1);
         p7hExpect(str_contains($reopen['body'], 'data-position="600"'), 'resume position not restored into the player');
 
         return '125 → 600 clamp';
     });
 
     p7hCheck('opening a different lesson never completes it', function () use ($base, $jarA, $freeSlug, $freeLesson2, $emailBase) {
-        $open = p7hHttp($base, $jarA, 'GET', '/en/courses/' . $freeSlug . '/lesson/' . $freeLesson2);
+        $open = p7hHttp($base, $jarA, 'GET', '/ar/courses/' . $freeSlug . '/lesson/' . $freeLesson2);
         p7hExpect($open['status'] === 200, 'status ' . $open['status']);
 
         $row = DB::fetch(
@@ -572,7 +572,7 @@ try {
     });
 
     p7hCheck('a missing CSRF token on AJAX is a JSON 419', function () use ($base, $jarA, $freeLesson1) {
-        $response = p7hHttp($base, $jarA, 'POST', '/en/student/lessons/' . $freeLesson1 . '/complete', [
+        $response = p7hHttp($base, $jarA, 'POST', '/ar/student/lessons/' . $freeLesson1 . '/complete', [
             'completed' => '1',
             '_token'    => 'deadbeef',
         ], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
@@ -590,13 +590,13 @@ try {
         $jarB = p7hJar('student-b');
         p7hLogin($base, $jarB, $emailBase . 'b@novavix.test', $password);
 
-        $dashboard = p7hHttp($base, $jarB, 'GET', '/en/student');
+        $dashboard = p7hHttp($base, $jarB, 'GET', '/ar/student');
         p7hExpect($dashboard['status'] === 200, 'status ' . $dashboard['status']);
         p7hExpect(str_contains($dashboard['body'], 'student-empty'), 'second student is not empty');
-        p7hExpect(str_contains($dashboard['body'], 'Course ' . $slugBase . 'free') === false, 'leaked first student course');
+        p7hExpect(str_contains($dashboard['body'], 'كورس ' . $slugBase . 'free') === false, 'leaked first student course');
 
-        $courses = p7hHttp($base, $jarB, 'GET', '/en/student/courses');
-        p7hExpect(str_contains($courses['body'], 'Course ' . $slugBase . 'free') === false, 'leaked course in my courses');
+        $courses = p7hHttp($base, $jarB, 'GET', '/ar/student/courses');
+        p7hExpect(str_contains($courses['body'], 'كورس ' . $slugBase . 'free') === false, 'leaked course in my courses');
 
         return 'isolated';
     });
@@ -604,7 +604,7 @@ try {
     // ------------------------------------------------------------- profile
 
     p7hCheck('the profile page loads and saves name, phone and bio', function () use ($base, $jarA, $emailBase) {
-        $page = p7hHttp($base, $jarA, 'GET', '/en/student/profile');
+        $page = p7hHttp($base, $jarA, 'GET', '/ar/student/profile');
         p7hExpect($page['status'] === 200, 'profile status ' . $page['status']);
         p7hPrivate($page, 'profile');
         p7hNoLeak($page['body'], 'profile');
@@ -612,7 +612,7 @@ try {
 
         $token = p7hToken($page['body'], 'profile');
 
-        $save = p7hHttp($base, $jarA, 'POST', '/en/student/profile', [
+        $save = p7hHttp($base, $jarA, 'POST', '/ar/student/profile', [
             '_token'     => $token,
             'first_name' => 'Nour',
             'last_name'  => 'Saleh',
@@ -626,7 +626,7 @@ try {
         p7hExpect((string) $row['phone'] === '+201000000001', 'phone ' . $row['phone']);
         p7hExpect((string) $row['bio'] === 'Phase seven bio', 'bio ' . $row['bio']);
 
-        $invalid = p7hHttp($base, $jarA, 'POST', '/en/student/profile', [
+        $invalid = p7hHttp($base, $jarA, 'POST', '/ar/student/profile', [
             '_token'     => $token,
             'first_name' => '',
             'last_name'  => 'Saleh',

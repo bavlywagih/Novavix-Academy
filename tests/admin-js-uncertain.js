@@ -21,12 +21,10 @@ const base = path.resolve(__dirname, '..');
 const jsPath = path.join(base, 'assets', 'js', 'admin-users.js');
 const viewPath = path.join(base, 'app', 'Views', 'admin', 'users', 'index.php');
 const arPath = path.join(base, 'lang', 'ar.php');
-const enPath = path.join(base, 'lang', 'en.php');
 
 const source = fs.readFileSync(jsPath, 'utf8');
 const view = fs.readFileSync(viewPath, 'utf8');
 const ar = fs.readFileSync(arPath, 'utf8');
-const en = fs.readFileSync(enPath, 'utf8');
 
 let passed = 0;
 let failed = 0;
@@ -447,27 +445,21 @@ check('419 still warns and locks', /if \(http === 419\) \{[\s\S]*?controlsLocked
 // Labels
 // ---------------------------------------------------------------------------
 
-section('7. Labels are wired in view and both locales');
+section('7. Labels are wired in view and the Arabic locale');
 
 check('View exposes data-label-not-applied', view.indexOf('data-label-not-applied') !== -1);
 check('View exposes data-label-setup-uncertain', view.indexOf('data-label-setup-uncertain') !== -1);
 check('Arabic result_not_applied exists', ar.indexOf("'result_not_applied'") !== -1);
-check('English result_not_applied exists', en.indexOf("'result_not_applied'") !== -1);
 check('Arabic setup_uncertain exists', ar.indexOf("'setup_uncertain'") !== -1);
-check('English setup_uncertain exists', en.indexOf("'setup_uncertain'") !== -1);
 check(
     'Recovered-create copy states the account exists and the link is missing',
-    ar.indexOf('الحساب موجود بالفعل') !== -1 && en.indexOf('already exists') !== -1
+    ar.indexOf('الحساب موجود بالفعل') !== -1
 );
 check('View exposes data-label-existing-title', view.indexOf('data-label-existing-title') !== -1);
 check('View exposes data-label-existing-hidden', view.indexOf('data-label-existing-hidden') !== -1);
 check(
     'Arabic existing-account title exists',
     ar.indexOf("'existing_title'") !== -1 && ar.indexOf("'hidden_filter_existing'") !== -1
-);
-check(
-    'English existing-account title exists',
-    en.indexOf("'existing_title'") !== -1 && en.indexOf("'hidden_filter_existing'") !== -1
 );
 
 // ---------------------------------------------------------------------------

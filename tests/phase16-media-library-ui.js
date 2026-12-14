@@ -168,7 +168,7 @@ class Session {
   }
 
   async login() {
-    await this.navigate('/en/login');
+    await this.navigate('/ar/login');
     await this.waitFor("document.querySelector('form.auth-form') !== null");
 
     await this.evaluate(`(function(){
@@ -295,7 +295,7 @@ async function main() {
   process.on('exit', function () { cleanupFixture(statePath); });
   fixture = seedFixture(statePath);
 
-  const contentPath = '/en/admin/courses/' + fixture.course_id + '/content';
+  const contentPath = '/ar/admin/courses/' + fixture.course_id + '/content';
   const dataPath = contentPath + '/data';
 
   const fileCount = () => page.evaluate(`(function(){
@@ -463,14 +463,14 @@ async function main() {
     await sleep(250);
 
     const sizes = await page.evaluate(`(function(){
-      var pick = document.querySelector('.admin-file-pick .btn');
+      var pick = document.querySelector('#admin-library-dialog .admin-file-pick .btn');
       var actions = Array.from(document.querySelectorAll('#admin-library-list .admin-library-actions .btn'));
       var dialog = document.querySelector('#admin-library-dialog').getBoundingClientRect();
       return {
         pick: pick ? Math.round(pick.getBoundingClientRect().height) : 0,
         actions: actions.map(function(button){ return Math.round(button.getBoundingClientRect().height); }),
         width: Math.round(dialog.width),
-        viewport: window.innerWidth
+        viewport: (document.documentElement.clientWidth || window.innerWidth)
       };
     })()`);
 

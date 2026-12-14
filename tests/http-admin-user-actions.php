@@ -142,10 +142,10 @@ function actionsLogin(string $base, string $jar, string $email, string $password
 {
     @unlink($jar);
 
-    $form = actionsHttp($base, $jar, 'GET', '/en/login', null, ['Accept: text/html']);
+    $form = actionsHttp($base, $jar, 'GET', '/ar/login', null, ['Accept: text/html']);
     actionsExpect($form['status'] === 200, 'login page ' . $form['status']);
 
-    $login = actionsHttp($base, $jar, 'POST', '/en/login', [
+    $login = actionsHttp($base, $jar, 'POST', '/ar/login', [
         '_token'   => actionsToken($form['body']),
         'email'    => $email,
         'password' => $password,
@@ -445,7 +445,7 @@ try {
     actionsLogin($base, $instructorJar, $instructorEmail, $password);
     actionsLogin($base, $adminJar, $adminEmail, $password);
 
-    $account = actionsHttp($base, $adminJar, 'GET', '/en/account', null, ['Accept: text/html']);
+    $account = actionsHttp($base, $adminJar, 'GET', '/ar/account', null, ['Accept: text/html']);
     actionsExpect($account['status'] === 200, 'account page ' . $account['status']);
     $adminToken = actionsToken($account['body']);
 
@@ -461,9 +461,9 @@ try {
         return actionsHttp($base, $adminJar, 'POST', $path, $data);
     };
 
-    $profilePath = static fn (int $id): string => '/en/admin/users/' . $id . '/profile';
-    $rolePath    = static fn (int $id): string => '/en/admin/users/' . $id . '/role';
-    $statusPath  = static fn (int $id): string => '/en/admin/users/' . $id . '/status';
+    $profilePath = static fn (int $id): string => '/ar/admin/users/' . $id . '/profile';
+    $rolePath    = static fn (int $id): string => '/ar/admin/users/' . $id . '/role';
+    $statusPath  = static fn (int $id): string => '/ar/admin/users/' . $id . '/status';
 
     $fullProfile = static function (int $id): array {
         $row = DB::fetch('SELECT first_name, last_name, phone, bio FROM nv_users WHERE id = ?', [$id]);
@@ -723,14 +723,14 @@ try {
 
         $profile = ['first_name' => 'Target', 'last_name' => 'Check', 'phone' => '', 'bio' => ''];
         $paths   = [
-            '/en/admin/users/abc/profile',
-            '/en/admin/users/0/profile',
-            '/en/admin/users/00/profile',
-            '/en/admin/users/01/profile',
-            '/en/admin/users/-1/profile',
-            '/en/admin/users/1.5/profile',
-            '/en/admin/users/99999999999999/profile',
-            '/en/admin/users/999999/profile',
+            '/ar/admin/users/abc/profile',
+            '/ar/admin/users/0/profile',
+            '/ar/admin/users/00/profile',
+            '/ar/admin/users/01/profile',
+            '/ar/admin/users/-1/profile',
+            '/ar/admin/users/1.5/profile',
+            '/ar/admin/users/99999999999999/profile',
+            '/ar/admin/users/999999/profile',
         ];
 
         foreach ($paths as $path) {
@@ -986,7 +986,7 @@ try {
         actionsExpect(($json['ok'] ?? null) === true, 'ok flag');
         actionsExpect(($json['data']['changed'] ?? null) === true, 'changed flag');
         actionsExpect(($json['data']['action'] ?? '') === 'profile.update', 'action code');
-        actionsExpect((string) ($json['message'] ?? '') === 'User details saved.', 'message');
+        actionsExpect((string) ($json['message'] ?? '') === 'تم حفظ بيانات المستخدم.', 'message');
 
         $user = (array) ($json['data']['user'] ?? []);
         actionsExpectUserShape($user, 'profile success');
@@ -1028,7 +1028,7 @@ try {
         actionsExpect($response['status'] === 200, 'status ' . $response['status']);
         $json = actionsJson($response, 'profile no-op');
         actionsExpect(($json['data']['changed'] ?? null) === false, 'changed flag');
-        actionsExpect((string) ($json['message'] ?? '') === 'There are no changes to save.', 'message');
+        actionsExpect((string) ($json['message'] ?? '') === 'لا توجد تغييرات لحفظها.', 'message');
         actionsExpectUserShape((array) ($json['data']['user'] ?? []), 'profile no-op');
 
         actionsExpect(actionsSnapshot($target) === $before, 'no-op changed the target');
@@ -1065,11 +1065,11 @@ try {
         $json = actionsJson($response, 'role success');
         actionsExpect(($json['data']['changed'] ?? null) === true, 'changed flag');
         actionsExpect(($json['data']['action'] ?? '') === 'role.update', 'action code');
-        actionsExpect((string) ($json['message'] ?? '') === 'User role updated.', 'message');
+        actionsExpect((string) ($json['message'] ?? '') === 'تم تحديث دور المستخدم.', 'message');
 
         $user = (array) ($json['data']['user'] ?? []);
         actionsExpectUserShape($user, 'role success');
-        actionsExpect((string) ($user['role'] ?? '') === 'Instructor', 'role label not refreshed');
+        actionsExpect((string) ($user['role'] ?? '') === 'مدرّب', 'role label not refreshed');
         actionsExpect((int) ($user['id'] ?? 0) === $target, 'wrong target returned');
         actionsNoLeak($response['body'], 'role success');
 
@@ -1106,7 +1106,7 @@ try {
         actionsExpect($response['status'] === 200, 'status ' . $response['status']);
         $json = actionsJson($response, 'role no-op');
         actionsExpect(($json['data']['changed'] ?? null) === false, 'changed flag');
-        actionsExpect((string) ($json['message'] ?? '') === 'There are no changes to save.', 'message');
+        actionsExpect((string) ($json['message'] ?? '') === 'لا توجد تغييرات لحفظها.', 'message');
 
         actionsExpect(actionsSnapshot($target) === $before, 'no-op changed the target');
         actionsExpect(actionsAuditCount($target) === $audit, 'no-op wrote an audit row');
@@ -1130,7 +1130,7 @@ try {
         $json = actionsJson($suspend, 'suspend');
         actionsExpect(($json['data']['changed'] ?? null) === true, 'suspend changed flag');
         actionsExpect(($json['data']['action'] ?? '') === 'status.suspend', 'suspend action');
-        actionsExpect((string) ($json['message'] ?? '') === 'Account suspended.', 'suspend message');
+        actionsExpect((string) ($json['message'] ?? '') === 'تم إيقاف الحساب.', 'suspend message');
         actionsExpect((string) ($json['data']['user']['status']['value'] ?? '') === 'suspended', 'suspend payload status');
         actionsExpectUserShape((array) ($json['data']['user'] ?? []), 'suspend');
         actionsNoLeak($suspend['body'], 'suspend');
@@ -1161,7 +1161,7 @@ try {
         $activateJson = actionsJson($activate, 'activate');
         actionsExpect(($activateJson['data']['changed'] ?? null) === true, 'activate changed flag');
         actionsExpect(($activateJson['data']['action'] ?? '') === 'status.activate', 'activate action');
-        actionsExpect((string) ($activateJson['message'] ?? '') === 'Account activated.', 'activate message');
+        actionsExpect((string) ($activateJson['message'] ?? '') === 'تم تفعيل الحساب.', 'activate message');
         actionsExpect((string) ($activateJson['data']['user']['status']['value'] ?? '') === 'active', 'activate payload status');
 
         $active = actionsSnapshot($target);
@@ -1192,7 +1192,7 @@ try {
         actionsExpect($response['status'] === 200, 'status ' . $response['status']);
         $json = actionsJson($response, 'status no-op');
         actionsExpect(($json['data']['changed'] ?? null) === false, 'changed flag');
-        actionsExpect((string) ($json['message'] ?? '') === 'There are no changes to save.', 'message');
+        actionsExpect((string) ($json['message'] ?? '') === 'لا توجد تغييرات لحفظها.', 'message');
 
         actionsExpect(actionsSnapshot($target) === $before, 'no-op changed the target');
         actionsExpect(actionsAuditCount($target) === $audit, 'no-op wrote an audit row');

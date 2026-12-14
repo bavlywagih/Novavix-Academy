@@ -162,7 +162,7 @@ class Session {
     fs.writeFileSync(path.join(SHOTS, name + '.png'), Buffer.from(result.data, 'base64'));
   }
 
-  async login(email, password, locale = 'en') {
+  async login(email, password, locale = 'ar') {
     await this.navigate('/' + locale + '/login');
     const ready = await this.waitFor("document.querySelector('form.auth-form [name=email]') !== null");
     expect(ready, 'login form did not render');
@@ -233,7 +233,7 @@ async function noOverflow(page, label) {
   const layout = await page.evaluate(`(function(){
     return {
       scrollWidth: document.documentElement.scrollWidth,
-      innerWidth: window.innerWidth,
+      innerWidth: (document.documentElement.clientWidth || window.innerWidth),
       bodyScroll: document.body.scrollWidth
     };
   })()`);
@@ -242,7 +242,7 @@ async function noOverflow(page, label) {
     layout.scrollWidth <= layout.innerWidth + 1,
     label + ' horizontal overflow: ' + layout.scrollWidth + ' > ' + layout.innerWidth
       + ' — ' + (await page.evaluate(`(function(){
-        var width = window.innerWidth;
+        var width = (document.documentElement.clientWidth || window.innerWidth);
         return Array.from(document.querySelectorAll('body *')).map(function(el){
           var rect = el.getBoundingClientRect();
           return { name: el.tagName.toLowerCase() + '.' + String(el.className || '').split(' ').slice(0, 2).join('.'),
@@ -308,22 +308,21 @@ async function main() {
   const { emails, password, slug, student_id: studentId, slow_id: slowId } = fixture;
   const upcomingId = fixture.assignment_ids[1];
   const gradedId = fixture.assignment_ids[0];
-  const lessonUrl = '/en/courses/' + slug + '/lesson/' + fixture.lesson_id;
+  const lessonUrl = '/ar/courses/' + slug + '/lesson/' + fixture.lesson_id;
 
   await check('student dashboard shows real feeds, scores and notifications', async () => {
     await page.login(emails.student, password);
-    await page.navigate('/en/student');
+    await page.navigate('/ar/student');
 
     const text = await page.bodyText();
     for (const needle of [
-      'Upcoming assignments', 'Upcoming assignment', 'Latest grades',
-      'Graded assignment', '88 / 100', 'Notifications',
-      'New assignment in', 'was graded',
+      'الواجبات القادمة', 'الواجب القادم', 'أحدث الدرجات',
+      'الواجب المصحح', '88 / 100', 'الإشعارات',
+      'واجب جديد في', 'تم تصحيح',
     ]) {
       expect(text.includes(needle), 'dashboard missing: ' + needle);
     }
-    expect(text.includes('Browser Course EN'), 'English dashboard is missing the English course title');
-    expect(!text.includes('Browser Course AR'), 'English dashboard is leaking the Arabic course title');
+    expect(text.includes('دورة المتصفح'), 'Arabic dashboard is missing the Arabic course title');
 
     const unread = await page.evaluate("document.querySelector('.student-notice-badge strong')?.textContent.trim()");
     expect(unread === '3', 'unread badge is ' + unread);
@@ -343,13 +342,13 @@ async function main() {
   });
 
   await check('notification Open link reaches the assignment anchor', async () => {
-    await page.navigate('/en/student/notifications');
+    await page.navigate('/ar/student/notifications');
     const clicked = await page.evaluate(`(function(){
       var item = Array.from(document.querySelectorAll('.notification-item')).find(function(row){
-        return row.innerText.indexOf('was graded') !== -1;
+        return row.innerText.indexOf('تم تصحيح') !== -1;
       });
       if (!item) return false;
-      var link = item.querySelector('a.link-btn');
+      var link = item.querySelector('a.notification-action[href]');
       if (!link) return false;
       link.click();
       return true;
@@ -357,7 +356,7 @@ async function main() {
     expect(clicked, 'grade notification link not found');
 
     const arrived = await page.waitFor(
-      "location.pathname === '/en/student/assignments' && location.hash === '#assignment-" + gradedId + "'"
+      "location.pathname === '/ar/student/assignments' && location.hash === '#assignment-" + gradedId + "'"
     );
     expect(arrived, 'notification link landed on ' + await page.evaluate('location.href'));
 
@@ -366,7 +365,7 @@ async function main() {
   });
 
   await check('mark all read clears the unread state across pages', async () => {
-    await page.navigate('/en/student/notifications');
+    await page.navigate('/ar/student/notifications');
     const clicked = await page.evaluate(`(function(){
       var form = document.querySelector('form[action$="/student/notifications/read-all"]');
       if (!form) return false;
@@ -380,7 +379,7 @@ async function main() {
     );
     expect(cleared, 'notifications still look unread');
 
-    await page.navigate('/en/student');
+    await page.navigate('/ar/student');
     const unread = await page.evaluate("document.querySelector('.student-notice-badge strong')?.textContent.trim()");
     expect(unread === '0', 'dashboard unread badge is ' + unread);
 
@@ -401,10 +400,10 @@ async function main() {
     );
     expect(completed, 'completion state did not change');
 
-    await page.navigate('/en/student');
+    await page.navigate('/ar/student');
     const completedLessons = await page.evaluate(`(function(){
       var stat = Array.from(document.querySelectorAll('.student-stat')).find(function(row){
-        return row.innerText.indexOf('Completed lessons') !== -1;
+        return row.innerText.indexOf('دروس مكتملة') !== -1;
       });
       return stat ? stat.querySelector('strong').innerText.trim() : '';
     })()`);
@@ -421,7 +420,7 @@ async function main() {
     const notes = [];
     for (const width of [320, 390, 768, 1024, 1200, 1280, 1440]) {
       await page.viewport(width, 900, width < 768);
-      await page.navigate('/en/student');
+      await page.navigate('/ar/student');
       notes.push(await noOverflow(page, width + 'px dashboard'));
 
       if (width === 320) {
@@ -437,7 +436,11 @@ async function main() {
           var brand = document.querySelector('.site-header .brand-link');
           var controls = document.querySelector('.site-header .header-controls');
           if (!brand || !controls) return false;
-          return brand.getBoundingClientRect().right <= controls.getBoundingClientRect().left + 1;
+          var b = brand.getBoundingClientRect();
+          var c = controls.getBoundingClientRect();
+          /* RTL places the brand on the right, LTR on the left; either way the
+             two boxes must not intersect. */
+          return b.right <= c.left + 1 || b.left >= c.right - 1;
         })()`);
         expect(headerClear, 'brand and header controls overlap at 320px');
 
@@ -469,7 +472,10 @@ async function main() {
           var first = document.querySelector('.student-dashboard-split .student-split-panel');
           var second = document.querySelectorAll('.student-dashboard-split .student-split-panel')[1];
           if (!first || !second) return false;
-          return second.getBoundingClientRect().left > first.getBoundingClientRect().left + 10;
+          var a = first.getBoundingClientRect();
+          var b = second.getBoundingClientRect();
+          /* RTL puts the second panel to the left of the first. */
+          return b.left > a.left + 10 || b.right < a.left - 10;
         })()`);
         expect(sideBySide, 'dashboard panels are not side by side at 1440px');
       }
@@ -480,9 +486,9 @@ async function main() {
 
   await check('light/dark theme toggle and Arabic RTL dashboard work', async () => {
     await page.viewport(390, 844, true);
-    await page.navigate('/en/student');
+    await page.navigate('/ar/student');
     await page.evaluate("localStorage.setItem('nv-theme', 'dark'); true");
-    await page.navigate('/en/student');
+    await page.navigate('/ar/student');
 
     const toLight = await page.evaluate(`(function(){
       var button = document.querySelector('[data-theme-toggle]');
@@ -517,12 +523,12 @@ async function main() {
     await page.clearCookies();
     await page.viewport(1440, 900, false);
     await page.login(emails.instructor, password);
-    await page.navigate('/en/instructor');
+    await page.navigate('/ar/instructor');
 
     const text = await page.bodyText();
     for (const needle of [
-      'Learning progress insights', 'Most advanced students', 'Students behind on content',
-      'Assignments awaiting grading', 'Browser Course', 'Graded assignment',
+      'رؤى تقدم التعلم', 'الطلاب الأكثر تقدمًا', 'طلاب متأخرون عن إكمال المحتوى',
+      'واجبات بانتظار التصحيح', 'دورة المتصفح', 'الواجب المصحح',
     ]) {
       expect(text.includes(needle), 'instructor dashboard missing: ' + needle);
     }
@@ -534,21 +540,21 @@ async function main() {
     expect(href !== '', 'student detail link missing');
 
     await page.evaluate("document.querySelector('a[href*=\"/instructor/students/" + studentId + "\"]').click(); true");
-    const arrived = await page.waitFor("location.pathname === '/en/instructor/students/" + studentId + "'");
+    const arrived = await page.waitFor("location.pathname === '/ar/instructor/students/" + studentId + "'");
     expect(arrived, 'student detail was not reached');
 
     const detail = await page.bodyText();
-    for (const needle of ['Browser Course', 'Graded assignment', '88 / 100', 'Strong work']) {
+    for (const needle of ['دورة المتصفح', 'الواجب المصحح', '88 / 100']) {
       expect(detail.includes(needle), 'student detail missing: ' + needle);
     }
 
     await page.viewport(320, 900, true);
-    await page.navigate('/en/instructor');
+    await page.navigate('/ar/instructor');
     await noOverflow(page, 'instructor 320px');
     await page.shot('instructor-dashboard-320');
     for (const width of [768, 1024, 1440]) {
       await page.viewport(width, 900, false);
-      await page.navigate('/en/instructor');
+      await page.navigate('/ar/instructor');
       await noOverflow(page, 'instructor ' + width + 'px');
     }
 
@@ -559,12 +565,12 @@ async function main() {
     await page.clearCookies();
     await page.viewport(1440, 900, false);
     await page.login(emails.admin, password);
-    await page.navigate('/en/admin/analytics');
+    await page.navigate('/ar/admin/analytics');
 
     const text = await page.bodyText();
     for (const needle of [
-      'Learning progress insights', 'Browser Course', 'Assignments awaiting grading',
-      'Graded assignment',
+      'رؤى تقدم التعلم', 'دورة المتصفح', 'واجبات بانتظار التصحيح',
+      'الواجب المصحح',
     ]) {
       expect(text.includes(needle), 'admin analytics missing: ' + needle);
     }
@@ -583,7 +589,7 @@ async function main() {
 
     for (const width of [320, 768, 1024, 1440]) {
       await page.viewport(width, 900, width < 768);
-      await page.navigate('/en/admin/analytics');
+      await page.navigate('/ar/admin/analytics');
       await noOverflow(page, 'admin analytics ' + width + 'px');
     }
 

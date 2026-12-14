@@ -99,12 +99,9 @@ function p5CourseInput(string $slug, array $overrides = []): array
 {
     return array_merge([
         'title_ar'       => 'كورس ' . $slug,
-        'title_en'       => 'Course ' . $slug,
         'slug'           => $slug,
         'summary_ar'     => 'ملخص',
-        'summary_en'     => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level'          => 'beginner',
         'duration'       => '3 hours',
         'price'          => '199',
@@ -125,9 +122,9 @@ function p5AddLesson(int $courseId, int $seconds, bool $visible): void
 
     if ($sectionId === 0) {
         DB::execute(
-            'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order)
-             VALUES (?, ?, ?, ?)',
-            [$courseId, 'القسم', 'Section', 0]
+            'INSERT INTO nv_course_sections (course_id, title_ar, sort_order)
+             VALUES (?, ?, ?)',
+            [$courseId, 'القسم', 0]
         );
         $sectionId = DB::lastInsertId();
         $cache[$courseId] = $sectionId;
@@ -135,9 +132,9 @@ function p5AddLesson(int $courseId, int $seconds, bool $visible): void
 
     DB::execute(
         'INSERT INTO nv_course_lessons
-            (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible)
-         VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [$courseId, $sectionId, 'الدرس', 'Lesson', 'text', $seconds, $visible ? 1 : 0]
+            (course_id, section_id, title_ar, content_type, duration_seconds, is_visible)
+         VALUES (?, ?, ?, ?, ?, ?)',
+        [$courseId, $sectionId, 'الدرس', 'text', $seconds, $visible ? 1 : 0]
     );
 }
 
@@ -180,9 +177,7 @@ try {
         $result = AdminCourseCategories::create($_SESSION['auth_user_id'], [
             'slug'           => $slug,
             'title_ar'       => $titleAr,
-            'title_en'       => $titleEn,
             'description_ar' => '',
-            'description_en' => '',
             'icon'           => 'code',
             'sort_order'     => (string) $sort,
             'is_active'      => $active ? '1' : '',
@@ -192,7 +187,7 @@ try {
         return (int) ($result['id'] ?? 0);
     };
 
-    $catOne = $createCategory($slugBase . 'one', 'تصنيف ' . $token, 'Zephyr ' . $token . ' One', 10, true);
+    $catOne = $createCategory($slugBase . 'one', 'زفر ' . $token, 'Zephyr ' . $token . ' One', 10, true);
     $catTwo = $createCategory($slugBase . 'two', 'تصنيف ' . $token . ' اثنان', 'Category ' . $token . ' Two', 20, true);
     $catOff = $createCategory($slugBase . 'off', 'تصنيف مغلق ' . $token, 'Hidden ' . $token, 30, false);
     $catTemp = $createCategory($slugBase . 'temp', 'مؤقت ' . $token, 'Temp ' . $token, 40, true);
@@ -208,9 +203,7 @@ try {
 
     $alphaId = $createCourse($slugBase . 'alpha', [
         'title_ar'     => 'ألفا ' . $token,
-        'title_en'     => 'Alpha ' . $token,
         'summary_ar'   => 'ملخص ألفا',
-        'summary_en'   => 'Alpha summary',
         'is_free'      => '1',
         'is_featured'  => '1',
         'status'       => 'published',
@@ -221,7 +214,6 @@ try {
 
     $betaId = $createCourse($slugBase . 'beta', [
         'title_ar'     => 'بيتا ' . $token,
-        'title_en'     => 'Beta ' . $token,
         'level'        => 'intermediate',
         'price'        => '500',
         'discount_price' => '400',
@@ -233,7 +225,6 @@ try {
 
     $gammaId = $createCourse($slugBase . 'gamma', [
         'title_ar'     => 'جاما ' . $token,
-        'title_en'     => 'Gamma ' . $token,
         'level'        => 'advanced',
         'price'        => '300',
         'status'       => 'published',
@@ -244,7 +235,6 @@ try {
 
     $deltaId = $createCourse($slugBase . 'delta', [
         'title_ar'     => 'دلتا ' . $token,
-        'title_en'     => 'Delta ' . $token,
         'price'        => '200',
         'status'       => 'published',
         'sort_order'   => '40',
@@ -254,7 +244,6 @@ try {
 
     $draftId = $createCourse($slugBase . 'draft', [
         'title_ar'     => 'مسودة ' . $token,
-        'title_en'     => 'Draft ' . $token,
         'is_free'      => '1',
         'is_featured'  => '1',
         'status'       => 'draft',
@@ -265,7 +254,6 @@ try {
 
     $archivedId = $createCourse($slugBase . 'archived', [
         'title_ar'     => 'مؤرشف ' . $token,
-        'title_en'     => 'Archived ' . $token,
         'status'       => 'archived',
         'category_ids' => [$catOne],
     ]);
@@ -302,7 +290,7 @@ try {
         p5Expect(isset($map[$slugBase . 'one']), 'active category one missing');
         p5Expect(isset($map[$slugBase . 'two']), 'active category two missing');
         p5Expect(!isset($map[$slugBase . 'off']), 'inactive category must be hidden');
-        p5Expect($map[$slugBase . 'one']['title'] === 'تصنيف ' . $token, 'unexpected category title: ' . $map[$slugBase . 'one']['title']);
+        p5Expect($map[$slugBase . 'one']['title'] === 'زفر ' . $token, 'unexpected category title: ' . $map[$slugBase . 'one']['title']);
 
         $slugs = array_column($rows, 'slug');
         p5Expect(array_search($slugBase . 'one', $slugs, true) < array_search($slugBase . 'two', $slugs, true), 'category order not respected');
@@ -451,12 +439,6 @@ try {
         p5Expect(count($card['categories']) === 2, 'category chips missing');
         p5Expect($card['price_display'] === (string) __('course_catalog.free'), 'free price label wrong');
 
-        Locale::set('en');
-        $cardEn = CourseCards::map([$alpha])[0];
-        p5Expect(str_starts_with($cardEn['title'], 'Alpha '), 'english title mismatch');
-
-        Locale::set('ar');
-
         return 'ok';
     });
 
@@ -496,7 +478,7 @@ try {
         $ids = array_map(static fn (array $row): int => (int) $row['id'], $byInstructor['items']);
         p5Expect(in_array($alphaId, $ids, true), 'instructor search missed alpha');
 
-        $byCategory = AdminCourses::publicPaginate(['search' => 'Zephyr']);
+        $byCategory = AdminCourses::publicPaginate(['search' => 'زفر ' . $token]);
         $catIds = array_map(static fn (array $row): int => (int) $row['id'], $byCategory['items']);
         p5Expect(in_array($alphaId, $catIds, true) && in_array($gammaId, $catIds, true), 'category-title search wrong');
         p5Expect(!in_array($betaId, $catIds, true) && !in_array($deltaId, $catIds, true), 'category-title search leaked');
@@ -602,12 +584,9 @@ try {
 
         $input = [
             'title_ar'       => $course['title_ar'],
-            'title_en'       => $course['title_en'],
             'slug'           => $course['slug'],
             'summary_ar'     => $course['summary_ar'],
-            'summary_en'     => $course['summary_en'],
             'description_ar' => (string) ($course['description_ar'] ?? ''),
-            'description_en' => (string) ($course['description_en'] ?? ''),
             'level'          => $course['level'],
             'duration'       => $course['duration'],
             'price'          => (string) ($course['price'] ?? ''),
@@ -705,7 +684,6 @@ try {
             $result = AdminCourseCategories::create($studentId, [
                 'slug'     => $slugBase . 'denied',
                 'title_ar' => 'مرفوض',
-                'title_en' => 'Denied',
                 'icon'     => 'code',
                 'sort_order' => '0',
             ]);

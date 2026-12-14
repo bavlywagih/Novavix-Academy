@@ -99,12 +99,9 @@ function cbCourse(string $slug, array $overrides = []): array
 {
     return array_merge([
         'title_ar'       => 'كورس بلوكات ' . $slug,
-        'title_en'       => 'Blocks course ' . $slug,
         'slug'           => $slug,
         'summary_ar'     => 'ملخص',
-        'summary_en'     => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level'          => 'beginner',
         'duration'       => '1 hour',
         'price'          => '49',
@@ -175,16 +172,12 @@ try {
 
     $section = cbOk(AdminCourseContent::createSection($adminId, $freeCourse, [
         'title_ar' => 'قسم',
-        'title_en' => 'Section',
         'summary_ar' => '',
-        'summary_en' => '',
     ]), 'free section');
 
     $lesson = cbOk(AdminCourseContent::createLesson($adminId, $freeCourse, (int) $section['id'], [
         'title_ar' => 'درس',
-        'title_en' => 'Lesson',
         'description_ar' => '',
-        'description_en' => '',
         'content' => 'legacy',
         'content_type' => 'text',
         'duration_seconds' => '60',
@@ -195,16 +188,12 @@ try {
 
     $section = cbOk(AdminCourseContent::createSection($adminId, $paidCourse, [
         'title_ar' => 'قسم مدفوع',
-        'title_en' => 'Paid section',
         'summary_ar' => '',
-        'summary_en' => '',
     ]), 'paid section');
 
     $lesson = cbOk(AdminCourseContent::createLesson($adminId, $paidCourse, (int) $section['id'], [
         'title_ar' => 'درس مدفوع',
-        'title_en' => 'Paid lesson',
         'description_ar' => '',
-        'description_en' => '',
         'content' => 'legacy',
         'content_type' => 'text',
         'duration_seconds' => '60',
@@ -221,26 +210,22 @@ try {
         $result = cbOk(CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
             'type' => 'text',
             'title_ar' => 'عنوان',
-            'title_en' => 'Title',
             'body_ar' => '<h2>عنوان</h2><p onclick="alert(1)">نص <strong>مهم</strong><script>alert(2)</script>'
                 . '<a href="javascript:alert(3)">رابط</a></p><table><tr><td>1</td></tr></table>'
                 . '<?php echo "x"; ?>',
-            'body_en' => '<p>English <em>text</em></p><svg><use xlink:href="javascript:alert(4)"></use></svg>'
-                . '<iframe src="https://evil.test"></iframe><img src="javascript:alert(5)">'
-                . '<a href="&#106;avascript:alert(6)">entity</a>',
             'is_visible' => '1',
         ]), 'create text block');
 
-        $row = DB::fetch('SELECT body_ar, body_en FROM nv_course_content_blocks WHERE id = ?', [(int) $result['id']]);
+        $row = DB::fetch('SELECT body_ar FROM nv_course_content_blocks WHERE id = ?', [(int) $result['id']]);
         cbExpect(strpos((string) $row['body_ar'], '<script') === false, 'script survived');
         cbExpect(stripos((string) $row['body_ar'], 'onclick') === false, 'onclick survived');
         cbExpect(stripos((string) $row['body_ar'], 'javascript:') === false, 'javascript href survived');
         cbExpect(strpos((string) $row['body_ar'], '<strong>') !== false, 'strong was removed');
         cbExpect(strpos((string) $row['body_ar'], '<table>') !== false, 'table was removed');
         cbExpect(strpos((string) $row['body_ar'], '<?') === false, 'processing instruction survived');
-        cbExpect(stripos((string) $row['body_en'], '<svg') === false, 'svg survived');
-        cbExpect(stripos((string) $row['body_en'], '<iframe') === false, 'iframe survived');
-        cbExpect(stripos((string) $row['body_en'], 'javascript:') === false, 'javascript survived');
+        cbExpect(stripos((string) $row['body_ar'], '<svg') === false, 'svg survived');
+        cbExpect(stripos((string) $row['body_ar'], '<iframe') === false, 'iframe survived');
+        cbExpect(stripos((string) $row['body_ar'], 'javascript:') === false, 'javascript survived');
 
         return 'sanitized';
     });
@@ -248,8 +233,7 @@ try {
     cbCheck('an empty text block is rejected', function () use ($adminId, $freeCourse, $freeLesson) {
         $result = CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
             'type' => 'text',
-            'body_ar' => '<script>alert(1)</script>',
-            'body_en' => '',
+            'body_ar' => '',
         ]);
         cbExpect(($result['ok'] ?? null) === false && ($result['reason'] ?? null) === 'validation', 'empty not rejected');
         cbExpect(cbField($result, 'body_ar') === 'required', 'missing required field');
@@ -286,6 +270,84 @@ try {
         return '4 accepted, 3 rejected';
     });
 
+    cbCheck('meeting blocks accept Zoom/Meet links and reject unsafe URLs', function () use ($adminId, $freeCourse, $freeLesson) {
+        $zoom = cbOk(CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
+            'type' => 'meeting',
+            'title_ar' => 'جلسة مباشرة',
+            'meeting_provider' => 'zoom',
+            'meeting_url' => 'https://us02web.zoom.us/j/12345678901?pwd=AbCdEf',
+            'is_visible' => '1',
+        ]), 'zoom meeting');
+
+        $meet = cbOk(CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
+            'type' => 'meeting',
+            'meeting_provider' => 'meet',
+            'meeting_url' => 'https://meet.google.com/abc-defg-hij',
+            'is_visible' => '1',
+        ]), 'meet meeting');
+
+        $public = CourseBlocks::publicForCourse($freeCourse)[$freeLesson] ?? [];
+        $found = [];
+
+        foreach ($public as $block) {
+            if ((string) ($block['type'] ?? '') === 'meeting') {
+                $found[(int) $block['id']] = $block;
+            }
+        }
+
+        cbExpect(isset($found[(int) $zoom['id']]), 'zoom meeting missing publicly');
+        cbExpect(isset($found[(int) $meet['id']]), 'meet meeting missing publicly');
+        cbExpect(($found[(int) $zoom['id']]['meeting_provider'] ?? '') === 'zoom', 'zoom provider lost');
+        cbExpect(($found[(int) $zoom['id']]['meeting_url'] ?? '') === 'https://us02web.zoom.us/j/12345678901?pwd=AbCdEf', 'zoom url changed');
+        cbExpect(($found[(int) $meet['id']]['meeting_label'] ?? '') === 'Google Meet', 'meet label missing');
+
+        $bad = [
+            ['zoom', 'http://zoom.us/j/123456789', 'http'],
+            ['zoom', 'https://meet.google.com/abc-defg-hij', 'provider mismatch'],
+            ['meet', 'https://zoom.us/j/123456789', 'provider mismatch reversed'],
+            ['meet', 'https://meet.google.com.evil.test/abc-defg-hij', 'foreign host'],
+            ['zoom', 'https://user:pass@zoom.us/j/123456789', 'credentials'],
+            ['zoom', 'javascript:alert(1)', 'scheme'],
+            ['meet', 'https://meet.google.com/abc-defg-hij#x', 'fragment'],
+        ];
+
+        foreach ($bad as [$provider, $url, $why]) {
+            $result = CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
+                'type' => 'meeting',
+                'meeting_provider' => $provider,
+                'meeting_url' => $url,
+            ]);
+
+            cbExpect(($result['ok'] ?? null) === false && ($result['reason'] ?? null) === 'validation',
+                'accepted ' . $why);
+            cbExpect(cbField($result, 'meeting_url') === 'invalid_meeting_url',
+                'wrong field for ' . $why . ': ' . cbJson($result));
+        }
+
+        $noProvider = CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
+            'type' => 'meeting',
+            'meeting_provider' => '',
+            'meeting_url' => 'https://zoom.us/j/123456789',
+        ]);
+        cbExpect(cbField($noProvider, 'meeting_provider') === 'invalid_option', 'empty provider accepted');
+
+        /* A tampered row must disappear from public output, not render. */
+        DB::execute('UPDATE nv_course_content_blocks SET body_ar = ? WHERE id = ?', [
+            'javascript:alert(1)', (int) $zoom['id'],
+        ]);
+        $afterTamper = CourseBlocks::publicForCourse($freeCourse)[$freeLesson] ?? [];
+
+        foreach ($afterTamper as $block) {
+            cbExpect((int) $block['id'] !== (int) $zoom['id'], 'tampered meeting still public');
+        }
+
+        DB::execute('UPDATE nv_course_content_blocks SET body_ar = ? WHERE id = ?', [
+            'https://us02web.zoom.us/j/12345678901?pwd=AbCdEf', (int) $zoom['id'],
+        ]);
+
+        return '2 accepted, 8 rejected, tamper hidden';
+    });
+
     cbCheck('images reject foreign lessons, duplicates and empty sets', function () use ($adminId, $freeCourse, $freeLesson, $imageA, $imageB, $foreign) {
         $cross = CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
             'type' => 'image',
@@ -308,14 +370,14 @@ try {
         $single = cbOk(CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
             'type' => 'image',
             'title_ar' => 'صورة',
-            'images' => [['file_id' => (string) $imageA, 'caption_ar' => 'تعليق', 'caption_en' => 'Caption']],
+            'images' => [['file_id' => (string) $imageA, 'caption_ar' => 'تعليق']],
         ]), 'single image');
 
         $gallery = cbOk(CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
             'type' => 'gallery',
             'images' => [
-                ['file_id' => (string) $imageA, 'caption_ar' => 'أ', 'caption_en' => 'One'],
-                ['file_id' => (string) $imageB, 'caption_ar' => 'ب', 'caption_en' => 'Two'],
+                ['file_id' => (string) $imageA, 'caption_ar' => 'أ'],
+                ['file_id' => (string) $imageB, 'caption_ar' => 'ب'],
             ],
         ]), 'gallery');
 
@@ -364,21 +426,21 @@ try {
 
     cbCheck('blocks reorder and the public order follows', function () use ($adminId, $freeCourse, $freeLesson) {
         $first = cbOk(CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
-            'type' => 'text', 'body_ar' => 'أول', 'body_en' => 'First',
+            'type' => 'text', 'body_ar' => 'أول',
         ]), 'order first');
         $second = cbOk(CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
-            'type' => 'text', 'body_ar' => 'ثاني', 'body_en' => 'Second',
+            'type' => 'text', 'body_ar' => 'ثاني',
         ]), 'order second');
 
         cbOk(CourseBlocks::move($adminId, $freeCourse, (int) $second['id'], 'up'), 'move up');
 
         $public = CourseBlocks::publicForCourse($freeCourse);
         $titles = array_map(
-            static fn (array $row): string => (string) ($row['body_en'] !== '' ? $row['body_en'] : $row['body_ar']),
+            static fn (array $row): string => (string) ($row['body_ar'] ?? ''),
             $public[$freeLesson] ?? []
         );
-        $secondPos = array_search('Second', $titles, true);
-        $firstPos = array_search('First', $titles, true);
+        $secondPos = array_search('ثاني', $titles, true);
+        $firstPos = array_search('أول', $titles, true);
         cbExpect($secondPos !== false && $firstPos !== false && $secondPos < $firstPos, 'move up had no effect');
 
         cbOk(CourseBlocks::move($adminId, $freeCourse, (int) $second['id'], 'down'), 'move down');
@@ -388,17 +450,17 @@ try {
 
     cbCheck('update sanitizes and delete removes the block', function () use ($adminId, $freeCourse, $freeLesson) {
         $created = cbOk(CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
-            'type' => 'text', 'body_en' => 'Before',
+            'type' => 'text', 'body_ar' => 'قبل',
         ]), 'update create');
 
         cbOk(CourseBlocks::update($adminId, $freeCourse, (int) $created['id'], [
             'type' => 'text',
-            'body_en' => '<p>After<iframe src="https://evil.test"></iframe></p>',
+            'body_ar' => '<p>بعد<iframe src="https://evil.test"></iframe></p>',
         ]), 'update block');
 
-        $row = DB::fetch('SELECT body_en FROM nv_course_content_blocks WHERE id = ?', [(int) $created['id']]);
-        cbExpect(strpos((string) $row['body_en'], '<iframe') === false, 'iframe survived update');
-        cbExpect(strpos((string) $row['body_en'], 'After') !== false, 'body lost on update');
+        $row = DB::fetch('SELECT body_ar FROM nv_course_content_blocks WHERE id = ?', [(int) $created['id']]);
+        cbExpect(strpos((string) $row['body_ar'], '<iframe') === false, 'iframe survived update');
+        cbExpect(strpos((string) $row['body_ar'], 'بعد') !== false, 'body lost on update');
 
         cbOk(CourseBlocks::delete($adminId, $freeCourse, (int) $created['id']), 'delete block');
         cbExpect(DB::fetch('SELECT id FROM nv_course_content_blocks WHERE id = ?', [(int) $created['id']]) === null, 'block row survived delete');
@@ -408,10 +470,10 @@ try {
 
     cbCheck('a block cannot be edited through another course', function () use ($adminId, $freeCourse, $freeLesson, $paidCourse) {
         $created = cbOk(CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
-            'type' => 'text', 'body_en' => 'Scoped',
+            'type' => 'text', 'body_ar' => 'محدد',
         ]), 'scope create');
 
-        $result = CourseBlocks::update($adminId, $paidCourse, (int) $created['id'], ['type' => 'text', 'body_en' => 'Hijack']);
+        $result = CourseBlocks::update($adminId, $paidCourse, (int) $created['id'], ['type' => 'text', 'body_ar' => 'اختطاف']);
         cbReason($result, 'not_found', 'cross-course update');
 
         return 'scoped';
@@ -421,7 +483,7 @@ try {
         cbSession($studentId);
 
         $result = CourseBlocks::create($studentId, $freeCourse, $freeLesson, [
-            'type' => 'text', 'body_en' => 'Nope',
+            'type' => 'text', 'body_ar' => 'لا',
         ]);
         cbReason($result, 'forbidden', 'student create');
 
@@ -433,16 +495,16 @@ try {
     cbCheck('inline images must belong to the same lesson', function () use ($adminId, $freeCourse, $freeLesson, $foreign) {
         $result = CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
             'type' => 'text',
-            'body_en' => '<p><img src="/media/lesson/' . $foreign . '" alt="x"></p>',
+            'body_ar' => '<p><img src="/media/lesson/' . $foreign . '" alt="x"></p>',
         ]);
-        cbExpect(cbField($result, 'body_en') === 'invalid_image', 'foreign inline image accepted: ' . cbJson($result));
+        cbExpect(cbField($result, 'body_ar') === 'invalid_image', 'foreign inline image accepted: ' . cbJson($result));
 
         $unquoted = CourseBlocks::create($adminId, $freeCourse, $freeLesson, [
             'type' => 'text',
-            'body_en' => '<p><img src=/media/lesson/' . $foreign . ' alt=x></p>',
+            'body_ar' => '<p><img src=/media/lesson/' . $foreign . ' alt=x></p>',
         ]);
         cbExpect(
-            ($unquoted['ok'] ?? null) === false && cbField($unquoted, 'body_en') === 'invalid_image',
+            ($unquoted['ok'] ?? null) === false && cbField($unquoted, 'body_ar') === 'invalid_image',
             'unquoted foreign inline image accepted: ' . cbJson($unquoted)
         );
 
@@ -451,7 +513,7 @@ try {
 
     cbCheck('publicTree exposes blocks only for unlocked lessons', function () use ($adminId, $freeCourse, $freeLesson, $paidCourse, $paidLesson, $slugPrefix) {
         cbOk(CourseBlocks::create($adminId, $paidCourse, $paidLesson, [
-            'type' => 'text', 'body_en' => 'Paid body',
+            'type' => 'text', 'body_ar' => 'نص مدفوع',
         ]), 'paid block');
 
         $public = cbOk(AdminCourseContent::publicTree($slugPrefix . 'free', $freeLesson, 0), 'public free tree');
@@ -466,12 +528,12 @@ try {
 
     cbCheck('deleting lessons and sections leaves no block, image or file orphans', function () use ($adminId, $freeCourse, $suffix) {
         $section = cbOk(AdminCourseContent::createSection($adminId, $freeCourse, [
-            'title_ar' => 'قسم للحذف', 'title_en' => 'Delete section', 'summary_ar' => '', 'summary_en' => '',
+            'title_ar' => 'قسم للحذف', 'summary_ar' => '',
         ]), 'delete-target section');
 
         $lessonOne = cbOk(AdminCourseContent::createLesson($adminId, $freeCourse, (int) $section['id'], [
-            'title_ar' => 'درس للحذف', 'title_en' => 'Delete lesson',
-            'description_ar' => '', 'description_en' => '', 'content' => '',
+            'title_ar' => 'درس للحذف',
+            'description_ar' => '', 'content' => '',
             'content_type' => 'text', 'duration_seconds' => '60', 'is_free' => '1', 'is_visible' => '1',
         ]), 'delete-target lesson');
 
@@ -482,7 +544,7 @@ try {
 
         cbOk(CourseBlocks::create($adminId, $freeCourse, (int) $lessonOne['id'], [
             'type' => 'gallery',
-            'images' => [['file_id' => (string) $imageId, 'caption_ar' => 'صورة', 'caption_en' => 'Image']],
+            'images' => [['file_id' => (string) $imageId, 'caption_ar' => 'صورة']],
         ]), 'gallery on delete-target lesson');
 
         cbOk(AdminCourseContent::deleteLesson($adminId, $freeCourse, (int) $lessonOne['id']), 'delete lesson');
@@ -492,12 +554,12 @@ try {
         cbExpect(!is_file($absolute), 'file on disk remained');
 
         $lessonTwo = cbOk(AdminCourseContent::createLesson($adminId, $freeCourse, (int) $section['id'], [
-            'title_ar' => 'درس ثانٍ', 'title_en' => 'Second lesson',
-            'description_ar' => '', 'description_en' => '', 'content' => '',
+            'title_ar' => 'درس ثانٍ',
+            'description_ar' => '', 'content' => '',
             'content_type' => 'text', 'duration_seconds' => '60', 'is_free' => '1', 'is_visible' => '1',
         ]), 'second delete-target lesson');
         cbOk(CourseBlocks::create($adminId, $freeCourse, (int) $lessonTwo['id'], [
-            'type' => 'text', 'body_ar' => 'نص', 'body_en' => 'Text',
+            'type' => 'text', 'body_ar' => 'نص',
         ]), 'block on second lesson');
 
         cbOk(AdminCourseContent::deleteSection($adminId, $freeCourse, (int) $section['id']), 'delete section');

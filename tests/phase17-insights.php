@@ -84,10 +84,10 @@ function p17Course(string $slug, string $title, int $instructorId, int $actorId)
 {
     DB::execute(
         'INSERT INTO nv_courses
-            (title_ar, title_en, slug, summary_ar, summary_en, level, duration,
+            (title_ar, slug, summary_ar, level, duration,
              price, status, instructor_id, created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [$title, $title . ' EN', $slug, 'ملخص', 'Summary', 'beginner', '1 hour', 0, 'published', $instructorId, $actorId, $actorId]
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [$title, $slug, 'ملخص', 'beginner', '1 hour', 0, 'published', $instructorId, $actorId, $actorId]
     );
 
     return DB::lastInsertId();
@@ -97,18 +97,18 @@ function p17Course(string $slug, string $title, int $instructorId, int $actorId)
 function p17Lesson(int $courseId, int $actorId, string $title): array
 {
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order, created_by, updated_by)
-         VALUES (?, ?, ?, 10, ?, ?)',
-        [$courseId, $title, $title, $actorId, $actorId]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order, created_by, updated_by)
+         VALUES (?, ?, 10, ?, ?)',
+        [$courseId, $title, $actorId, $actorId]
     );
     $sectionId = DB::lastInsertId();
 
     DB::execute(
         'INSERT INTO nv_course_lessons
-            (course_id, section_id, title_ar, title_en, content, content_type,
+            (course_id, section_id, title_ar, content, content_type,
              sort_order, is_free, is_visible, created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, 10, 0, 1, ?, ?)',
-        [$courseId, $sectionId, $title, $title, 'Lesson body', 'text', $actorId, $actorId]
+         VALUES (?, ?, ?, ?, ?, 10, 0, 1, ?, ?)',
+        [$courseId, $sectionId, $title, 'Lesson body', 'text', $actorId, $actorId]
     );
 
     return ['section' => $sectionId, 'lesson' => DB::lastInsertId()];
@@ -177,9 +177,7 @@ try {
         $created = p17Ok(Assignments::create($adminId, [
             'course_id'       => (string) $courseAId,
             'title_ar'        => 'واجب الفصل السابع عشر',
-            'title_en'        => 'Phase 17 assignment',
             'instructions_ar' => 'سلّم ملفًا.',
-            'instructions_en' => 'Submit a file.',
             'max_score'       => '100',
             'due_at'          => date('d/m/Y H:i', strtotime('+3 days')),
             'is_published'    => '1',
@@ -208,13 +206,12 @@ try {
         p17Expect(($recent[0]['type'] ?? '') === 'assignment', 'assignment notification is not first');
 
         $copy = DB::fetch(
-            'SELECT title_ar, title_en, body_ar, body_en FROM nv_notifications
+            'SELECT title_ar, body_ar FROM nv_notifications
              WHERE user_id = ? AND type = "assignment" ORDER BY id DESC LIMIT 1',
             [$studentAId]
         );
         p17Expect(str_contains((string) $copy['title_ar'], 'واجب جديد في Phase 17 A'), 'Arabic title uses the wrong params');
-        p17Expect(str_contains((string) $copy['title_en'], 'New assignment in Phase 17 A EN'), 'English title uses Arabic params');
-        p17Expect(str_contains((string) $copy['body_en'], 'Phase 17 assignment'), 'English body uses the Arabic assignment title');
+        p17Expect(trim((string) $copy['body_ar']) !== '', 'Arabic body is empty');
 
         return '2 of 2 enrolled students';
     });
@@ -256,16 +253,13 @@ try {
         p17Ok(Assignments::grade($adminId, $submissionId, '80', 'Good structure'), 'grade submission');
 
         $gradeA = DB::fetch(
-            'SELECT type, title_ar, title_en, body_ar, body_en, url FROM nv_notifications
+            'SELECT type, title_ar, body_ar, url FROM nv_notifications
              WHERE user_id = ? AND type = "grade" ORDER BY id DESC LIMIT 1',
             [$studentAId]
         );
         p17Expect($gradeA !== null, 'student did not receive a grade notification');
         p17Expect(str_contains((string) $gradeA['title_ar'], 'تم تصحيح واجب الفصل السابع عشر'), 'Arabic grade title is wrong');
-        p17Expect(str_contains((string) $gradeA['title_en'], 'Phase 17 assignment was graded'), 'English grade title uses Arabic params');
-        p17Expect(str_contains((string) $gradeA['body_en'], 'Phase 17 A EN'), 'English grade body uses the Arabic course title');
         p17Expect(str_contains((string) $gradeA['body_ar'], '80'), 'Arabic body is missing the score');
-        p17Expect(str_contains((string) $gradeA['body_en'], 'Good structure'), 'English body is missing feedback');
         p17Expect(str_contains((string) $gradeA['url'], 'student/assignments'), 'notification URL is wrong');
 
         $gradeB = (int) DB::scalar(

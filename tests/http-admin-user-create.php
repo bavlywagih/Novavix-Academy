@@ -144,10 +144,10 @@ function createLogin(string $base, string $jar, string $email, string $password)
 {
     @unlink($jar);
 
-    $form = createHttp($base, $jar, 'GET', '/en/login', null, ['Accept: text/html']);
+    $form = createHttp($base, $jar, 'GET', '/ar/login', null, ['Accept: text/html']);
     createExpect($form['status'] === 200, 'login page ' . $form['status']);
 
-    $login = createHttp($base, $jar, 'POST', '/en/login', [
+    $login = createHttp($base, $jar, 'POST', '/ar/login', [
         '_token'   => createTokenFromBody($form['body']),
         'email'    => $email,
         'password' => $password,
@@ -477,15 +477,15 @@ try {
     createLogin($base, $instructorJar, $instructorEmail, $password);
     createLogin($base, $adminJar, $adminEmail, $password);
 
-    $account = createHttp($base, $adminJar, 'GET', '/en/account', null, ['Accept: text/html']);
+    $account = createHttp($base, $adminJar, 'GET', '/ar/account', null, ['Accept: text/html']);
     createExpect($account['status'] === 200, 'account page ' . $account['status']);
     $adminToken = createTokenFromBody($account['body']);
 
-    $studentAccount = createHttp($base, $studentJar, 'GET', '/en/account', null, ['Accept: text/html']);
+    $studentAccount = createHttp($base, $studentJar, 'GET', '/ar/account', null, ['Accept: text/html']);
     createExpect($studentAccount['status'] === 200, 'student account page ' . $studentAccount['status']);
     $studentToken = createTokenFromBody($studentAccount['body']);
 
-    $instructorAccount = createHttp($base, $instructorJar, 'GET', '/en/account', null, ['Accept: text/html']);
+    $instructorAccount = createHttp($base, $instructorJar, 'GET', '/ar/account', null, ['Accept: text/html']);
     createExpect($instructorAccount['status'] === 200, 'instructor account page ' . $instructorAccount['status']);
     $instructorToken = createTokenFromBody($instructorAccount['body']);
 
@@ -493,8 +493,8 @@ try {
         return createHttp($base, $adminJar, 'POST', $path, array_merge(['_token' => $adminToken], $data));
     };
 
-    $createPath = '/en/admin/users';
-    $setupPath  = static fn (int $id): string => '/en/admin/users/' . $id . '/setup-link';
+    $createPath = '/ar/admin/users';
+    $setupPath  = static fn (int $id): string => '/ar/admin/users/' . $id . '/setup-link';
 
     // ------------------------------------------------------------ UI markup
 
@@ -502,7 +502,7 @@ try {
         $base,
         $adminJar
     ): string {
-        $page = createHttp($base, $adminJar, 'GET', '/en/admin/users', null, ['Accept: text/html']);
+        $page = createHttp($base, $adminJar, 'GET', '/ar/admin/users', null, ['Accept: text/html']);
         createExpect($page['status'] === 200, 'users page ' . $page['status']);
         createExpect(
             strpos($page['body'], 'id="admin-user-create-open"') !== false,
@@ -534,7 +534,7 @@ try {
     // ------------------------------------------------------------ Transport
 
     createCheck('Guests receive 401 on create', static function () use ($base, $guestJar): string {
-        $response = createHttp($base, $guestJar, 'POST', '/en/admin/users', [
+        $response = createHttp($base, $guestJar, 'POST', '/ar/admin/users', [
             'first_name' => 'Guest',
             'last_name'  => 'Create',
             'email'      => 'guest@example.test',
@@ -558,7 +558,7 @@ try {
     ): string {
         foreach ([[$studentJar, $studentToken, 'student'], [$instructorJar, $instructorToken, 'instructor']] as $row) {
             $email = $prefix . 'denied-' . $row[2] . '@novavix.test';
-            $response = createHttp($base, $row[0], 'POST', '/en/admin/users', [
+            $response = createHttp($base, $row[0], 'POST', '/ar/admin/users', [
                 '_token'     => $row[1],
                 'first_name' => 'Denied',
                 'last_name'  => 'Create',
@@ -592,7 +592,7 @@ try {
         );
 
         try {
-            $response = createHttp($base, $adminJar, 'POST', '/en/admin/users', [
+            $response = createHttp($base, $adminJar, 'POST', '/ar/admin/users', [
                 '_token'     => $adminToken,
                 'first_name' => 'Denied',
                 'last_name'  => 'Manage',
@@ -623,13 +623,13 @@ try {
             'phone'      => '',
         ];
 
-        $missing = createHttp($base, $adminJar, 'POST', '/en/admin/users', $payload);
+        $missing = createHttp($base, $adminJar, 'POST', '/ar/admin/users', $payload);
         createExpect($missing['status'] === 419, 'missing csrf status ' . $missing['status']);
         createExpectPrivate($missing, 'missing csrf');
         $json = createJson($missing, 'missing csrf');
         createExpect(($json['error']['code'] ?? '') === 'csrf', 'missing csrf code');
 
-        $wrong = createHttp($base, $adminJar, 'POST', '/en/admin/users', array_merge([
+        $wrong = createHttp($base, $adminJar, 'POST', '/ar/admin/users', array_merge([
             '_token' => str_repeat('0', 64),
         ], $payload));
         createExpect($wrong['status'] === 419, 'wrong csrf status ' . $wrong['status']);
@@ -659,7 +659,7 @@ try {
         $adminPost,
         $prefix
     ): string {
-        $empty = $adminPost('/en/admin/users', [
+        $empty = $adminPost('/ar/admin/users', [
             'first_name' => '',
             'last_name'  => '',
             'email'      => '',
@@ -673,7 +673,7 @@ try {
             createExpect(isset($json['error']['fields'][$field]), 'empty create missing field ' . $field);
         }
 
-        $badEmail = $adminPost('/en/admin/users', [
+        $badEmail = $adminPost('/ar/admin/users', [
             'first_name' => 'Bad',
             'last_name'  => 'Email',
             'email'      => 'not-an-email',
@@ -681,7 +681,7 @@ try {
         ]);
         createExpect($badEmail['status'] === 422, 'bad email status ' . $badEmail['status']);
 
-        $badPhone = $adminPost('/en/admin/users', [
+        $badPhone = $adminPost('/ar/admin/users', [
             'first_name' => 'Bad',
             'last_name'  => 'Phone',
             'email'      => $prefix . 'bad-phone@novavix.test',
@@ -690,7 +690,7 @@ try {
         createExpect($badPhone['status'] === 422, 'bad phone status ' . $badPhone['status']);
         createExpect(createEmailCount($prefix . 'bad-phone@novavix.test') === 0, 'bad phone created a user');
 
-        $nonScalar = $adminPost('/en/admin/users', [
+        $nonScalar = $adminPost('/ar/admin/users', [
             'first_name' => 'Array',
             'last_name'  => 'Email',
             'email'      => ['array@example.test'],
@@ -713,7 +713,7 @@ try {
         $email = strtoupper((string) $row['email']);
         $beforeAudit = count(createAuditRows($ids['dupeTarget']));
 
-        $response = createHttp($base, $adminJar, 'POST', '/en/admin/users', [
+        $response = createHttp($base, $adminJar, 'POST', '/ar/admin/users', [
             '_token'     => $adminToken,
             'first_name' => 'Duplicate',
             'last_name'  => 'Email',
@@ -748,7 +748,7 @@ try {
         &$tokens
     ): string {
         $email = $prefix . 'new@novavix.test';
-        $response = createHttp($base, $adminJar, 'POST', '/en/admin/users', [
+        $response = createHttp($base, $adminJar, 'POST', '/ar/admin/users', [
             '_token'     => $adminToken,
             'first_name' => '  New   Member ',
             'last_name'  => ' Student ',
@@ -817,7 +817,7 @@ try {
         createExpect($audit[0]['metadata'] === null, 'create audit metadata is not null');
         createExpect($audit[1]['metadata'] === null, 'setup audit metadata is not null');
 
-        $detail = createHttp($base, $adminJar, 'GET', '/en/admin/users/' . $id . '/data');
+        $detail = createHttp($base, $adminJar, 'GET', '/ar/admin/users/' . $id . '/data');
         createExpect($detail['status'] === 200, 'detail status ' . $detail['status']);
         createExpectPrivate($detail, 'created detail');
         createNoLeak($detail['body'], 'created detail');
@@ -838,7 +838,7 @@ try {
         &$createdIds
     ): string {
         $email = $prefix . 'ignored@novavix.test';
-        $response = createHttp($base, $adminJar, 'POST', '/en/admin/users', [
+        $response = createHttp($base, $adminJar, 'POST', '/ar/admin/users', [
             '_token'     => $adminToken,
             'first_name' => 'Ignored',
             'last_name'  => 'Fields',
@@ -897,12 +897,12 @@ try {
         // Follow the browser flow: the page is opened without the fragment and
         // the script submits the token in the POST body.
         $jar  = createJar('phase3.http.create.', 'reset-flow');
-        $page = createHttp($base, $jar, 'GET', '/en/reset-password', null, ['Accept: text/html']);
+        $page = createHttp($base, $jar, 'GET', '/ar/reset-password', null, ['Accept: text/html']);
         createExpect($page['status'] === 200, 'reset page ' . $page['status']);
         createExpect(strpos($page['body'], $token) === false, 'reset page repeats the token without the fragment');
         $csrf = createTokenFromBody($page['body']);
 
-        $first = createHttp($base, $jar, 'POST', '/en/reset-password', [
+        $first = createHttp($base, $jar, 'POST', '/ar/reset-password', [
             '_token'                => $csrf,
             'token'                 => $token,
             'password'              => 'FreshPass12345',
@@ -911,7 +911,7 @@ try {
         createExpect($first['status'] === 302, 'first reset status ' . $first['status']);
         createExpect(PasswordReset::findValid($token) === null, 'setup token survived its first use');
 
-        $second = createHttp($base, $jar, 'POST', '/en/reset-password', [
+        $second = createHttp($base, $jar, 'POST', '/ar/reset-password', [
             '_token'                => $csrf,
             'token'                 => $token,
             'password'              => 'FreshPass12345',
@@ -932,7 +932,7 @@ try {
         &$tokens
     ): string {
         $email = $prefix . 'expired@novavix.test';
-        $response = $adminPost('/en/admin/users', [
+        $response = $adminPost('/ar/admin/users', [
             'first_name' => 'Expired',
             'last_name'  => 'Token',
             'email'      => $email,
@@ -1042,7 +1042,7 @@ try {
             createExpect(createLatestReset($row[0]) === $before, $row[1] . ' setup issued a token');
         }
 
-        $missing = createHttp($base, $adminJar, 'POST', '/en/admin/users/999999999/setup-link', [
+        $missing = createHttp($base, $adminJar, 'POST', '/ar/admin/users/999999999/setup-link', [
             '_token' => $adminToken,
         ]);
         createExpect($missing['status'] === 404, 'missing target status ' . $missing['status']);
@@ -1096,7 +1096,7 @@ try {
         $triggerNames[] = $createTrigger;
 
         $email = $prefix . 'rollback@novavix.test';
-        $response = createHttp($base, $adminJar, 'POST', '/en/admin/users', [
+        $response = createHttp($base, $adminJar, 'POST', '/ar/admin/users', [
             '_token'     => $adminToken,
             'first_name' => 'Rollback',
             'last_name'  => 'Create',
@@ -1234,18 +1234,18 @@ try {
         $adminToken,
         $ids
     ): string {
-        $list = createHttp($base, $adminJar, 'GET', '/en/admin/users', null, ['Accept: text/html']);
+        $list = createHttp($base, $adminJar, 'GET', '/ar/admin/users', null, ['Accept: text/html']);
         createExpect($list['status'] === 200, 'users list status ' . $list['status']);
 
-        $data = createHttp($base, $adminJar, 'GET', '/en/admin/users/data?page=1');
+        $data = createHttp($base, $adminJar, 'GET', '/ar/admin/users/data?page=1');
         createExpect($data['status'] === 200, 'users data status ' . $data['status']);
         $json = createJson($data, 'users data');
         createExpect(($json['ok'] ?? false) === true, 'users data ok');
 
-        $detail = createHttp($base, $adminJar, 'GET', '/en/admin/users/' . $ids['setupTarget'] . '/data');
+        $detail = createHttp($base, $adminJar, 'GET', '/ar/admin/users/' . $ids['setupTarget'] . '/data');
         createExpect($detail['status'] === 200, 'user detail status ' . $detail['status']);
 
-        $profile = createHttp($base, $adminJar, 'POST', '/en/admin/users/' . $ids['setupTarget'] . '/profile', [
+        $profile = createHttp($base, $adminJar, 'POST', '/ar/admin/users/' . $ids['setupTarget'] . '/profile', [
             '_token'     => $adminToken,
             'first_name' => 'Create',
             'last_name'  => 'SetupTarget',

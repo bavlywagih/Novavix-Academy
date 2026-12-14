@@ -113,11 +113,11 @@ function rsUser(string $role): array
 
 function rsLogin(string $base, string $jar, string $email): void
 {
-    $form = rsHttp($base, $jar, 'GET', '/en/login');
+    $form = rsHttp($base, $jar, 'GET', '/ar/login');
     rsExpect($form['status'] === 200, 'login page ' . $form['status']);
     rsExpect(preg_match('/name="_token" value="([a-f0-9]{64})"/', $form['body'], $match) === 1, 'login token missing');
 
-    $login = rsHttp($base, $jar, 'POST', '/en/login', [
+    $login = rsHttp($base, $jar, 'POST', '/ar/login', [
         '_token' => $match[1],
         'email' => $email,
         'password' => 'Password12345',
@@ -173,17 +173,17 @@ try {
         $routes = [
             '/' => [200, 301, 302],
             '/ar' => [200],
-            '/en' => [200],
+            '/ar' => [200],
             '/skeleton' => [200, 302],
             '/ar/login' => [200, 302],
-            '/en/register' => [200, 302],
+            '/ar/register' => [200, 302],
             '/ar/forgot-password' => [200],
             '/ar/reset-password' => [200],
             '/ar/courses' => [200],
-            '/en/courses' => [200],
+            '/ar/courses' => [200],
             '/ar/courses/data' => [200],
             '/ar/paths' => [200],
-            '/en/paths/data' => [200],
+            '/ar/paths/data' => [200],
             '/ar/account' => [302, 401],
             '/ar/student' => [302, 401],
             '/ar/admin' => [302, 401, 403],
@@ -201,7 +201,7 @@ try {
 
         if ($course !== null) {
             $routes['/ar/courses/' . $course['slug']] = [200];
-            $routes['/en/courses/' . $course['slug']] = [200];
+            $routes['/ar/courses/' . $course['slug']] = [200];
         }
 
         if ($course !== null && $lesson !== null) {
@@ -214,7 +214,7 @@ try {
         }
 
         if ($certificate !== null) {
-            $routes['/en/verify/' . rawurlencode((string) $certificate['verification_code'])] = [200, 404];
+            $routes['/ar/verify/' . rawurlencode((string) $certificate['verification_code'])] = [200, 404];
         }
 
         foreach ($routes as $route => $allowed) {
@@ -230,7 +230,7 @@ try {
 
         $routes = [
             '/ar/student' => [200],
-            '/en/student/courses' => [200],
+            '/ar/student/courses' => [200],
             '/ar/student/certificates' => [200],
             '/ar/student/profile' => [200],
             '/ar/student/orders' => $orders,
@@ -238,7 +238,7 @@ try {
             '/ar/student/orders/999999' => [403, 404],
             '/ar/admin' => [302, 401, 403],
             '/ar/code-lab' => [200],
-            '/en/code-lab/data' => [200],
+            '/ar/code-lab/data' => [200],
             '/ar/code-lab/preview' => [200],
             '/ar/code-lab/projects/999999' => [404],
             '/ar/code-lab/sql/tables' => [200, 503],
@@ -262,27 +262,30 @@ try {
 
         $routes = [
             '/ar/admin' => [200],
-            '/en/admin/users' => [200],
-            '/en/admin/users/data' => [200],
-            '/en/admin/courses' => [200],
-            '/en/admin/courses/data' => [200],
-            '/en/admin/course-categories' => [200],
-            '/en/admin/course-categories/data' => [200],
-            '/en/admin/learning-paths' => [200],
-            '/en/admin/learning-paths/data' => [200],
-            '/en/admin/certificates' => [200],
-            '/en/admin/certificates/data' => [200],
-            '/en/admin/orders' => $orders,
-            '/en/admin/orders/data' => $orders,
-            '/en/admin/payment-methods' => $payments,
-            '/en/admin/payment-methods/data' => $payments,
-            '/en/student' => [200],
+            '/ar/admin/users' => [200],
+            '/ar/admin/users/data' => [200],
+            '/ar/admin/courses' => [200],
+            '/ar/admin/courses/data' => [200],
+            '/ar/admin/course-categories' => [200],
+            '/ar/admin/course-categories/data' => [200],
+            '/ar/admin/learning-paths' => [200],
+            '/ar/admin/learning-paths/data' => [200],
+            '/ar/admin/certificates' => [200],
+            '/ar/admin/certificates/data' => [200],
+            '/ar/admin/orders' => $orders,
+            '/ar/admin/orders/data' => $orders,
+            '/ar/admin/payment-methods' => $payments,
+            '/ar/admin/payment-methods/data' => $payments,
+            '/ar/admin/commerce' => $orders,
+            '/ar/admin/coupons' => [200],
+            '/ar/admin/coupons/data' => [200],
+            '/ar/student' => [200],
         ];
 
         if ($course !== null) {
             $routes['/ar/admin/courses/' . (int) $course['id'] . '/content'] = [200];
             $routes['/ar/admin/courses/' . (int) $course['id'] . '/content/data'] = [200];
-            $routes['/en/admin/courses/' . (int) $course['id'] . '/data'] = [200];
+            $routes['/ar/admin/courses/' . (int) $course['id'] . '/data'] = [200];
             $routes['/ar/admin/learning-paths'] = [200];
         }
 
@@ -296,8 +299,8 @@ try {
     rsCheck('JSON endpoints answer with the documented envelope', function () use ($base, $adminJar, $guestJar) {
         foreach ([
             ['guest', $guestJar, '/ar/courses/data'],
-            ['admin', $adminJar, '/en/admin/users/data'],
-            ['admin', $adminJar, '/en/admin/courses/data'],
+            ['admin', $adminJar, '/ar/admin/users/data'],
+            ['admin', $adminJar, '/ar/admin/courses/data'],
         ] as $entry) {
             $response = rsHttp($base, $entry[1], 'GET', $entry[2], null, ['Accept: application/json']);
             rsExpect($response['status'] === 200, $entry[0] . ' ' . $entry[2] . ' status ' . $response['status']);

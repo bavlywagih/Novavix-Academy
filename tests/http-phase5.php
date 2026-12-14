@@ -156,14 +156,14 @@ function p5hLogin(string $base, string $jar, string $email, string $password): v
 {
     @unlink($jar);
 
-    $form = p5hHttp($base, $jar, 'GET', '/en/login', null, ['Accept: text/html']);
+    $form = p5hHttp($base, $jar, 'GET', '/ar/login', null, ['Accept: text/html']);
     p5hExpect($form['status'] === 200, 'login page ' . $form['status']);
 
     if (preg_match('/name="_token" value="([a-f0-9]{64})"/', $form['body'], $match) !== 1) {
         throw new RuntimeException('login CSRF token not found');
     }
 
-    $login = p5hHttp($base, $jar, 'POST', '/en/login', [
+    $login = p5hHttp($base, $jar, 'POST', '/ar/login', [
         '_token'   => $match[1],
         'email'    => $email,
         'password' => $password,
@@ -213,16 +213,16 @@ function p5hAudit(int $id, string $type): array
 function p5hAddLesson(int $courseId, int $seconds): void
 {
     DB::execute(
-        'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order) VALUES (?, ?, ?, ?)',
-        [$courseId, 'قسم', 'Section', 0]
+        'INSERT INTO nv_course_sections (course_id, title_ar, sort_order, created_by, updated_by) VALUES (?, ?, ?, NULL, NULL)',
+        [$courseId, 'قسم', 0]
     );
     $sectionId = DB::lastInsertId();
 
     DB::execute(
         'INSERT INTO nv_course_lessons
-            (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible)
-         VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [$courseId, $sectionId, 'درس', 'Lesson', 'text', $seconds, 1]
+            (course_id, section_id, title_ar, content_type, duration_seconds, is_visible, created_by, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)',
+        [$courseId, $sectionId, 'درس', 'text', $seconds, 1]
     );
 }
 
@@ -239,12 +239,9 @@ function p5hCourseForm(string $slug, array $overrides = []): array
 {
     return array_merge([
         'title_ar'       => 'كورس ' . $slug,
-        'title_en'       => 'Course ' . $slug,
         'slug'           => $slug,
         'summary_ar'     => 'ملخص',
-        'summary_en'     => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level'          => 'beginner',
         'duration'       => '3 hours',
         'price'          => '150',
@@ -304,11 +301,11 @@ try {
     // ------------------------------------------------- category admin access
 
     p5hCheck('a guest cannot open or query the category screen', function () use ($base, $guestJar) {
-        $page = p5hHttp($base, $guestJar, 'GET', '/en/admin/course-categories', null, ['Accept: text/html']);
+        $page = p5hHttp($base, $guestJar, 'GET', '/ar/admin/course-categories', null, ['Accept: text/html']);
         p5hExpect($page['status'] === 302, 'guest page status ' . $page['status']);
         p5hExpect(stripos(p5hHeader($page, 'location'), 'login') !== false, 'guest should be sent to login');
 
-        $data = p5hHttp($base, $guestJar, 'GET', '/en/admin/course-categories/data');
+        $data = p5hHttp($base, $guestJar, 'GET', '/ar/admin/course-categories/data');
         p5hExpect($data['status'] === 401, 'guest data status ' . $data['status']);
         $json = p5hJson($data, 'guest category data');
         p5hExpect(($json['error']['code'] ?? null) === 'unauthenticated', 'guest data error code');
@@ -318,10 +315,10 @@ try {
 
     p5hCheck('a student and an instructor are denied the category screen', function () use ($base, $studentJar, $instructorJar) {
         foreach ([$studentJar, $instructorJar] as $jar) {
-            $page = p5hHttp($base, $jar, 'GET', '/en/admin/course-categories', null, ['Accept: text/html']);
+            $page = p5hHttp($base, $jar, 'GET', '/ar/admin/course-categories', null, ['Accept: text/html']);
             p5hExpect($page['status'] === 403, 'denied page status ' . $page['status']);
 
-            $data = p5hHttp($base, $jar, 'GET', '/en/admin/course-categories/data');
+            $data = p5hHttp($base, $jar, 'GET', '/ar/admin/course-categories/data');
             p5hExpect($data['status'] === 403, 'denied data status ' . $data['status']);
         }
 
@@ -329,13 +326,13 @@ try {
     });
 
     p5hCheck('the admin category page renders the table, dialog, nav link and token', function () use ($base, $adminJar, &$adminToken) {
-        $response = p5hHttp($base, $adminJar, 'GET', '/en/admin/course-categories', null, ['Accept: text/html']);
+        $response = p5hHttp($base, $adminJar, 'GET', '/ar/admin/course-categories', null, ['Accept: text/html']);
         p5hExpect($response['status'] === 200, 'category page status ' . $response['status']);
         p5hExpect(str_contains($response['body'], 'id="admin-category-dialog"'), 'dialog missing');
         p5hExpect(str_contains($response['body'], 'id="admin-category-create-open"'), 'create button missing');
         p5hExpect(str_contains($response['body'], 'data-can-manage="1"'), 'manage flag missing');
-        p5hExpect(str_contains($response['body'], 'data-endpoint="' . $base . '/en/admin/course-categories/data"'), 'data endpoint mismatch');
-        p5hExpect(str_contains($response['body'], 'href="' . $base . '/en/admin/course-categories"'), 'subnav link missing');
+        p5hExpect(str_contains($response['body'], 'data-endpoint="' . $base . '/ar/admin/course-categories/data"'), 'data endpoint mismatch');
+        p5hExpect(str_contains($response['body'], 'href="' . $base . '/ar/admin/course-categories"'), 'subnav link missing');
         p5hExpectPrivate($response, 'category page');
 
         $adminToken = p5hTokenFromPage($response['body']);
@@ -345,7 +342,7 @@ try {
     });
 
     p5hCheck('the category list endpoint returns items with private headers', function () use ($base, $adminJar) {
-        $response = p5hHttp($base, $adminJar, 'GET', '/en/admin/course-categories/data');
+        $response = p5hHttp($base, $adminJar, 'GET', '/ar/admin/course-categories/data');
         p5hExpect($response['status'] === 200, 'category data status ' . $response['status']);
         p5hExpectPrivate($response, 'category data');
 
@@ -358,7 +355,7 @@ try {
     // --------------------------------------------------------- category writes
 
     p5hCheck('a category write without a CSRF token is rejected', function () use ($base, $adminJar, $slugBase) {
-        $response = p5hHttp($base, $adminJar, 'POST', '/en/admin/course-categories', [
+        $response = p5hHttp($base, $adminJar, 'POST', '/ar/admin/course-categories', [
             'title_ar' => 'مرفوض',
             'slug'     => $slugBase . 'notoken',
         ]);
@@ -371,7 +368,7 @@ try {
     });
 
     p5hCheck('category validation returns field errors for a missing title and bad slug', function () use ($base, $adminJar, $adminToken, $slugBase) {
-        $missing = p5hHttp($base, $adminJar, 'POST', '/en/admin/course-categories', [
+        $missing = p5hHttp($base, $adminJar, 'POST', '/ar/admin/course-categories', [
             '_token' => $adminToken,
             'slug'   => $slugBase . 'missing',
             'icon'   => 'code',
@@ -381,7 +378,7 @@ try {
         p5hExpect(($json['error']['code'] ?? null) === 'validation', 'missing title error code');
         p5hExpect(isset($json['error']['fields']['title_ar']) && is_string($json['error']['fields']['title_ar']), 'title_ar field error');
 
-        $bad = p5hHttp($base, $adminJar, 'POST', '/en/admin/course-categories', [
+        $bad = p5hHttp($base, $adminJar, 'POST', '/ar/admin/course-categories', [
             '_token'   => $adminToken,
             'title_ar' => 'تصنيف',
             'slug'     => 'Not A Slug',
@@ -395,13 +392,11 @@ try {
     });
 
     p5hCheck('an admin creates a category, which is stored and audited', function () use ($base, $adminJar, $adminToken, $slugBase, $token, &$categoryId) {
-        $response = p5hHttp($base, $adminJar, 'POST', '/en/admin/course-categories', [
+        $response = p5hHttp($base, $adminJar, 'POST', '/ar/admin/course-categories', [
             '_token'         => $adminToken,
             'title_ar'       => 'تصنيف ' . $token,
-            'title_en'       => 'Category ' . $token,
             'slug'           => $slugBase . 'main',
             'description_ar' => 'وصف',
-            'description_en' => 'Description',
             'icon'           => 'chart',
             'sort_order'     => '15',
             'is_active'      => '1',
@@ -426,7 +421,7 @@ try {
     });
 
     p5hCheck('a duplicate category slug is rejected with a field error', function () use ($base, $adminJar, $adminToken, $slugBase) {
-        $response = p5hHttp($base, $adminJar, 'POST', '/en/admin/course-categories', [
+        $response = p5hHttp($base, $adminJar, 'POST', '/ar/admin/course-categories', [
             '_token'   => $adminToken,
             'title_ar' => 'مكرر',
             'slug'     => $slugBase . 'main',
@@ -444,27 +439,25 @@ try {
         $payload = [
             '_token'         => $adminToken,
             'title_ar'       => 'تصنيف ' . $token,
-            'title_en'       => 'Category ' . $token,
             'slug'           => $slugBase . 'main',
             'description_ar' => 'وصف',
-            'description_en' => 'Description',
             'icon'           => 'chart',
             'sort_order'     => '15',
             'is_active'      => '1',
         ];
 
-        $noop = p5hHttp($base, $adminJar, 'POST', '/en/admin/course-categories/' . $categoryId, $payload);
+        $noop = p5hHttp($base, $adminJar, 'POST', '/ar/admin/course-categories/' . $categoryId, $payload);
         p5hExpect($noop['status'] === 200, 'noop status ' . $noop['status']);
         $jsonNoop = p5hJson($noop, 'noop category');
         p5hExpect(($jsonNoop['data']['changed'] ?? null) === false, 'noop must report changed false');
         p5hExpect(count(p5hAudit($categoryId, 'course_category')) === 1, 'noop wrote an audit row');
 
-        $payload['title_en'] = 'Renamed ' . $token;
-        $changed = p5hHttp($base, $adminJar, 'POST', '/en/admin/course-categories/' . $categoryId, $payload);
+        $payload['title_ar'] = 'محدث ' . $token;
+        $changed = p5hHttp($base, $adminJar, 'POST', '/ar/admin/course-categories/' . $categoryId, $payload);
         p5hExpect($changed['status'] === 200, 'update status ' . $changed['status']);
         $jsonChanged = p5hJson($changed, 'update category');
         p5hExpect(($jsonChanged['data']['changed'] ?? null) === true, 'update must report changed true');
-        p5hExpect((string) DB::scalar('SELECT title_en FROM nv_course_categories WHERE id = ?', [$categoryId]) === 'Renamed ' . $token, 'title not updated');
+        p5hExpect((string) DB::scalar('SELECT title_ar FROM nv_course_categories WHERE id = ?', [$categoryId]) === 'محدث ' . $token, 'title not updated');
         p5hExpect(count(p5hAudit($categoryId, 'course_category')) === 2, 'update audit row missing');
 
         return 'ok';
@@ -473,7 +466,7 @@ try {
     // ------------------------------------------------------------ course form
 
     p5hCheck('the course form exposes the featured flag and the category multi-select', function () use ($base, $adminJar, $categoryId, $slugBase) {
-        $response = p5hHttp($base, $adminJar, 'GET', '/en/admin/courses', null, ['Accept: text/html']);
+        $response = p5hHttp($base, $adminJar, 'GET', '/ar/admin/courses', null, ['Accept: text/html']);
         p5hExpect($response['status'] === 200, 'course page status ' . $response['status']);
         p5hExpect(str_contains($response['body'], 'name="is_featured"'), 'featured field missing');
         p5hExpect(str_contains($response['body'], 'name="category_ids[]"'), 'category multi-select missing');
@@ -484,7 +477,7 @@ try {
 
     $createCourse = static function (string $slug, array $overrides) use ($base, $adminJar, &$adminToken) {
         $payload = p5hCourseForm($slug, $overrides);
-        $response = p5hHttp($base, $adminJar, 'POST', '/en/admin/courses', $payload + ['_token' => $adminToken]);
+        $response = p5hHttp($base, $adminJar, 'POST', '/ar/admin/courses', $payload + ['_token' => $adminToken]);
         p5hExpect($response['status'] === 201, 'course create ' . $slug . ' status ' . $response['status']);
         $json = p5hJson($response, 'create course');
         p5hExpect(($json['ok'] ?? null) === true, 'course create not ok');
@@ -495,9 +488,7 @@ try {
     p5hCheck('an admin creates a featured free course in the new category', function () use ($createCourse, $categoryId, $slugBase, $token, &$courseIds) {
         $id = $createCourse($slugBase . 'alpha', [
             'title_ar'     => 'ألفا ' . $token,
-            'title_en'     => 'Alpha ' . $token,
             'summary_ar'   => 'ملخص ألفا',
-            'summary_en'   => 'Alpha summary',
             'is_free'      => '1',
             'is_featured'  => '1',
             'sort_order'   => '1',
@@ -518,7 +509,6 @@ try {
     p5hCheck('an admin creates a paid medium course without categories', function () use ($createCourse, $slugBase, $token, &$courseIds) {
         $id = $createCourse($slugBase . 'beta', [
             'title_ar'     => 'بيتا ' . $token,
-            'title_en'     => 'Beta ' . $token,
             'level'        => 'intermediate',
             'price'        => '400',
             'sort_order'   => '20',
@@ -534,7 +524,6 @@ try {
     p5hCheck('a draft fixture stays invisible to the public pages', function () use ($createCourse, $slugBase, $token, &$draftId) {
         $draftId = $createCourse($slugBase . 'draft', [
             'title_ar'    => 'مسودة ' . $token,
-            'title_en'    => 'Draft ' . $token,
             'is_featured' => '1',
             'is_free'     => '1',
             'status'      => 'draft',
@@ -546,7 +535,7 @@ try {
     // ------------------------------------------------------------- homepage
 
     p5hCheck('the homepage shows stats, categories and every rail without drafts', function () use ($base, $guestJar, $token, $slugBase, $draftId) {
-        $response = p5hHttp($base, $guestJar, 'GET', '/en', null, ['Accept: text/html']);
+        $response = p5hHttp($base, $guestJar, 'GET', '/ar', null, ['Accept: text/html']);
         p5hExpect($response['status'] === 200, 'home status ' . $response['status']);
         p5hNoLeak($response['body'], 'home');
 
@@ -554,10 +543,10 @@ try {
             p5hExpect(str_contains($response['body'], $marker), 'missing ' . $marker);
         }
 
-        p5hExpect(str_contains($response['body'], 'Programming &amp; Web Development'), 'seeded English category missing');
-        p5hExpect(str_contains($response['body'], 'Alpha ' . $token), 'featured alpha missing');
-        p5hExpect(str_contains($response['body'], 'Beta ' . $token), 'beta missing');
-        p5hExpect(!str_contains($response['body'], 'Draft ' . $token), 'draft title leaked');
+        p5hExpect(str_contains($response['body'], 'البرمجة وتطوير الويب'), 'seeded English category missing');
+        p5hExpect(str_contains($response['body'], 'ألفا ' . $token), 'featured alpha missing');
+        p5hExpect(str_contains($response['body'], 'بيتا ' . $token), 'beta missing');
+        p5hExpect(!str_contains($response['body'], 'مسودة ' . $token), 'draft title leaked');
         p5hExpect(str_contains($response['body'], '?category=' . $slugBase . 'main'), 'category filter link missing');
 
         $published = p5hPublishedCount();
@@ -578,30 +567,30 @@ try {
     // -------------------------------------------------------------- catalogue
 
     p5hCheck('the catalogue search returns only published matches', function () use ($base, $guestJar, $token) {
-        $response = p5hHttp($base, $guestJar, 'GET', '/en/courses?q=' . urlencode($token), null, ['Accept: text/html']);
+        $response = p5hHttp($base, $guestJar, 'GET', '/ar/courses?q=' . urlencode($token), null, ['Accept: text/html']);
         p5hExpect($response['status'] === 200, 'catalogue status ' . $response['status']);
-        p5hExpect(str_contains($response['body'], 'Alpha ' . $token), 'alpha missing');
-        p5hExpect(str_contains($response['body'], 'Beta ' . $token), 'beta missing');
-        p5hExpect(!str_contains($response['body'], 'Draft ' . $token), 'draft leaked');
+        p5hExpect(str_contains($response['body'], 'ألفا ' . $token), 'alpha missing');
+        p5hExpect(str_contains($response['body'], 'بيتا ' . $token), 'beta missing');
+        p5hExpect(!str_contains($response['body'], 'مسودة ' . $token), 'draft leaked');
         p5hExpect(str_contains($response['body'], 'value="' . $token . '"'), 'search value not preserved');
 
         return 'ok';
     });
 
     p5hCheck('category, price and duration filters narrow the HTML page', function () use ($base, $guestJar, $token, $slugBase) {
-        $alpha = 'Alpha ' . $token;
-        $beta  = 'Beta ' . $token;
+        $alpha = 'ألفا ' . $token;
+        $beta  = 'بيتا ' . $token;
 
-        $category = p5hHttp($base, $guestJar, 'GET', '/en/courses?category=' . urlencode($slugBase . 'main'), null, ['Accept: text/html']);
+        $category = p5hHttp($base, $guestJar, 'GET', '/ar/courses?category=' . urlencode($slugBase . 'main'), null, ['Accept: text/html']);
         p5hExpect(str_contains($category['body'], $alpha), 'category page misses alpha');
         p5hExpect(!str_contains($category['body'], $beta), 'category page leaks beta');
         p5hExpect(str_contains($category['body'], 'value="' . $slugBase . 'main" selected'), 'category select not preserved');
 
-        $free = p5hHttp($base, $guestJar, 'GET', '/en/courses?price=free', null, ['Accept: text/html']);
+        $free = p5hHttp($base, $guestJar, 'GET', '/ar/courses?price=free', null, ['Accept: text/html']);
         p5hExpect(str_contains($free['body'], $alpha), 'free page misses alpha');
         p5hExpect(!str_contains($free['body'], $beta), 'free page leaks beta');
 
-        $medium = p5hHttp($base, $guestJar, 'GET', '/en/courses?duration=medium', null, ['Accept: text/html']);
+        $medium = p5hHttp($base, $guestJar, 'GET', '/ar/courses?duration=medium', null, ['Accept: text/html']);
         p5hExpect(str_contains($medium['body'], $beta), 'medium page misses beta');
         p5hExpect(!str_contains($medium['body'], $alpha), 'medium page leaks alpha');
 
@@ -609,9 +598,9 @@ try {
     });
 
     p5hCheck('sorting by views orders the visible cards by their counter', function () use ($base, $guestJar, $token) {
-        $response = p5hHttp($base, $guestJar, 'GET', '/en/courses?sort=views&q=' . urlencode($token), null, ['Accept: text/html']);
-        $alpha = strpos($response['body'], 'Alpha ' . $token);
-        $beta  = strpos($response['body'], 'Beta ' . $token);
+        $response = p5hHttp($base, $guestJar, 'GET', '/ar/courses?sort=views&q=' . urlencode($token), null, ['Accept: text/html']);
+        $alpha = strpos($response['body'], 'ألفا ' . $token);
+        $beta  = strpos($response['body'], 'بيتا ' . $token);
 
         p5hExpect($alpha !== false && $beta !== false, 'cards missing');
         p5hExpect($alpha < $beta, 'alpha (10 views) must precede beta (3 views)');
@@ -621,7 +610,7 @@ try {
     });
 
     p5hCheck('the catalogue JSON mirrors the filters with private headers', function () use ($base, $guestJar, $token) {
-        $response = p5hHttp($base, $guestJar, 'GET', '/en/courses/data?q=' . urlencode($token));
+        $response = p5hHttp($base, $guestJar, 'GET', '/ar/courses/data?q=' . urlencode($token));
         p5hExpect($response['status'] === 200, 'json status ' . $response['status']);
         p5hExpectPrivate($response, 'catalogue json');
         p5hNoLeak($response['body'], 'catalogue json');
@@ -629,9 +618,9 @@ try {
         $json = p5hJson($response, 'catalogue json');
         p5hExpect(($json['ok'] ?? null) === true, 'json ok');
         p5hExpect(count($json['data']['items'] ?? []) === 2, 'json item count ' . count($json['data']['items'] ?? []));
-        p5hExpect(str_contains((string) ($json['data']['html'] ?? ''), 'Alpha ' . $token), 'json html missing alpha');
+        p5hExpect(str_contains((string) ($json['data']['html'] ?? ''), 'ألفا ' . $token), 'json html missing alpha');
 
-        $invalid = p5hHttp($base, $guestJar, 'GET', '/en/courses/data?category=Not_A_Slug');
+        $invalid = p5hHttp($base, $guestJar, 'GET', '/ar/courses/data?category=Not_A_Slug');
         $jsonInvalid = p5hJson($invalid, 'invalid category json');
         p5hExpect(($jsonInvalid['data']['items'] ?? null) === [] && (int) ($jsonInvalid['data']['pagination']['total'] ?? -1) === 0, 'invalid category must be empty');
 
@@ -641,7 +630,7 @@ try {
     // ---------------------------------------------------------------- detail
 
     p5hCheck('course details expose lessons, total time, views, featured badge and chips', function () use ($base, $guestJar, $slugBase, $token) {
-        $response = p5hHttp($base, $guestJar, 'GET', '/en/courses/' . $slugBase . 'alpha', null, ['Accept: text/html']);
+        $response = p5hHttp($base, $guestJar, 'GET', '/ar/courses/' . $slugBase . 'alpha', null, ['Accept: text/html']);
         p5hExpect($response['status'] === 200, 'detail status ' . $response['status']);
         p5hExpect(str_contains($response['body'], 'course-featured-badge'), 'featured badge missing');
         p5hExpect(str_contains($response['body'], 'course-chip'), 'category chip missing');
@@ -654,16 +643,16 @@ try {
     p5hCheck('a view is counted once per session and again from a new session', function () use ($base, $guestJar, $secondGuestJar, $slugBase, $courseIds) {
         $id = $courseIds[1];
 
-        $first = p5hHttp($base, $guestJar, 'GET', '/en/courses/' . $slugBase . 'beta', null, ['Accept: text/html']);
+        $first = p5hHttp($base, $guestJar, 'GET', '/ar/courses/' . $slugBase . 'beta', null, ['Accept: text/html']);
         p5hExpect($first['status'] === 200, 'first visit status');
         $afterFirst = (int) DB::scalar('SELECT views_count FROM nv_courses WHERE id = ?', [$id]);
         p5hExpect($afterFirst === 4, 'expected 4 after first visit, got ' . $afterFirst);
 
-        $second = p5hHttp($base, $guestJar, 'GET', '/en/courses/' . $slugBase . 'beta', null, ['Accept: text/html']);
+        $second = p5hHttp($base, $guestJar, 'GET', '/ar/courses/' . $slugBase . 'beta', null, ['Accept: text/html']);
         p5hExpect((int) DB::scalar('SELECT views_count FROM nv_courses WHERE id = ?', [$id]) === 4, 'same session inflated the counter');
         p5hExpect(str_contains($second['body'], '<strong>4</strong>'), 'rendered counter missing');
 
-        p5hHttp($base, $secondGuestJar, 'GET', '/en/courses/' . $slugBase . 'beta', null, ['Accept: text/html']);
+        p5hHttp($base, $secondGuestJar, 'GET', '/ar/courses/' . $slugBase . 'beta', null, ['Accept: text/html']);
         p5hExpect((int) DB::scalar('SELECT views_count FROM nv_courses WHERE id = ?', [$id]) === 5, 'new session was not counted');
 
         return 'ok';
@@ -672,7 +661,7 @@ try {
     // ------------------------------------------------------- delete category
 
     p5hCheck('deleting the category removes its course links and audit trail entry', function () use ($base, $adminJar, $adminToken, $categoryId, $courseIds) {
-        $response = p5hHttp($base, $adminJar, 'POST', '/en/admin/course-categories/' . $categoryId . '/delete', [
+        $response = p5hHttp($base, $adminJar, 'POST', '/ar/admin/course-categories/' . $categoryId . '/delete', [
             '_token' => $adminToken,
         ]);
         p5hExpect($response['status'] === 200, 'delete status ' . $response['status']);

@@ -101,12 +101,9 @@ function p6CourseInput(string $slug, array $overrides = []): array
 {
     return array_merge([
         'title_ar'       => 'كورس ' . $slug,
-        'title_en'       => 'Course ' . $slug,
         'slug'           => $slug,
         'summary_ar'     => 'ملخص',
-        'summary_en'     => 'Summary',
         'description_ar' => 'وصف',
-        'description_en' => 'Description',
         'level'          => 'beginner',
         'duration'       => '3 hours',
         'price'          => '0',
@@ -127,12 +124,9 @@ function p6PathInput(string $slug, array $overrides = []): array
 {
     return array_merge([
         'title_ar'           => 'مسار ' . $slug,
-        'title_en'           => 'Path ' . $slug,
         'slug'               => $slug,
         'summary_ar'         => 'ملخص المسار',
-        'summary_en'         => 'Path summary',
         'description_ar'     => 'وصف المسار',
-        'description_en'     => 'Path description',
         'level'              => 'beginner',
         'estimated_duration' => '',
         'category_id'        => '',
@@ -149,9 +143,9 @@ function p6AddLesson(int $courseId, int $seconds, bool $visible): void
 
     if ($sectionId === 0) {
         DB::execute(
-            'INSERT INTO nv_course_sections (course_id, title_ar, title_en, sort_order)
-             VALUES (?, ?, ?, ?)',
-            [$courseId, 'القسم', 'Section', 0]
+            'INSERT INTO nv_course_sections (course_id, title_ar, sort_order)
+             VALUES (?, ?, ?)',
+            [$courseId, 'القسم', 0]
         );
         $sectionId = DB::lastInsertId();
         $cache[$courseId] = $sectionId;
@@ -159,9 +153,9 @@ function p6AddLesson(int $courseId, int $seconds, bool $visible): void
 
     DB::execute(
         'INSERT INTO nv_course_lessons
-            (course_id, section_id, title_ar, title_en, content_type, duration_seconds, is_visible)
-         VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [$courseId, $sectionId, 'الدرس', 'Lesson', 'text', $seconds, $visible ? 1 : 0]
+            (course_id, section_id, title_ar, content_type, duration_seconds, is_visible)
+         VALUES (?, ?, ?, ?, ?, ?)',
+        [$courseId, $sectionId, 'الدرس', 'text', $seconds, $visible ? 1 : 0]
     );
 }
 
@@ -214,9 +208,7 @@ try {
         $result = AdminCourseCategories::create($_SESSION['auth_user_id'], [
             'slug'           => $slug,
             'title_ar'       => 'تصنيف ' . $slug,
-            'title_en'       => $titleEn,
             'description_ar' => '',
-            'description_en' => '',
             'icon'           => 'code',
             'sort_order'     => (string) $sort,
             'is_active'      => $active ? '1' : '',
@@ -240,29 +232,24 @@ try {
 
     $c1 = $createCourse($slugBase . 'c1', [
         'title_ar' => 'دورة ألفا ' . $token,
-        'title_en' => 'Zephyr Alpha ' . $token,
         'level'    => 'beginner',
         'status'   => 'published',
     ]);
     $c2 = $createCourse($slugBase . 'c2', [
         'title_ar' => 'دورة بيتا ' . $token,
-        'title_en' => 'Zephyr Beta ' . $token,
         'level'    => 'advanced',
         'status'   => 'published',
     ]);
     $c3 = $createCourse($slugBase . 'c3', [
         'title_ar' => 'دورة جاما ' . $token,
-        'title_en' => 'Zephyr Gamma ' . $token,
         'status'   => 'published',
     ]);
     $cDraft = $createCourse($slugBase . 'cdraft', [
         'title_ar' => 'مسودة ' . $token,
-        'title_en' => 'Zephyr Draft ' . $token,
         'status'   => 'draft',
     ]);
     $cArchived = $createCourse($slugBase . 'carch', [
         'title_ar' => 'مؤرشف ' . $token,
-        'title_en' => 'Zephyr Archived ' . $token,
         'status'   => 'archived',
     ]);
 
@@ -312,11 +299,8 @@ try {
     p6Check('creating paths stores editorial fields, localized labels and audit', function () use ($slugBase, $token, $marker, $descMark, $catA, $catB, $c3, &$pathA, &$pathB) {
         $result = AdminLearningPaths::create($_SESSION['auth_user_id'], p6PathInput($slugBase . 'a', [
             'title_ar'           => 'أساسيات الويب ' . $token,
-            'title_en'           => 'Web Foundations ' . $token,
             'summary_ar'         => 'ملخص المسار',
-            'summary_en'         => 'Path summary',
             'description_ar'     => 'وصف ' . $descMark . ' تفصيلي',
-            'description_en'     => 'Detailed ' . $token . ' description',
             'level'              => 'intermediate',
             'category_id'        => (string) $catA,
             'sort_order'         => '10',
@@ -345,15 +329,9 @@ try {
         $meta = json_decode((string) $audit[0]['metadata'], true);
         p6Expect(is_array($meta) && in_array('title_ar', $meta['fields'] ?? [], true), 'create audit fields');
 
-        Locale::set('en');
-        $foundEn = AdminLearningPaths::find($_SESSION['auth_user_id'], $pathA);
-        p6Expect($foundEn['path']['title'] === 'Web Foundations ' . $token, 'localized en title');
-        Locale::set('ar');
-
         $resultB = AdminLearningPaths::create($_SESSION['auth_user_id'], p6PathInput($slugBase . 'b', [
             'title_ar'           => 'مسارات المبتدئين ' . $token,
-            'title_en'           => 'Beginner Tracks ' . $token,
-            'summary_en'         => 'Summary ' . $marker . ' entry point',
+            'summary_ar'         => 'ملخص ' . $marker,
             'estimated_duration' => '6 أسابيع',
             'category_id'        => (string) $catB,
             'sort_order'         => '5',
@@ -374,7 +352,6 @@ try {
         $found = AdminLearningPaths::find($_SESSION['auth_user_id'], $pathA);
         $input = p6PathInput($slugBase . 'b', [
             'title_ar'    => $found['path']['title_ar'],
-            'title_en'    => $found['path']['title_en'],
             'category_id' => (string) $found['path']['category_id'],
             'level'       => $found['path']['level'],
             'status'      => $found['path']['status'],
@@ -399,11 +376,8 @@ try {
 
         $input = p6PathInput($slugBase . 'a', [
             'title_ar'      => 'أساسيات الويب ' . $token,
-            'title_en'      => 'Web Foundations ' . $token,
             'summary_ar'    => 'ملخص المسار',
-            'summary_en'    => 'Path summary',
             'description_ar'=> 'وصف ' . $descMark . ' تفصيلي',
-            'description_en'=> 'Detailed ' . $token . ' description',
             'level'         => 'intermediate',
             'sort_order'    => '10',
             'status'        => 'published',
@@ -415,19 +389,19 @@ try {
         p6Expect(($noop['changed'] ?? null) === false, 'identical update reported a change');
         p6Expect(count(p6Audit($pathA)) === $before, 'no-op update wrote an audit row');
 
-        $input['summary_en'] = 'Updated summary ' . $token;
+        $input['summary_ar'] = 'ملخص محدث ' . $token;
         $changed = AdminLearningPaths::update($_SESSION['auth_user_id'], $pathA, $input);
         p6ExpectOk($changed, 'changed update');
         p6Expect(($changed['changed'] ?? null) === true, 'changed update reported no change');
         p6Expect(
-            (string) DB::scalar('SELECT summary_en FROM nv_learning_paths WHERE id = ?', [$pathA]) === 'Updated summary ' . $token,
+            (string) DB::scalar('SELECT summary_ar FROM nv_learning_paths WHERE id = ?', [$pathA]) === 'ملخص محدث ' . $token,
             'summary not stored'
         );
 
         $rows = p6Audit($pathA);
         p6Expect(count($rows) === $before + 1, 'update audit rows ' . count($rows));
         $meta = json_decode((string) end($rows)['metadata'], true);
-        p6Expect(is_array($meta) && in_array('summary_en', $meta['fields'], true), 'update audit fields missing summary_en');
+        p6Expect(is_array($meta) && in_array('summary_ar', $meta['fields'], true), 'update audit fields missing summary_ar');
 
         return 'ok';
     });
@@ -513,7 +487,7 @@ try {
         p6Expect(!in_array($c1, $availableIds, true) && !in_array($c2, $availableIds, true), 'linked courses leaked into available');
         p6Expect(!in_array($cDraft, $availableIds, true) && !in_array($cArchived, $availableIds, true), 'unpublished leaked into available');
 
-        $search = AdminLearningPaths::manage($_SESSION['auth_user_id'], $pathA, 'Gamma');
+        $search = AdminLearningPaths::manage($_SESSION['auth_user_id'], $pathA, 'جاما');
         $searchIds = array_map(static fn (array $row): int => (int) $row['id'], $search['available']);
         p6Expect($searchIds === [$c3], 'available search ' . implode(',', $searchIds));
 
@@ -561,7 +535,6 @@ try {
 
     p6Check('public visibility hides draft, archived, empty and draft-only paths', function () use ($slugBase, $token, $pathA, $pathB, &$pathDraft, &$pathArchived, &$pathEmpty, &$pathOnlyDraft, $c1, $cDraft) {
         $resultDraft = AdminLearningPaths::create($_SESSION['auth_user_id'], p6PathInput($slugBase . 'draft', [
-            'title_en' => 'Hidden draft ' . $token,
             'status'   => 'draft',
             'sort_order' => '1',
         ]));
@@ -570,21 +543,18 @@ try {
         p6ExpectOk(AdminLearningPaths::addCourses($_SESSION['auth_user_id'], $pathDraft, [$c1]), 'link draft path');
 
         $resultArchived = AdminLearningPaths::create($_SESSION['auth_user_id'], p6PathInput($slugBase . 'arch', [
-            'title_en' => 'Archived path ' . $token,
             'status'   => 'archived',
         ]));
         p6ExpectOk($resultArchived, 'create archived path');
         $pathArchived = (int) $resultArchived['id'];
 
         $resultEmpty = AdminLearningPaths::create($_SESSION['auth_user_id'], p6PathInput($slugBase . 'empty', [
-            'title_en' => 'Empty path ' . $token,
             'status'   => 'published',
         ]));
         p6ExpectOk($resultEmpty, 'create empty path');
         $pathEmpty = (int) $resultEmpty['id'];
 
         $resultOnlyDraft = AdminLearningPaths::create($_SESSION['auth_user_id'], p6PathInput($slugBase . 'only-draft', [
-            'title_en' => 'Draft only ' . $token,
             'status'   => 'published',
         ]));
         p6ExpectOk($resultOnlyDraft, 'create draft-only path');

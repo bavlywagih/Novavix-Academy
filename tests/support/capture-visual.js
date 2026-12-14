@@ -141,7 +141,7 @@ class Session {
 
   async login(persona) {
     const account = fixtures[persona];
-    await this.navigate('/en/login');
+    await this.navigate('/ar/login');
     await this.waitFor("document.querySelector('form.auth-form') !== null");
     await this.evaluate(`(function(){
       document.querySelector('[name=email]').value = ${JSON.stringify(account.email)};
@@ -291,9 +291,9 @@ async function main() {
       await capture(s, 'home-ar-' + width + '-dark', width, 'dark');
     }
 
-    await s.navigate('/en');
+    await s.navigate('/ar');
     await capture(s, 'home-en-1440-dark', 1440, 'dark');
-    await s.navigate('/en');
+    await s.navigate('/ar');
     await capture(s, 'home-en-390-dark', 390, 'dark');
     await s.navigate('/ar');
     await capture(s, 'home-ar-390-light', 390, 'light');
@@ -303,9 +303,9 @@ async function main() {
     await capture(s, 'course-ar-1440-dark', 1440, 'dark');
     await s.navigate(course);
     await capture(s, 'course-ar-390-dark', 390, 'dark');
-    await s.navigate('/en/courses/visual-web-foundations');
+    await s.navigate('/ar/courses/visual-web-foundations');
     await capture(s, 'course-en-1440-dark', 1440, 'dark');
-    await s.navigate('/en/courses/visual-web-foundations');
+    await s.navigate('/ar/courses/visual-web-foundations');
     await capture(s, 'course-en-390-dark', 390, 'dark');
 
     const freeLesson = '/ar/courses/visual-web-foundations/lesson/' + fixtures.lesson1;
@@ -313,7 +313,7 @@ async function main() {
     await capture(s, 'lesson-free-ar-1440-dark', 1440, 'dark');
     await s.navigate(freeLesson);
     await capture(s, 'lesson-free-ar-390-dark', 390, 'dark');
-    await s.navigate('/en/courses/visual-web-foundations/lesson/' + fixtures.lesson1);
+    await s.navigate('/ar/courses/visual-web-foundations/lesson/' + fixtures.lesson1);
     await capture(s, 'lesson-free-en-1440-dark', 1440, 'dark');
     await s.navigate(freeLesson);
     await capture(s, 'lesson-free-ar-390-light', 390, 'light');
@@ -332,7 +332,7 @@ async function main() {
     await capture(s, 'dashboard-ar-1440-dark', 1440, 'dark');
     await s.navigate('/ar/student');
     await capture(s, 'dashboard-ar-390-dark', 390, 'dark');
-    await s.navigate('/en/student');
+    await s.navigate('/ar/student');
     await capture(s, 'dashboard-en-1440-dark', 1440, 'dark');
     await s.navigate('/ar/student');
     await capture(s, 'dashboard-ar-390-light', 390, 'light');
@@ -352,7 +352,7 @@ async function main() {
     await capture(s, 'orders-ar-1440-dark', 1440, 'dark');
     await s.navigate('/ar/student/orders');
     await capture(s, 'orders-ar-390-dark', 390, 'dark');
-    await s.navigate('/en/student/orders');
+    await s.navigate('/ar/student/orders');
     await capture(s, 'orders-en-390-dark', 390, 'dark');
     await s.navigate('/ar/student/orders/' + fixtures.order);
     await capture(s, 'order-detail-ar-1440-dark', 1440, 'dark');
@@ -377,7 +377,7 @@ async function main() {
     await capture(s, 'code-lab-ar-1440-dark', 1440, 'dark');
     await s.navigate('/ar/code-lab');
     await capture(s, 'code-lab-ar-390-dark', 390, 'dark');
-    await s.navigate('/en/code-lab');
+    await s.navigate('/ar/code-lab');
     await capture(s, 'code-lab-en-1440-dark', 1440, 'dark');
     await s.navigate('/ar/code-lab');
     await capture(s, 'code-lab-ar-390-light', 390, 'light');
@@ -395,7 +395,7 @@ async function main() {
     await s.navigate('/ar/admin');
     await capture(s, 'admin-home-ar-1440-dark', 1440, 'dark');
 
-    await s.navigate('/en/admin/courses');
+    await s.navigate('/ar/admin/courses');
     await s.waitFor("document.querySelector('[data-action=\"edit\"]') !== null", 12000);
     await capture(s, 'admin-courses-en-1440-dark', 1440, 'dark');
     await s.navigate('/ar/admin/courses');
@@ -448,7 +448,7 @@ async function main() {
       errors.push('rte dialog: text block edit button never appeared');
     }
 
-    await s.navigate('/en/admin/orders');
+    await s.navigate('/ar/admin/orders');
     await s.waitFor("document.querySelector('tbody tr') !== null || document.querySelector('[data-order-id]') !== null", 12000);
     await capture(s, 'admin-orders-en-1440-dark', 1440, 'dark');
 

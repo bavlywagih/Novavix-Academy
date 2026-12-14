@@ -121,10 +121,10 @@ function detailLogin(string $base, string $jar, string $email, string $password)
 {
     @unlink($jar);
 
-    $form = detailHttp($base, $jar, 'GET', '/en/login');
+    $form = detailHttp($base, $jar, 'GET', '/ar/login');
     detailExpect($form['status'] === 200, 'login page ' . $form['status']);
 
-    $login = detailHttp($base, $jar, 'POST', '/en/login', [
+    $login = detailHttp($base, $jar, 'POST', '/ar/login', [
         '_token'   => detailToken($form['body']),
         'email'    => $email,
         'password' => $password,
@@ -369,10 +369,10 @@ try {
         $guestJar,
         $targetId
     ) {
-        $page = detailHttp($base, $guestJar, 'GET', '/en/admin/users/' . $targetId);
+        $page = detailHttp($base, $guestJar, 'GET', '/ar/admin/users/' . $targetId);
         detailExpect($page['status'] === 302, 'page status ' . $page['status']);
         detailExpect(
-            strpos((string) ($page['headers']['location'] ?? ''), '/en/login?next=') !== false,
+            strpos((string) ($page['headers']['location'] ?? ''), '/ar/login?next=') !== false,
             'page redirect target missing'
         );
 
@@ -380,7 +380,7 @@ try {
             $base,
             $guestJar,
             'GET',
-            '/en/admin/users/' . $targetId . '/data',
+            '/ar/admin/users/' . $targetId . '/data',
             null,
             ['Accept: application/json']
         );
@@ -400,14 +400,14 @@ try {
         $studentJar,
         $targetId
     ) {
-        $page = detailHttp($base, $studentJar, 'GET', '/en/admin/users/' . $targetId);
+        $page = detailHttp($base, $studentJar, 'GET', '/ar/admin/users/' . $targetId);
         detailExpect($page['status'] === 403, 'page status ' . $page['status']);
 
         $json = detailHttp(
             $base,
             $studentJar,
             'GET',
-            '/en/admin/users/' . $targetId . '/data',
+            '/ar/admin/users/' . $targetId . '/data',
             null,
             ['Accept: application/json']
         );
@@ -472,15 +472,22 @@ try {
         return '200 + Arabic detail';
     });
 
-    detailCheck('Admin detail page renders the English view', static function () use ($base, $adminJar, $targetId) {
-        $page = detailHttp($base, $adminJar, 'GET', '/en/admin/users/' . $targetId);
-        detailExpect($page['status'] === 200, 'page status ' . $page['status']);
-        detailExpect(strpos($page['body'], 'lang="en"') !== false, 'lang attribute missing');
-        detailExpect(strpos($page['body'], 'dir="ltr"') !== false, 'LTR markup missing');
-        detailExpect(strpos($page['body'], 'Contact details') !== false, 'English contact heading missing');
-        detailExpect(strpos($page['body'], 'Account details') !== false, 'English account heading missing');
+    detailCheck('Legacy English detail URL redirects to the Arabic view', static function () use ($base, $adminJar, $targetId) {
+        $legacy = detailHttp($base, $adminJar, 'GET', '/en/admin/users/' . $targetId);
+        detailExpect($legacy['status'] === 301, 'legacy page status ' . $legacy['status']);
+        detailExpect(
+            str_ends_with((string) ($legacy['headers']['location'] ?? ''), '/ar/admin/users/' . $targetId),
+            'legacy redirect missing'
+        );
 
-        return '200 + English detail';
+        $page = detailHttp($base, $adminJar, 'GET', '/ar/admin/users/' . $targetId);
+        detailExpect($page['status'] === 200, 'page status ' . $page['status']);
+        detailExpect(strpos($page['body'], 'lang="ar"') !== false, 'Arabic lang attribute missing');
+        detailExpect(strpos($page['body'], 'dir="rtl"') !== false, 'RTL markup missing');
+        detailExpect(strpos($page['body'], 'Contact details') === false, 'English contact heading still rendered');
+        detailExpect(strpos($page['body'], 'Account details') === false, 'English account heading still rendered');
+
+        return '301 + Arabic detail';
     });
 
     detailCheck('Admin JSON exposes only the whitelisted detail fields', static function () use (
@@ -530,14 +537,14 @@ try {
         $adminJar
     ) {
         $paths = [
-            '/en/admin/users/abc',
-            '/en/admin/users/0',
-            '/en/admin/users/00',
-            '/en/admin/users/01',
-            '/en/admin/users/-1',
-            '/en/admin/users/1.5',
-            '/en/admin/users/99999999999999',
-            '/en/admin/users/999999',
+            '/ar/admin/users/abc',
+            '/ar/admin/users/0',
+            '/ar/admin/users/00',
+            '/ar/admin/users/01',
+            '/ar/admin/users/-1',
+            '/ar/admin/users/1.5',
+            '/ar/admin/users/99999999999999',
+            '/ar/admin/users/999999',
         ];
 
         foreach ($paths as $path) {
@@ -565,7 +572,7 @@ try {
             $base,
             $adminJar,
             'GET',
-            '/en/admin/users/' . $suspendedId . '/data',
+            '/ar/admin/users/' . $suspendedId . '/data',
             null,
             ['Accept: application/json']
         );
@@ -575,23 +582,23 @@ try {
         $user = (array) ($data['data']['user'] ?? []);
         detailExpect(($user['status']['value'] ?? '') === 'suspended', 'status value');
         detailExpect(($user['status']['tone'] ?? '') === 'fail', 'status tone');
-        detailExpect(($user['status']['label'] ?? '') === 'Suspended', 'status label');
+        detailExpect(($user['status']['label'] ?? '') === 'موقوف', 'status label');
         detailExpect(array_key_exists('phone', $user) && $user['phone'] === null, 'empty phone is not null');
         detailExpect(array_key_exists('bio', $user) && $user['bio'] === null, 'empty bio is not null');
 
-        $page = detailHttp($base, $adminJar, 'GET', '/en/admin/users/' . $suspendedId);
+        $page = detailHttp($base, $adminJar, 'GET', '/ar/admin/users/' . $suspendedId);
         detailExpect($page['status'] === 200, 'suspended page status ' . $page['status']);
-        detailExpect(strpos($page['body'], 'Not provided') !== false, 'empty profile placeholder missing');
+        detailExpect(strpos($page['body'], 'غير متوفر') !== false, 'empty profile placeholder missing');
         detailExpect(
             strpos(
                 $page['body'],
-                '<dd class="admin-detail-bio"><span class="admin-detail-empty">Not provided</span></dd>'
+                '<dd class="admin-detail-bio"><span class="admin-detail-empty">غير متوفر</span></dd>'
             ) !== false,
             'empty bio marker is not a nested span'
         );
         detailExpect(
             preg_match(
-                '#<dd>\s*<span class="admin-detail-empty">Not provided</span>\s*</dd>#',
+                '#<dd>\s*<span class="admin-detail-empty">غير متوفر</span>\s*</dd>#',
                 $page['body']
             ) === 1,
             'empty phone marker is not a nested span'
@@ -609,7 +616,7 @@ try {
             $base,
             $adminJar,
             'GET',
-            '/en/admin/users/' . $zeroId . '/data',
+            '/ar/admin/users/' . $zeroId . '/data',
             null,
             ['Accept: application/json']
         );
@@ -619,7 +626,7 @@ try {
         detailExpect(($user['phone'] ?? null) === '0', 'JSON phone dropped the zero value');
         detailExpect(($user['bio'] ?? null) === '0', 'JSON bio dropped the zero value');
 
-        $page = detailHttp($base, $adminJar, 'GET', '/en/admin/users/' . $zeroId);
+        $page = detailHttp($base, $adminJar, 'GET', '/ar/admin/users/' . $zeroId);
         detailExpect($page['status'] === 200, 'page status ' . $page['status']);
         detailExpect(
             strpos($page['body'], '<span dir="ltr">0</span>') !== false,
@@ -629,7 +636,7 @@ try {
             strpos($page['body'], '<dd class="admin-detail-bio">0</dd>') !== false,
             'SSR bio dropped the zero value'
         );
-        detailExpect(strpos($page['body'], 'Not provided') === false, 'zero value rendered as empty');
+        detailExpect(strpos($page['body'], 'غير متوفر') === false, 'zero value rendered as empty');
 
         return '0 kept in both fields';
     });
@@ -719,7 +726,7 @@ try {
         $base,
         $adminJar
     ) {
-        $page = detailHttp($base, $adminJar, 'GET', '/en/admin/users');
+        $page = detailHttp($base, $adminJar, 'GET', '/ar/admin/users');
         detailExpect($page['status'] === 200, 'list page status ' . $page['status']);
 
         $body = $page['body'];
@@ -804,7 +811,7 @@ try {
         $prefix
     ) {
         // The approved policy lets any users.view holder open a super_admin.
-        $page = detailHttp($base, $adminJar, 'GET', '/en/admin/users/' . $superTargetId);
+        $page = detailHttp($base, $adminJar, 'GET', '/ar/admin/users/' . $superTargetId);
         detailExpect($page['status'] === 200, 'admin -> super_admin page ' . $page['status']);
         detailExpectPrivate($page, 'admin -> super_admin page');
         detailExpect(
@@ -816,7 +823,7 @@ try {
             $base,
             $adminJar,
             'GET',
-            '/en/admin/users/' . $superTargetId . '/data',
+            '/ar/admin/users/' . $superTargetId . '/data',
             null,
             ['Accept: application/json']
         );
@@ -945,14 +952,14 @@ try {
         );
 
         try {
-            $page = detailHttp($base, $adminJar, 'GET', '/en/admin/users/' . $targetId);
+            $page = detailHttp($base, $adminJar, 'GET', '/ar/admin/users/' . $targetId);
             detailExpect($page['status'] === 403, 'page status ' . $page['status']);
 
             $json = detailHttp(
                 $base,
                 $adminJar,
                 'GET',
-                '/en/admin/users/' . $targetId . '/data',
+                '/ar/admin/users/' . $targetId . '/data',
                 null,
                 ['Accept: application/json']
             );
@@ -967,7 +974,7 @@ try {
             $base,
             $adminJar,
             'GET',
-            '/en/admin/users/' . $targetId . '/data',
+            '/ar/admin/users/' . $targetId . '/data',
             null,
             ['Accept: application/json']
         );

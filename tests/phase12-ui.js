@@ -24,7 +24,6 @@ const pathsController = read('app/Controllers/PathsController.php');
 const courseShow = read('app/Views/courses/show.php');
 const playerJs = read('assets/js/lesson-player.js');
 const langAr = read('lang/ar.php');
-const langEn = read('lang/en.php');
 const css = read('assets/css/app.css');
 
 let passed = 0;
@@ -103,8 +102,8 @@ check('resume never seeks into the final second', /resumeTarget < video\.duratio
 
 section('7. Translations and direction');
 
-check('feature and CTA blocks exist in both languages', /'features' => \[/.test(langAr) && /'features' => \[/.test(langEn) && /'cta' => \[/.test(langAr) && /'cta' => \[/.test(langEn));
-check('home feature items are arrays on both sides', /'items'\s+=> \[/.test(langAr) && /'items'\s+=> \[/.test(langEn));
+check('feature and CTA blocks exist in Arabic', /'features' => \[/.test(langAr) && /'cta' => \[/.test(langAr));
+check('home feature items are arrays', /'items'\s+=> \[/.test(langAr));
 check('no CDN references were introduced', ![home, coursesView, courseResults, pathsShow, courseShow, coursesJs, playerJs].some((source) => /https?:\/\/(fonts|cdn)\./i.test(source)));
 
 console.log('----------------------------------------------------------------');

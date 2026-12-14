@@ -116,12 +116,9 @@ $_SESSION['auth_last_seen'] = time();
 
 $course = AdminCourses::create($adminId, [
     'title_ar' => $title,
-    'title_en' => $title,
     'slug' => $slug,
     'summary_ar' => 'fixture',
-    'summary_en' => 'fixture',
     'description_ar' => 'fixture',
-    'description_en' => 'fixture',
     'level' => 'beginner',
     'duration' => '1 hour',
     'price' => '',
@@ -137,7 +134,7 @@ if (($course['ok'] ?? false) !== true) {
 $courseId = (int) $course['id'];
 
 $section = AdminCourseContent::createSection($adminId, $courseId, [
-    'title_ar' => 'Section', 'title_en' => 'Section', 'summary_ar' => '', 'summary_en' => '',
+    'title_ar' => 'Section', 'summary_ar' => '',
 ]);
 
 if (($section['ok'] ?? false) !== true) {
@@ -146,9 +143,7 @@ if (($section['ok'] ?? false) !== true) {
 
 $lesson = AdminCourseContent::createLesson($adminId, $courseId, (int) $section['id'], [
     'title_ar' => 'Upload lesson',
-    'title_en' => 'Upload lesson',
     'description_ar' => 'fixture',
-    'description_en' => 'fixture',
     'content' => '',
     'content_type' => 'text',
     'duration_seconds' => '300',
@@ -162,9 +157,7 @@ if (($lesson['ok'] ?? false) !== true) {
 
 $lesson2 = AdminCourseContent::createLesson($adminId, $courseId, (int) $section['id'], [
     'title_ar' => 'Second lesson',
-    'title_en' => 'Second lesson',
     'description_ar' => 'fixture',
-    'description_en' => 'fixture',
     'content' => '',
     'content_type' => 'text',
     'duration_seconds' => '300',

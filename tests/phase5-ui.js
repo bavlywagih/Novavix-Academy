@@ -55,7 +55,7 @@ check('homepage labels come from translations', /home\.education\.title_1/.test(
 check('all four rails are mapped and guarded', ['featured', 'newest', 'views', 'free'].every((mode) => home.includes("'" + mode + "'")) && /isset\(\$railMeta\[\$mode\]\)/.test(home));
 check('the view tolerates missing catalogue data', /\$categories\s+= is_array\(/.test(home) && /\$hasCourses\s+= \(bool\)/.test(home));
 check('categories and cards escape dynamic values', /e\(\$category\['title'\]\)/.test(home) && /e\(\$category\['slug'\]\)/.test(home) && /e\(\$item\['title'\]\)/.test(card));
-check('rail arrows follow the reading direction', /is_rtl\(\) \? 'arrow-left'/.test(home) && /is_rtl\(\) \? 'chevron-left'/.test(home));
+check('rail arrows follow the reading direction', /icon\('arrow-left', 'btn-icon'\)/.test(home) && /icon\('chevron-left', 'home-category-arrow'\)/.test(home));
 check('homepage cards reuse price, chips and view labels', /price_display/.test(card) && /categories/.test(card) && /views_label/.test(card));
 
 section('2. Catalogue filter wiring');
@@ -73,7 +73,7 @@ section('3. Category admin screen');
 
 check('the view root carries endpoint, base URL and manage flag', /data-endpoint="<\?= e\(url\('admin\/course-categories\/data'\)\) \?>"/.test(categoryView) && /data-base-url=/.test(categoryView) && /data-can-manage=/.test(categoryView));
 check('every JS label has a matching data attribute', /data-label-delete-confirm=/.test(categoryView) && /data-label-uncertain=/.test(categoryView) && /data-label-create-submit=/.test(categoryView) && /data-label-edit-submit=/.test(categoryView));
-check('the form ships per-field error slots', (categoryView.match(/data-error-for="/g) || []).length >= 6);
+check('the form ships per-field error slots', (categoryView.match(/data-error-for="/g) || []).length >= 5 && !/data-error-for="(?:title|description)_en"/.test(categoryView));
 check('the JS posts FormData with the CSRF header', /new FormData\(form\)/.test(categoryJs) && /'X-CSRF-Token': token/.test(categoryJs));
 check('validation errors land on the matching fields', /showFieldErrors/.test(categoryJs) && /data-error-for="' \+ name \+ '"/.test(categoryJs));
 check('an uncertain write refetches instead of retrying', /catch\(function \(error\)[\s\S]{0,220}refetch\(\)/.test(categoryJs) && !/setTimeout\(function \(\) \{\s*fetch\(/.test(categoryJs));
