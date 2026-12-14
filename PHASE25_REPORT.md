@@ -230,15 +230,16 @@
 
 - `55e7976` — `feat: complete Phase 25 SEO, Code Lab, Excel exports, assignments and assessment policy`
 - `8e1c47f` — `test: cover Phase 25 SEO, Code Lab UI, exports, assignments, assessment policy, audit and security`
-- Commit التوثيق والتقرير (هذا الملف + README/CHANGELOG/ARCHITECTURE/PROJECT_STATUS/roadmap/deployment) — `docs: publish 0.8.0 changelog, Phase 25 report and project docs`
+- `7949264` — `docs: publish 0.8.0 changelog, Phase 25 report and project docs`
 - Commit تحديث حالة الدفع الحالي — توثيق نتيجة الـPush الفعلية في هذا التقرير والخارطة.
 
 ---
 
 ## 21. Push Status
 
-- يُنفَّذ Push عادي (بدون Force) إلى `origin/main` ضمن الموافقة الكتابية المسبقة للمراحل المكتملة بعد اجتياز الاختبارات، ولا يُستخدم أي أمر Git مدمّر.
-- الحالة الدقيقة بعد الدفع تُسجَّل في تحديث هذا القسم/commit التوثيق النهائي: `origin/main` يطابق HEAD المحلي والشجرة نظيفة.
+- تم تنفيذ Push عادي (بدون Force) إلى `origin/main`: `142d129..7949264  main -> main` ضمن الموافقة الكتابية المسبقة للمراحل المكتملة بعد اجتياز الاختبارات، ولم يُستخدم أي أمر Git مدمّر.
+- تم التحقق من تطابق HEAD المحلي والبعيد: `794926498b79ffb27454f4f113c29ad43ed395a2`، والشجرة نظيفة.
+- commit تحديث حالة الدفع الحالي (هذا التقرير والخارطة فقط) يُدفع عاديًا بعده ويُتحقق من التطابق النهائي.
 
 ---
 

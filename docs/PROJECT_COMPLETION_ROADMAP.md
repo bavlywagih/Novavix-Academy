@@ -9,7 +9,7 @@
 
 ## 1. حالة Git وقاعدة البيانات (مُتحقَّق منها فعليًا)
 
-- **Git (Phase 25):** التفاصيل والـcommits في `PHASE25_REPORT.md`؛ الدفع العادي إلى `origin/main` بدون Force وبعد اجتياز الاختبارات.
+- **Git (Phase 25):** Commits `55e7976` (التطبيق) و`8e1c47f` (الاختبارات) و`7949264` (التوثيق والتقرير) تم دفعها Push عادي (بدون Force) إلى `origin/main` والتحقق من تطابق HEAD المحلي/البعيد (`7949264…`). التفاصيل في `PHASE25_REPORT.md`.
 - **الإصدار:** `0.8.0` في `config/config.php`، ومحدَّث في `README.md` و`CHANGELOG.md` و`ARCHITECTURE.md` و`PROJECT_STATUS.md` و`docs/HOSTING_DEPLOYMENT.md` و`docs/PROJECT_COMPLETION_ROADMAP.md` واختبار `tests/phase9-ui.js`.
 - **Migrations:** 29 ملفًا (001–029).
   - `novavix_academy_test`: 29/29 (batch 23، 65 جدولاً، 129 مفتاحًا أجنبيًا).
