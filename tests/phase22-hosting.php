@@ -231,11 +231,15 @@ p22hostCheck('installer checks writable directories and installer lock exists', 
     return 'writable checks + expected folders';
 });
 
-p22hostCheck('no mail transport and no cron requirement in code; doc states both', static function () use ($root, $doc) {
+p22hostCheck('no PHP mail() and no cron requirement in code; SMTP driver is opt-in', static function () use ($root, $doc) {
     $mailer = (string) file_get_contents($root . '/app/Services/Mailer.php');
-    p22hostExpect(preg_match('/\bmail\s*\(|fsockopen|stream_socket_client/i', $mailer) !== 1, 'unexpected mail transport found');
+    p22hostExpect(preg_match('/\bmail\s*\(/i', $mailer) !== 1, 'PHP mail() must not be used');
     p22hostExpect(strpos($mailer, "driver === 'log'") !== false, 'Mailer log driver missing');
-    p22hostExpect(stripos($doc, 'no mail transport') !== false || stripos($doc, 'no transport') !== false, 'doc missing mail limitation');
+    p22hostExpect(strpos($mailer, "driver === 'smtp'") !== false, 'Mailer SMTP driver missing');
+    p22hostExpect(strpos($mailer, 'stream_socket_client') !== false, 'Mailer SMTP socket transport missing');
+    p22hostExpect(strpos($mailer, "'testing'") !== false, 'Mailer mock testing guard missing');
+    p22hostExpect(stripos($doc, 'SMTP driver') !== false, 'doc missing SMTP driver note');
+    p22hostExpect(stripos($doc, 'config.local.php') !== false, 'doc missing local credentials note');
     p22hostExpect(stripos($doc, 'No cron job is required') !== false, 'doc missing cron statement');
     $appNoCron = true;
     foreach (p22hostFiles($root . '/app', ['php']) as $file) {
@@ -246,7 +250,7 @@ p22hostCheck('no mail transport and no cron requirement in code; doc states both
     }
     p22hostExpect($appNoCron, 'unexpected crontab usage in app/');
 
-    return 'log-only mail driver, cron optional';
+    return 'log default, opt-in SMTP, mock test-only, cron optional';
 });
 
 // ---------------------------------------------------------------- Document

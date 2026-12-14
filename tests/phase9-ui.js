@@ -171,7 +171,7 @@ check('the phase 9 scripts are registered per page in the layout', /student-orde
 check('Arabic defines the Phase 9 keys', ['payment_title', 'proof_upload', 'provider_note', 'pending_payment', 'amount_mismatch'].every(function (key) {
     return langAr.indexOf("'" + key + "' =>") !== -1;
 }));
-check('the project version stays 0.6.0', /'version'\s*=>\s*'0\.6\.0'/.test(config));
+check('the project version stays 0.7.0', /'version'\s*=>\s*'0\.7\.0'/.test(config));
 
 console.log('----------------------------------------------------------------');
 console.log((passed + failed) + ' checks: ' + passed + ' passed, ' + failed + ' failed');
