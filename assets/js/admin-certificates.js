@@ -838,3 +838,107 @@
 
     load(state.page);
 })();
+
+(function () {
+    'use strict';
+
+    var panel = document.querySelector('[data-assessment-policy]');
+
+    if (!panel) {
+        return;
+    }
+
+    var form = panel.querySelector('[data-assessment-policy-form]');
+    var select = panel.querySelector('[data-assessment-course]');
+    var source = panel.querySelector('[data-assessment-source]');
+    var endpoint = String(panel.getAttribute('data-endpoint') || '');
+    var supported = panel.getAttribute('data-supported') === '1';
+    var labelStored = String(panel.getAttribute('data-label-stored') || '');
+    var labelDefault = String(panel.getAttribute('data-label-default') || '');
+    var labelLoading = String(panel.getAttribute('data-label-loading') || '');
+    var labelError = String(panel.getAttribute('data-label-error') || '');
+
+    if (!form || !select || endpoint === '' || !supported) {
+        return;
+    }
+
+    var fields = ['lessons_weight', 'assignments_weight', 'quizzes_weight', 'assignment_average_policy',
+        'resubmission_scoring', 'min_progress', 'min_assignment_avg', 'min_quiz_avg', 'min_final_grade'];
+
+    function applyPolicy(policy) {
+        fields.forEach(function (name) {
+            var input = form.querySelector('[name="' + name + '"]');
+            if (!input || !policy || typeof policy[name] === 'undefined') {
+                return;
+            }
+            input.value = String(policy[name]);
+        });
+
+        ['require_assignments', 'require_quizzes'].forEach(function (name) {
+            var checkbox = form.querySelector('input[type="checkbox"][name="' + name + '"]');
+            if (checkbox) {
+                checkbox.checked = policy && Number(policy[name]) === 1;
+            }
+        });
+    }
+
+    var requestSeq = 0;
+
+    function loadPolicy() {
+        var courseId = select.value;
+        if (courseId === '') {
+            if (source) {
+                source.textContent = '';
+            }
+            return;
+        }
+
+        requestSeq++;
+        var seq = requestSeq;
+
+        if (source) {
+            source.textContent = labelLoading;
+        }
+
+        fetch(endpoint + '?course_id=' + encodeURIComponent(courseId), {
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+        })
+            .then(function (response) {
+                return response.json().then(function (payload) {
+                    return { ok: response.ok, payload: payload };
+                }).catch(function () {
+                    return { ok: false, payload: null };
+                });
+            })
+            .then(function (result) {
+                if (seq !== requestSeq) {
+                    return;
+                }
+
+                if (!result.ok || !result.payload || result.payload.ok !== true) {
+                    if (source) {
+                        source.textContent = labelError;
+                    }
+                    return;
+                }
+
+                var data = result.payload.data || {};
+                applyPolicy(data.policy || {});
+                if (source) {
+                    source.textContent = data.stored === true ? labelStored : labelDefault;
+                }
+            })
+            .catch(function () {
+                if (seq === requestSeq && source) {
+                    source.textContent = labelError;
+                }
+            });
+    }
+
+    select.addEventListener('change', loadPolicy);
+
+    if (select.value !== '') {
+        loadPolicy();
+    }
+})();

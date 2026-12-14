@@ -649,6 +649,132 @@ $tracking = $enrolled
             </div>
         <?php endif; ?>
 
+        <?php
+        $assignmentItems = is_array($courseAssignments['items'] ?? null) ? $courseAssignments['items'] : [];
+        $assignmentIncomplete = (int) ($courseAssignments['incomplete_count'] ?? 0);
+        $assignmentTotal = (int) ($courseAssignments['total_count'] ?? count($assignmentItems));
+        $assignmentEnrolled = $enrolled && (bool) ($courseAssignments['enrolled'] ?? false);
+        $manageUrl = (string) ($assignmentsManageUrl ?? '');
+        $currentLessonId = (int) ($lesson['id'] ?? 0);
+        $fmtDue = static function ($value): string {
+            if ($value === null || $value === '') {
+                return '';
+            }
+            $time = strtotime((string) $value);
+            return $time === false ? '' : date('d/m/Y H:i', $time);
+        };
+        ?>
+        <section class="course-assignments-block" id="course-assignments" aria-labelledby="course-assignments-title">
+            <div class="course-assignments-head">
+                <div>
+                    <h2 id="course-assignments-title"><?= e(__('student.player.assignments_title')) ?></h2>
+                    <p class="course-assignments-lead"><?= e(__('student.player.assignments_lead')) ?></p>
+                </div>
+                <div class="course-assignments-head-side">
+                    <?php if ($assignmentEnrolled && $assignmentTotal > 0): ?>
+                        <span class="assign-pill<?= $assignmentIncomplete > 0 ? ' is-warn' : ' is-ok' ?>">
+                            <?php if ($assignmentIncomplete > 0): ?>
+                                <?= e(__('student.player.assignments_incomplete', ['count' => $assignmentIncomplete])) ?>
+                            <?php else: ?>
+                                <?= e(__('student.player.assignments_all_done')) ?>
+                            <?php endif; ?>
+                        </span>
+                    <?php endif; ?>
+                    <?php if ($manageUrl !== ''): ?>
+                        <a class="btn btn-ghost btn-sm" href="<?= e($manageUrl) ?>">
+                            <?= icon('list', 'btn-icon') ?><?= e(__('student.player.assignments_manage')) ?>
+                        </a>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <?php if ($assignmentEnrolled): ?>
+                <?php if ($assignmentItems === []): ?>
+                    <p class="course-assignments-empty"><?= e(__('student.player.assignments_empty')) ?></p>
+                <?php else: ?>
+                    <ul class="course-assignments-list" data-course-assignments>
+                        <?php foreach ($assignmentItems as $item): ?>
+                            <?php
+                            $itemId = (int) ($item['id'] ?? 0);
+                            $status = (string) ($item['workflow_status'] ?? 'not_started');
+                            if (!in_array($status, ['not_started', 'in_progress', 'submitted', 'late', 'under_review', 'reviewed', 'resubmission_requested'], true)) {
+                                $status = 'submitted';
+                            }
+                            $linked = $currentLessonId > 0 && (int) ($item['lesson_id'] ?? 0) === $currentLessonId;
+                            $dueText = $fmtDue($item['due_at'] ?? null);
+                            $best = $item['best_score'] ?? null;
+                            $maxScore = (float) ($item['max_score'] ?? 0);
+                            $bestText = $best === null
+                                ? ''
+                                : rtrim(rtrim(number_format((float) $best, 2, '.', ''), '0'), '.');
+                            $maxText = rtrim(rtrim(number_format($maxScore, 2, '.', ''), '0'), '.');
+                            $itemUrl = url('student/assignments') . '#assignment-' . $itemId;
+                            $canSubmit = (bool) ($item['can_submit'] ?? false);
+                            ?>
+                            <li class="course-assignment-card<?= $linked ? ' is-linked' : '' ?>"
+                                data-assignment-id="<?= $itemId ?>"
+                                data-workflow="<?= e($status) ?>">
+                                <div class="course-assignment-main">
+                                    <div class="course-assignment-title-row">
+                                        <strong><?= e((string) ($item['title_ar'] ?? '')) ?></strong>
+                                        <span class="assign-badge" data-workflow-badge><?= e(__('student.assignments.workflow.' . $status)) ?></span>
+                                        <?php if ($linked): ?>
+                                            <span class="assign-pill is-linked"><?= e(__('student.player.assignments_linked')) ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <dl class="course-assignment-meta">
+                                        <div>
+                                            <dt><?= e(__('student.player.assignments_due')) ?></dt>
+                                            <dd dir="ltr"><?= e($dueText !== '' ? $dueText : __('student.player.assignments_no_due')) ?></dd>
+                                        </div>
+                                        <div>
+                                            <dt><?= e(__('student.player.assignments_grade')) ?></dt>
+                                            <dd>
+                                                <?php if ($bestText !== ''): ?>
+                                                    <span class="student-assignment-grade-value"><?= e($bestText . ' / ' . $maxText) ?></span>
+                                                <?php else: ?>
+                                                    <?= e(__('student.player.assignments_not_graded')) ?>
+                                                <?php endif; ?>
+                                            </dd>
+                                        </div>
+                                        <?php if (!empty($item['description_ar'])): ?>
+                                            <div class="course-assignment-desc">
+                                                <dt><?= e(__('student.assignments.description')) ?></dt>
+                                                <dd><?= e((string) $item['description_ar']) ?></dd>
+                                            </div>
+                                        <?php endif; ?>
+                                    </dl>
+                                </div>
+                                <div class="course-assignment-action">
+                                    <a class="btn <?= $canSubmit ? 'btn-nv' : 'btn-ghost' ?> btn-sm" href="<?= e($itemUrl) ?>">
+                                        <?= e($canSubmit ? __('student.player.assignments_submit') : __('student.player.assignments_open')) ?>
+                                    </a>
+                                </div>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+            <?php else: ?>
+                <div class="course-assignments-cta">
+                    <?php if ($student['authenticated']): ?>
+                        <p><?= e(__('student.player.assignments_enroll_lead')) ?></p>
+                        <?php if ($course['is_free']): ?>
+                            <form method="post" action="<?= e((string) $student['enroll_url']) ?>" data-enroll-form>
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="slug" value="<?= e($course['slug']) ?>">
+                                <button class="btn btn-nv btn-sm" type="submit"><?= e(__('student.player.enroll_cta')) ?></button>
+                            </form>
+                        <?php else: ?>
+                            <a class="btn btn-nv btn-sm" href="<?= e((string) $course['checkout_url']) ?>"><?= e(__('course_public.buy_now')) ?></a>
+                        <?php endif; ?>
+                    <?php else: ?>
+                        <p><?= e(__('student.player.assignments_guest_lead')) ?></p>
+                        <a class="btn btn-nv btn-sm" href="<?= e((string) $student['login_url']) ?>"><?= e(__('student.player.sign_in')) ?></a>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
+        </section>
+
         <?php if ($hasFiles): ?>
             <section class="course-player-files" aria-labelledby="course-player-files-title">
                 <h2 id="course-player-files-title"><?= e(__('course_public.files')) ?></h2>

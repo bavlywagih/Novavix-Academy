@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 /** @var array<int, array<string, mixed>> $items */
 /** @var array<int, array<string, mixed>> $courses */
+/** @var array<string, mixed> $filters */
 /** @var bool $supported */
 /** @var array<string, string> $errors */
 /** @var array<string, mixed> $old */
@@ -16,15 +17,11 @@ $area = $area ?? "admin";
 $base = $base ?? "admin/assignments";
 $isAdmin = $area === "admin";
 $supportsPolicy = (bool) ($supportsPolicy ?? false);
+$supportsWorkspace = (bool) ($supportsWorkspace ?? false);
 $globalMaxFileMb = max(1, (int) ($globalMaxFileMb ?? 20));
-$oldTypes = $supportsPolicy
-    ? \App\Services\SubmissionMedia::normalizeTypes($old['allowed_types'] ?? [])
-    : [];
-$oldMaxMb = (string) ($old['max_file_mb'] ?? '');
-$oldResubmission = array_key_exists('allow_resubmission', $old)
-    ? (string) $old['allow_resubmission']
-    : '1';
-$fileTypeLabel = static fn (string $extension): string => (string) __('admin.assignments.file_types.' . $extension);
+$errors = $errors ?? [];
+$old = $old ?? [];
+$filters = $filters ?? ['q' => '', 'course_id' => 0, 'publish' => '', 'state' => ''];
 
 $title = static fn (array $row): string => (string) ($row['title_ar'] ?? '');
 $courseTitle = static fn (array $row): string => (string) ($row['course_title_ar'] ?? '');
@@ -37,8 +34,14 @@ $fmtDate = static function ($value): string {
 
     return $time === false ? '' : date('d/m/Y H:i', $time);
 };
-$oldValue = static fn (string $key, string $default = ''): string => (string) ($old[$key] ?? $default);
 $hasErrors = $errors !== [];
+$unreviewedTotal = 0;
+$lateTotal = 0;
+
+foreach ($items as $item) {
+    $unreviewedTotal += (int) ($item['pending_count'] ?? 0);
+    $lateTotal += (int) ($item['late_count'] ?? 0);
+}
 ?>
 <section class="<?= $isAdmin ? 'account-page' : 'section' ?> admin-assignments-page instructor-assignments-page">
     <div class="nv-container<?= $isAdmin ? ' admin-shell' : '' ?>">
@@ -66,164 +69,70 @@ $hasErrors = $errors !== [];
             <div class="course-feedback-empty"><p><?= e(__('admin.assignments.unavailable')) ?></p></div>
         <?php else: ?>
             <?php if ($canManage && $courses !== []): ?>
-                <form class="admin-create-form admin-assignment-form"
-                      id="admin-assignment-form"
-                      method="post"
-                      action="<?= e(url($base)) ?>"
-                      novalidate>
-                    <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
-
-                    <div class="admin-modal-head">
-                        <div>
-                            <h2 class="auth-card-title"><?= e(__('admin.assignments.form.title')) ?></h2>
-                            <p class="admin-modal-lead"><?= e(__('admin.assignments.form.lead')) ?></p>
-                        </div>
-                    </div>
-
-                    <?php if ($hasErrors): ?>
-                        <div class="alert-nv error" role="alert">
-                            <?= e(__('admin.assignments.form.errors_lead')) ?>
-                        </div>
-                    <?php endif; ?>
-
-                    <div class="admin-create-grid">
-                        <div class="field-nv">
-                            <label for="admin-assignment-course"><?= e(__('admin.assignments.form.course')) ?></label>
-                            <select id="admin-assignment-course" name="course_id">
-                                <option value=""><?= e(__('admin.assignments.form.choose_course')) ?></option>
-                                <?php foreach ($courses as $course): ?>
-                                    <?php $courseId = (int) ($course['id'] ?? 0); ?>
-                                    <option value="<?= (int) $courseId ?>"
-                                        <?= (string) $courseId === $oldValue('course_id') ? 'selected' : '' ?>>
-                                        <?= e($courseTitle($course)) ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                            <?php if (isset($errors['course_id'])): ?>
-                                <span class="field-error" role="alert"><?= e($errors['course_id']) ?></span>
-                            <?php endif; ?>
-                        </div>
-
-                        <div class="field-nv">
-                            <label for="admin-assignment-title-ar"><?= e(__('admin.assignments.form.title_ar')) ?></label>
-                            <input type="text"
-                                   id="admin-assignment-title-ar"
-                                   name="title_ar"
-                                   maxlength="160"
-                                   value="<?= e($oldValue('title_ar')) ?>"
-                                   required>
-                            <?php if (isset($errors['title_ar'])): ?>
-                                <span class="field-error" role="alert"><?= e($errors['title_ar']) ?></span>
-                            <?php endif; ?>
-                        </div>
-
-                        <div class="field-nv">
-                            <label for="admin-assignment-max-score"><?= e(__('admin.assignments.form.max_score')) ?></label>
-                            <input type="text"
-                                   id="admin-assignment-max-score"
-                                   name="max_score"
-                                   inputmode="decimal"
-                                   dir="ltr"
-                                   value="<?= e($oldValue('max_score', '100')) ?>">
-                            <?php if (isset($errors['max_score'])): ?>
-                                <span class="field-error" role="alert"><?= e($errors['max_score']) ?></span>
-                            <?php endif; ?>
-                        </div>
-
-                        <div class="field-nv">
-                            <label for="admin-assignment-due"><?= e(__('admin.assignments.form.due_at')) ?></label>
-                            <input type="text"
-                                   id="admin-assignment-due"
-                                   name="due_at"
-                                   dir="ltr"
-                                   placeholder="dd/mm/yyyy hh:mm"
-                                   value="<?= e($oldValue('due_at')) ?>">
-                            <span class="admin-create-hint"><?= e(__('admin.assignments.form.due_hint')) ?></span>
-                            <?php if (isset($errors['due_at'])): ?>
-                                <span class="field-error" role="alert"><?= e($errors['due_at']) ?></span>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-
-                    <div class="field-nv">
-                        <label for="admin-assignment-instructions-ar"><?= e(__('admin.assignments.form.instructions_ar')) ?></label>
-                        <textarea id="admin-assignment-instructions-ar"
-                                  name="instructions_ar"
-                                  rows="4"><?= e($oldValue('instructions_ar')) ?></textarea>
-                        <?php if (isset($errors['instructions_ar'])): ?>
-                            <span class="field-error" role="alert"><?= e($errors['instructions_ar']) ?></span>
-                        <?php endif; ?>
-                    </div>
-
-                    <?php if ($supportsPolicy): ?>
-                    <div class="admin-create-grid">
-                        <div class="field-nv">
-                            <fieldset class="admin-assignment-types">
-                                <legend><?= e(__('admin.assignments.form.allowed_types')) ?></legend>
-                                <span class="admin-create-hint"><?= e(__('admin.assignments.form.allowed_types_hint')) ?></span>
-                                <div class="admin-assignment-type-grid">
-                                    <?php foreach (\App\Services\SubmissionMedia::ALLOWED_EXTENSIONS as $extension): ?>
-                                        <label class="check-nv">
-                                            <input type="checkbox"
-                                                   name="allowed_types[]"
-                                                   value="<?= e($extension) ?>"
-                                                   <?= in_array($extension, $oldTypes, true) ? 'checked' : '' ?>>
-                                            <span><?= e($fileTypeLabel($extension)) ?></span>
-                                        </label>
-                                    <?php endforeach; ?>
-                                </div>
-                                <?php if (isset($errors['allowed_types'])): ?>
-                                    <span class="field-error" role="alert"><?= e($errors['allowed_types']) ?></span>
-                                <?php endif; ?>
-                            </fieldset>
-                        </div>
-
-                        <div class="field-nv">
-                            <label for="admin-assignment-max-file-mb"><?= e(__('admin.assignments.form.max_file_mb')) ?></label>
-                            <input type="text"
-                                   id="admin-assignment-max-file-mb"
-                                   name="max_file_mb"
-                                   inputmode="numeric"
-                                   dir="ltr"
-                                   placeholder="<?= (int) $globalMaxFileMb ?>"
-                                   value="<?= e($oldMaxMb) ?>">
-                            <span class="admin-create-hint">
-                                <?= e(__('admin.assignments.form.max_file_mb_hint', ['max' => $globalMaxFileMb])) ?>
-                            </span>
-                            <?php if (isset($errors['max_file_mb'])): ?>
-                                <span class="field-error" role="alert"><?= e($errors['max_file_mb']) ?></span>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-
-                    <div class="field-nv">
-                        <input type="hidden" name="allow_resubmission" value="0">
-                        <label class="check-nv">
-                            <input type="checkbox"
-                                   name="allow_resubmission"
-                                   value="1"
-                                   <?= $oldResubmission === '1' ? 'checked' : '' ?>>
-                            <span><?= e(__('admin.assignments.form.allow_resubmission')) ?></span>
-                        </label>
-                        <span class="admin-create-hint"><?= e(__('admin.assignments.form.allow_resubmission_hint')) ?></span>
-                    </div>
-                    <?php endif; ?>
-
-                    <label class="check-nv">
-                        <input type="checkbox"
-                               name="is_published"
-                               value="1"
-                               <?= $hasErrors ? ((string) ($old['is_published'] ?? '0') === '1' ? 'checked' : '') : 'checked' ?>>
-                        <span><?= e(__('admin.assignments.form.is_published')) ?></span>
-                    </label>
-
-                    <div class="admin-modal-actions">
-                        <button class="btn btn-nv" type="submit">
-                            <?= icon('plus', 'btn-icon') ?><?= e(__('admin.assignments.form.submit')) ?>
-                        </button>
-                    </div>
-                </form>
+                <?php
+                $mode = 'create';
+                $formId = 'admin-assignment-form';
+                $action = url($base);
+                $assignment = null;
+                $cancelUrl = null;
+                require __DIR__ . '/_form.php';
+                ?>
             <?php endif; ?>
+
+            <div class="assign-stats" aria-label="<?= e(__('admin.assignments.stats_label')) ?>">
+                <div class="assign-stat">
+                    <span class="assign-stat-value"><?= count($items) ?></span>
+                    <span class="assign-stat-label"><?= e(__('admin.assignments.stats.assignments')) ?></span>
+                </div>
+                <div class="assign-stat">
+                    <span class="assign-stat-value"><?= $unreviewedTotal ?></span>
+                    <span class="assign-stat-label"><?= e(__('admin.assignments.stats.unreviewed')) ?></span>
+                </div>
+                <div class="assign-stat">
+                    <span class="assign-stat-value"><?= $lateTotal ?></span>
+                    <span class="assign-stat-label"><?= e(__('admin.assignments.stats.late')) ?></span>
+                </div>
+            </div>
+
+            <form class="assign-filters" method="get" action="<?= e(url($base)) ?>" role="search">
+                <div class="field-nv">
+                    <label for="assign-filter-q"><?= e(__('admin.assignments.filters.search')) ?></label>
+                    <input type="search" id="assign-filter-q" name="q" value="<?= e((string) $filters['q']) ?>"
+                           placeholder="<?= e(__('admin.assignments.filters.search_placeholder')) ?>">
+                </div>
+                <div class="field-nv">
+                    <label for="assign-filter-course"><?= e(__('admin.assignments.columns.course')) ?></label>
+                    <select id="assign-filter-course" name="course_id">
+                        <option value=""><?= e(__('admin.assignments.filters.all_courses')) ?></option>
+                        <?php foreach ($courses as $course): ?>
+                            <option value="<?= (int) ($course['id'] ?? 0) ?>"
+                                <?= (int) $filters['course_id'] === (int) ($course['id'] ?? 0) ? 'selected' : '' ?>>
+                                <?= e((string) ($course['course_title_ar'] ?? $course['title_ar'] ?? '')) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="field-nv">
+                    <label for="assign-filter-publish"><?= e(__('admin.assignments.filters.publish')) ?></label>
+                    <select id="assign-filter-publish" name="publish">
+                        <option value=""><?= e(__('admin.assignments.filters.all_statuses')) ?></option>
+                        <option value="published" <?= (string) $filters['publish'] === 'published' ? 'selected' : '' ?>><?= e(__('admin.assignments.published')) ?></option>
+                        <option value="draft" <?= (string) $filters['publish'] === 'draft' ? 'selected' : '' ?>><?= e(__('admin.assignments.draft')) ?></option>
+                    </select>
+                </div>
+                <div class="field-nv">
+                    <label for="assign-filter-state"><?= e(__('admin.assignments.filters.state')) ?></label>
+                    <select id="assign-filter-state" name="state">
+                        <option value=""><?= e(__('admin.assignments.filters.state_all')) ?></option>
+                        <option value="unreviewed" <?= (string) $filters['state'] === 'unreviewed' ? 'selected' : '' ?>><?= e(__('admin.assignments.filters.unreviewed')) ?></option>
+                        <option value="late" <?= (string) $filters['state'] === 'late' ? 'selected' : '' ?>><?= e(__('admin.assignments.filters.late')) ?></option>
+                    </select>
+                </div>
+                <div class="assign-filters-actions">
+                    <button class="btn btn-nv" type="submit"><?= e(__('admin.assignments.filters.apply')) ?></button>
+                    <a class="btn btn-ghost" href="<?= e(url($base)) ?>"><?= e(__('admin.assignments.filters.reset')) ?></a>
+                </div>
+            </form>
 
             <?php if ($items === []): ?>
                 <p class="course-feedback-empty"><?= e(__('admin.assignments.empty')) ?></p>
@@ -239,6 +148,7 @@ $hasErrors = $errors !== [];
                                 <th scope="col"><?= e(__('admin.assignments.columns.status')) ?></th>
                                 <th scope="col"><?= e(__('admin.assignments.columns.submissions')) ?></th>
                                 <th scope="col"><?= e(__('admin.assignments.columns.pending')) ?></th>
+                                <th scope="col"><?= e(__('admin.assignments.columns.late')) ?></th>
                                 <th scope="col"><?= e(__('admin.assignments.columns.actions')) ?></th>
                             </tr>
                         </thead>
@@ -250,6 +160,9 @@ $hasErrors = $errors !== [];
                                         <a href="<?= e(url($base . '/' . $assignmentId)) ?>">
                                             <?= e($title($item)) ?>
                                         </a>
+                                        <?php if ((int) ($item['resubmission_count'] ?? 0) > 0): ?>
+                                            <span class="badge-nv warn"><?= e(__('admin.assignments.badges.resubmission')) ?></span>
+                                        <?php endif; ?>
                                     </td>
                                     <td><?= e($courseTitle($item)) ?></td>
                                     <td dir="ltr">
@@ -263,8 +176,19 @@ $hasErrors = $errors !== [];
                                         </span>
                                     </td>
                                     <td><?= (int) ($item['submission_count'] ?? 0) ?></td>
-                                    <td><?= (int) ($item['pending_count'] ?? 0) ?></td>
-                                    <td >
+                                    <td>
+                                        <?= (int) ($item['pending_count'] ?? 0) ?>
+                                        <?php if ((int) ($item['pending_count'] ?? 0) > 0): ?>
+                                            <span class="badge-nv warn"><?= e(__('admin.assignments.badges.review')) ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <?= (int) ($item['late_count'] ?? 0) ?>
+                                        <?php if ((int) ($item['late_count'] ?? 0) > 0): ?>
+                                            <span class="badge-nv fail"><?= e(__('admin.assignments.badges.late')) ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
                                         <a class="btn btn-ghost"
                                            href="<?= e(url($base . '/' . $assignmentId)) ?>">
                                             <?= e(__('admin.assignments.open')) ?>

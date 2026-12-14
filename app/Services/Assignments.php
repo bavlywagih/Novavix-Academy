@@ -21,9 +21,13 @@ final class Assignments
     public const MAX_FILES = 5;
     public const MAX_INSTRUCTIONS = 20000;
     public const MAX_FEEDBACK = 2000;
+    public const MAX_TEXT = 20000;
+    public const MAX_LINK = 500;
+    public const MAX_DESCRIPTION = 5000;
+    public const TIMEZONE = 'Africa/Cairo';
 
     /** @return array<string, mixed> */
-    public static function adminList(int $actorUserId): array
+    public static function adminList(int $actorUserId, array $filters = []): array
     {
         $ctx = self::readContext($actorUserId);
 
@@ -35,34 +39,79 @@ final class Assignments
             return ['ok' => true, 'items' => [], 'supported' => false];
         }
 
-        $scopeSql = '';
-        $params   = ['submitted'];
+        $workspace = self::supportsWorkspace();
+        $where = [];
+        $params = ['submitted', 'under_review', 'resubmission_requested'];
 
         if ($ctx['admin_read'] !== true) {
-            $scopeSql = ' WHERE (c.instructor_id = ? OR (c.instructor_id IS NULL AND c.created_by = ?))';
+            $where[] = '(c.instructor_id = ? OR (c.instructor_id IS NULL AND c.created_by = ?))';
             $params[] = $actorUserId;
             $params[] = $actorUserId;
         }
+
+        $q = trim((string) ($filters['q'] ?? ''));
+
+        if ($q !== '') {
+            $where[] = '(a.title_ar LIKE ? OR c.title_ar LIKE ?)';
+            $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $q) . '%';
+            $params[] = $like;
+            $params[] = $like;
+        }
+
+        $courseFilter = (int) ($filters['course_id'] ?? 0);
+
+        if ($courseFilter > 0) {
+            $where[] = 'a.course_id = ?';
+            $params[] = $courseFilter;
+        }
+
+        $publish = (string) ($filters['publish'] ?? '');
+
+        if ($publish === 'published' || $publish === 'draft') {
+            $where[] = 'a.is_published = ?';
+            $params[] = $publish === 'published' ? 1 : 0;
+        }
+
+        $scopeSql = $where === [] ? '' : ' WHERE ' . implode(' AND ', $where);
+        $lateExpr = $workspace
+            ? '(SELECT COUNT(*) FROM nv_assignment_submissions s WHERE s.assignment_id = a.id AND s.is_late = 1)'
+            : '0';
+        $resubExpr = $workspace
+            ? "(SELECT COUNT(*) FROM nv_assignment_submissions s WHERE s.assignment_id = a.id AND s.status = 'resubmission_requested')"
+            : '0';
 
         $rows = Database::fetchAll(
             'SELECT a.*, c.title_ar AS course_title_ar,
                     c.slug AS course_slug, c.status AS course_status,
                     (SELECT COUNT(*) FROM nv_assignment_submissions s WHERE s.assignment_id = a.id) AS submission_count,
                     (SELECT COUNT(DISTINCT s.user_id) FROM nv_assignment_submissions s WHERE s.assignment_id = a.id) AS student_count,
-                    (SELECT COUNT(*) FROM nv_assignment_submissions s WHERE s.assignment_id = a.id AND s.status = ?) AS pending_count
+                    (SELECT COUNT(*) FROM nv_assignment_submissions s WHERE s.assignment_id = a.id AND s.status IN (?, ?, ?)) AS pending_count,
+                    ' . $lateExpr . ' AS late_count,
+                    ' . $resubExpr . ' AS resubmission_count
              FROM nv_assignments a
              INNER JOIN nv_courses c ON c.id = a.course_id' . $scopeSql . '
              ORDER BY a.id DESC',
             $params
         );
 
+        $items = array_map(static fn (array $row): array => self::assignmentOutput($row), $rows);
+        $state = (string) ($filters['state'] ?? '');
+
+        if ($state === 'unreviewed') {
+            $items = array_values(array_filter($items, static fn (array $i): bool => (int) $i['pending_count'] > 0));
+        } elseif ($state === 'late') {
+            $items = array_values(array_filter($items, static fn (array $i): bool => (int) $i['late_count'] > 0));
+        } elseif ($state === 'published' || $state === 'draft') {
+            $want = $state === 'published' ? 1 : 0;
+            $items = array_values(array_filter($items, static fn (array $i): bool => (int) $i['is_published'] === $want));
+        }
+
         return [
             'ok'        => true,
             'supported' => true,
-            'items'     => array_map(static fn (array $row): array => self::assignmentOutput($row), $rows),
+            'items'     => $items,
         ];
     }
-
     /** @return array<string, mixed> */
     public static function courseOptions(int $actorUserId): array
     {
@@ -73,29 +122,59 @@ final class Assignments
         }
 
         if ($ctx['admin_read'] === true) {
-            return [
-                'ok'    => true,
-                'items' => Database::fetchAll(
-                    'SELECT id, title_ar, status FROM nv_courses
-                     ORDER BY (status = ?) DESC, title_ar ASC',
-                    ['published']
-                ),
-            ];
-        }
-
-        return [
-            'ok'    => true,
-            'items' => Database::fetchAll(
+            $rows = Database::fetchAll(
+                'SELECT id, title_ar, status FROM nv_courses
+                 ORDER BY (status = ?) DESC, title_ar ASC',
+                ['published']
+            );
+        } else {
+            $rows = Database::fetchAll(
                 'SELECT id, title_ar, status FROM nv_courses
                  WHERE instructor_id = ? OR (instructor_id IS NULL AND created_by = ?)
                  ORDER BY (status = ?) DESC, title_ar ASC',
                 [$actorUserId, $actorUserId, 'published']
-            ),
+            );
+        }
+
+        $lessonsByCourse = [];
+
+        if (Schema::hasTable('nv_course_lessons')) {
+            try {
+                $lessons = Database::fetchAll(
+                    'SELECT id, course_id, title_ar
+                     FROM nv_course_lessons
+                     WHERE is_visible = 1
+                     ORDER BY course_id ASC, sort_order ASC, id ASC'
+                );
+
+                foreach ($lessons as $lesson) {
+                    $lessonsByCourse[(int) $lesson['course_id']][] = [
+                        'id'    => (int) $lesson['id'],
+                        'title' => (string) $lesson['title_ar'],
+                    ];
+                }
+            } catch (Throwable $exception) {
+                $lessonsByCourse = [];
+            }
+        }
+
+        return [
+            'ok'    => true,
+            'items' => array_map(static function (array $row) use ($lessonsByCourse): array {
+                $id = (int) $row['id'];
+
+                return [
+                    'id'              => $id,
+                    'title_ar'        => (string) $row['title_ar'],
+                    'course_title_ar' => (string) $row['title_ar'],
+                    'status'          => (string) $row['status'],
+                    'lessons'         => $lessonsByCourse[$id] ?? [],
+                ];
+            }, $rows),
         ];
     }
-
     /** @return array<string, mixed> */
-    public static function create(int $actorUserId, array $input): array
+    public static function create(int $actorUserId, array $input, array $resourceFiles = []): array
     {
         self::assertNoActiveTransaction();
 
@@ -107,115 +186,482 @@ final class Assignments
             return self::failure('unavailable');
         }
 
-        $result = Database::transaction(static function () use ($actorUserId, $input): array {
-            $ctx = self::readContext($actorUserId);
+        $storedResources = [];
 
-            if ($ctx === null) {
-                return self::failure('forbidden');
-            }
+        try {
+            $result = Database::transaction(static function () use ($actorUserId, $input, $resourceFiles, &$storedResources): array {
+                $ctx = self::readContext($actorUserId);
 
-            $values = self::normalize($input);
+                if ($ctx === null) {
+                    return self::failure('forbidden');
+                }
 
-            if (($values['ok'] ?? false) !== true) {
-                return $values;
-            }
+                $values = self::normalize($input);
 
-            $values = $values['values'];
+                if (($values['ok'] ?? false) !== true) {
+                    return $values;
+                }
 
-            if (!self::canWriteCourse($ctx, (int) $values['course_id'])) {
-                return self::failure('forbidden');
-            }
+                $values = $values['values'];
 
-            if (Database::fetch('SELECT id FROM nv_courses WHERE id = ? FOR UPDATE', [$values['course_id']]) === null) {
-                return self::validation(['course_id' => 'not_found']);
-            }
+                if (!self::canWriteCourse($ctx, (int) $values['course_id'])) {
+                    return self::failure('forbidden');
+                }
 
-            if (self::supportsPolicy()) {
-                $affected = Database::execute(
-                    'INSERT INTO nv_assignments
-                        (course_id, title_ar, instructions_ar, allowed_types, max_file_mb,
-                         allow_resubmission, max_score, due_at, is_published, created_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    [
-                        $values['course_id'],
-                        $values['title_ar'],
-                        $values['instructions_ar'],
-                        $values['allowed_types'],
-                        $values['max_file_mb'],
-                        $values['allow_resubmission'],
-                        $values['max_score'],
-                        $values['due_at'],
-                        $values['is_published'],
-                        $actorUserId,
-                    ]
+                if (Database::fetch('SELECT id FROM nv_courses WHERE id = ? FOR UPDATE', [$values['course_id']]) === null) {
+                    return self::validation(['course_id' => 'not_found']);
+                }
+
+                $workspace = self::supportsWorkspace();
+
+                if ($workspace && (int) $values['lesson_id'] > 0) {
+                    $lessonOk = (int) Database::scalar(
+                        'SELECT COUNT(*) FROM nv_course_lessons WHERE id = ? AND course_id = ?',
+                        [(int) $values['lesson_id'], (int) $values['course_id']]
+                    );
+
+                    if ($lessonOk !== 1) {
+                        return self::validation(['lesson_id' => 'invalid_lesson']);
+                    }
+                }
+
+                $affected = self::insertAssignment($actorUserId, $values, $workspace);
+
+                if ($affected !== 1) {
+                    throw new RuntimeException('Assignment creation affected an unexpected row count.');
+                }
+
+                $id = Database::lastInsertId();
+
+                $resourceResult = self::attachResources($id, $actorUserId, $resourceFiles, $storedResources);
+
+                if (($resourceResult['ok'] ?? false) !== true) {
+                    return $resourceResult;
+                }
+
+                AdminAudit::record(
+                    $actorUserId,
+                    AdminAudit::ASSIGNMENT_UPDATE,
+                    $id,
+                    ['entity' => 'assignment', 'operation' => 'create', 'entity_id' => $id]
                 );
-            } else {
-                $affected = Database::execute(
-                    'INSERT INTO nv_assignments
-                        (course_id, title_ar, instructions_ar,
-                         max_score, due_at, is_published, created_by)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)',
-                    [
-                        $values['course_id'],
-                        $values['title_ar'],
-                        $values['instructions_ar'],
-                        $values['max_score'],
-                        $values['due_at'],
-                        $values['is_published'],
-                        $actorUserId,
-                    ]
-                );
+
+                return ['ok' => true, 'changed' => true, 'id' => $id];
+            });
+        } catch (Throwable $exception) {
+            foreach ($storedResources as $path) {
+                SubmissionMedia::deleteStored((string) $path);
             }
 
-            if ($affected !== 1) {
-                throw new RuntimeException('Assignment creation affected an unexpected row count.');
+            throw $exception;
+        }
+
+        if (($result['ok'] ?? false) !== true) {
+            foreach ($storedResources as $path) {
+                SubmissionMedia::deleteStored((string) $path);
             }
 
-            $id = Database::lastInsertId();
-            AdminAudit::record(
-                $actorUserId,
-                AdminAudit::ASSIGNMENT_UPDATE,
-                $id,
-                ['entity' => 'assignment', 'operation' => 'create', 'entity_id' => $id]
-            );
+            return $result;
+        }
 
-            return ['ok' => true, 'changed' => true, 'id' => $id];
-        });
-
-        if (($result['ok'] ?? false) === true && (int) ($result['id'] ?? 0) > 0) {
-            $assignment = Database::fetch(
-                'SELECT a.id, a.course_id, a.title_ar, a.is_published,
-                        c.slug, c.title_ar AS course_title_ar
-                 FROM nv_assignments a
-                 INNER JOIN nv_courses c ON c.id = a.course_id
-                 WHERE a.id = ? LIMIT 1',
-                [(int) $result['id']]
-            );
-
-            if ($assignment !== null && (int) $assignment['is_published'] === 1) {
-                $assignmentId = (int) $assignment['id'];
-                $courseTitle = (string) $assignment['course_title_ar'];
-                $assignmentTitle = (string) $assignment['title_ar'];
-
-                Notifications::notifyCourse(
-                    (int) $assignment['course_id'],
-                    'assignment',
-                    'student.notifications.assignment_title',
-                    ['course' => $courseTitle],
-                    'student.notifications.assignment_body',
-                    [
-                        'assignment' => $assignmentTitle,
-                        'course'     => $courseTitle,
-                    ],
-                    url('student/assignments') . '#assignment-' . $assignmentId,
-                    'assignment.created.' . $assignmentId
-                );
-            }
+        if ((int) ($result['id'] ?? 0) > 0) {
+            self::notifyPublished((int) $result['id']);
         }
 
         return $result;
     }
 
+    /** @return array<string, mixed> */
+    public static function update(int $actorUserId, int $assignmentId, array $input, array $resourceFiles = []): array
+    {
+        self::assertNoActiveTransaction();
+
+        if ($actorUserId <= 0) {
+            return self::failure('forbidden');
+        }
+
+        if (!self::available()) {
+            return self::failure('unavailable');
+        }
+
+        $storedResources = [];
+
+        try {
+            $result = Database::transaction(static function () use ($actorUserId, $assignmentId, $input, $resourceFiles, &$storedResources): array {
+                $ctx = self::readContext($actorUserId);
+
+                if ($ctx === null) {
+                    return self::failure('forbidden');
+                }
+
+                $existing = Database::fetch(
+                    'SELECT id, course_id, is_published FROM nv_assignments WHERE id = ? FOR UPDATE',
+                    [$assignmentId]
+                );
+
+                if ($existing === null) {
+                    return self::failure('not_found');
+                }
+
+                if (!self::canWriteCourse($ctx, (int) $existing['course_id'])) {
+                    return self::failure('forbidden');
+                }
+
+                $values = self::normalize($input);
+
+                if (($values['ok'] ?? false) !== true) {
+                    return $values;
+                }
+
+                $values = $values['values'];
+
+                if (!self::canWriteCourse($ctx, (int) $values['course_id'])) {
+                    return self::failure('forbidden');
+                }
+
+                if (Database::fetch('SELECT id FROM nv_courses WHERE id = ? FOR UPDATE', [$values['course_id']]) === null) {
+                    return self::validation(['course_id' => 'not_found']);
+                }
+
+                $workspace = self::supportsWorkspace();
+
+                if ($workspace && (int) $values['lesson_id'] > 0) {
+                    $lessonOk = (int) Database::scalar(
+                        'SELECT COUNT(*) FROM nv_course_lessons WHERE id = ? AND course_id = ?',
+                        [(int) $values['lesson_id'], (int) $values['course_id']]
+                    );
+
+                    if ($lessonOk !== 1) {
+                        return self::validation(['lesson_id' => 'invalid_lesson']);
+                    }
+                }
+
+                $affected = self::updateAssignmentRow($assignmentId, $values, $workspace);
+
+                if ($affected < 0) {
+                    throw new RuntimeException('Assignment update failed.');
+                }
+
+                $resourceResult = self::attachResources($assignmentId, $actorUserId, $resourceFiles, $storedResources);
+
+                if (($resourceResult['ok'] ?? false) !== true) {
+                    return $resourceResult;
+                }
+
+                AdminAudit::record(
+                    $actorUserId,
+                    AdminAudit::ASSIGNMENT_UPDATE,
+                    $assignmentId,
+                    ['entity' => 'assignment', 'operation' => 'update', 'entity_id' => $assignmentId]
+                );
+
+                return ['ok' => true, 'changed' => true, 'id' => $assignmentId];
+            });
+        } catch (Throwable $exception) {
+            foreach ($storedResources as $path) {
+                SubmissionMedia::deleteStored((string) $path);
+            }
+
+            throw $exception;
+        }
+
+        if (($result['ok'] ?? false) !== true) {
+            foreach ($storedResources as $path) {
+                SubmissionMedia::deleteStored((string) $path);
+            }
+
+            return $result;
+        }
+
+        return ['ok' => true, 'changed' => true, 'id' => $assignmentId];
+    }
+
+    /** @param array<string, mixed> $values */
+    private static function insertAssignment(int $actorUserId, array $values, bool $workspace): int
+    {
+        if ($workspace) {
+            if (self::supportsOptional()) {
+                return Database::execute(
+                    'INSERT INTO nv_assignments
+                        (course_id, lesson_id, title_ar, description_ar, instructions_ar, allowed_types, max_file_mb,
+                         max_attempts, allow_resubmission, late_policy, allow_text, allow_files, allow_links,
+                         is_optional, max_score, due_at, is_published, created_by)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [
+                        $values['course_id'],
+                        $values['lesson_id'],
+                        $values['title_ar'],
+                        $values['description_ar'],
+                        $values['instructions_ar'],
+                        $values['allowed_types'],
+                        $values['max_file_mb'],
+                        $values['max_attempts'],
+                        $values['allow_resubmission'],
+                        $values['late_policy'],
+                        $values['allow_text'],
+                        $values['allow_files'],
+                        $values['allow_links'],
+                        $values['is_optional'],
+                        $values['max_score'],
+                        $values['due_at'],
+                        $values['is_published'],
+                        $actorUserId,
+                    ]
+                );
+            }
+
+            return Database::execute(
+                'INSERT INTO nv_assignments
+                    (course_id, lesson_id, title_ar, description_ar, instructions_ar, allowed_types, max_file_mb,
+                     max_attempts, allow_resubmission, late_policy, allow_text, allow_files, allow_links,
+                     max_score, due_at, is_published, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [
+                    $values['course_id'],
+                    $values['lesson_id'],
+                    $values['title_ar'],
+                    $values['description_ar'],
+                    $values['instructions_ar'],
+                    $values['allowed_types'],
+                    $values['max_file_mb'],
+                    $values['max_attempts'],
+                    $values['allow_resubmission'],
+                    $values['late_policy'],
+                    $values['allow_text'],
+                    $values['allow_files'],
+                    $values['allow_links'],
+                    $values['max_score'],
+                    $values['due_at'],
+                    $values['is_published'],
+                    $actorUserId,
+                ]
+            );
+        }
+
+        if (self::supportsPolicy()) {
+            return Database::execute(
+                'INSERT INTO nv_assignments
+                    (course_id, title_ar, instructions_ar, allowed_types, max_file_mb,
+                     allow_resubmission, max_score, due_at, is_published, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [
+                    $values['course_id'],
+                    $values['title_ar'],
+                    $values['instructions_ar'],
+                    $values['allowed_types'],
+                    $values['max_file_mb'],
+                    $values['allow_resubmission'],
+                    $values['max_score'],
+                    $values['due_at'],
+                    $values['is_published'],
+                    $actorUserId,
+                ]
+            );
+        }
+
+        return Database::execute(
+            'INSERT INTO nv_assignments
+                (course_id, title_ar, instructions_ar,
+                 max_score, due_at, is_published, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [
+                $values['course_id'],
+                $values['title_ar'],
+                $values['instructions_ar'],
+                $values['max_score'],
+                $values['due_at'],
+                $values['is_published'],
+                $actorUserId,
+            ]
+        );
+    }
+
+    /** @param array<string, mixed> $values */
+    private static function updateAssignmentRow(int $assignmentId, array $values, bool $workspace): int
+    {
+        if ($workspace) {
+            if (self::supportsOptional()) {
+                return Database::execute(
+                    'UPDATE nv_assignments
+                     SET course_id = ?, lesson_id = ?, title_ar = ?, description_ar = ?, instructions_ar = ?,
+                         allowed_types = ?, max_file_mb = ?, max_attempts = ?, allow_resubmission = ?,
+                         late_policy = ?, allow_text = ?, allow_files = ?, allow_links = ?, is_optional = ?,
+                         max_score = ?, due_at = ?, is_published = ?
+                     WHERE id = ?',
+                    [
+                        $values['course_id'],
+                        $values['lesson_id'],
+                        $values['title_ar'],
+                        $values['description_ar'],
+                        $values['instructions_ar'],
+                        $values['allowed_types'],
+                        $values['max_file_mb'],
+                        $values['max_attempts'],
+                        $values['allow_resubmission'],
+                        $values['late_policy'],
+                        $values['allow_text'],
+                        $values['allow_files'],
+                        $values['allow_links'],
+                        $values['is_optional'],
+                        $values['max_score'],
+                        $values['due_at'],
+                        $values['is_published'],
+                        $assignmentId,
+                    ]
+                );
+            }
+
+            return Database::execute(
+                'UPDATE nv_assignments
+                 SET course_id = ?, lesson_id = ?, title_ar = ?, description_ar = ?, instructions_ar = ?,
+                     allowed_types = ?, max_file_mb = ?, max_attempts = ?, allow_resubmission = ?,
+                     late_policy = ?, allow_text = ?, allow_files = ?, allow_links = ?,
+                     max_score = ?, due_at = ?, is_published = ?
+                 WHERE id = ?',
+                [
+                    $values['course_id'],
+                    $values['lesson_id'],
+                    $values['title_ar'],
+                    $values['description_ar'],
+                    $values['instructions_ar'],
+                    $values['allowed_types'],
+                    $values['max_file_mb'],
+                    $values['max_attempts'],
+                    $values['allow_resubmission'],
+                    $values['late_policy'],
+                    $values['allow_text'],
+                    $values['allow_files'],
+                    $values['allow_links'],
+                    $values['max_score'],
+                    $values['due_at'],
+                    $values['is_published'],
+                    $assignmentId,
+                ]
+            );
+        }
+
+        if (self::supportsPolicy()) {
+            return Database::execute(
+                'UPDATE nv_assignments
+                 SET course_id = ?, title_ar = ?, instructions_ar = ?, allowed_types = ?,
+                     max_file_mb = ?, allow_resubmission = ?, max_score = ?, due_at = ?, is_published = ?
+                 WHERE id = ?',
+                [
+                    $values['course_id'],
+                    $values['title_ar'],
+                    $values['instructions_ar'],
+                    $values['allowed_types'],
+                    $values['max_file_mb'],
+                    $values['allow_resubmission'],
+                    $values['max_score'],
+                    $values['due_at'],
+                    $values['is_published'],
+                    $assignmentId,
+                ]
+            );
+        }
+
+        return Database::execute(
+            'UPDATE nv_assignments
+             SET course_id = ?, title_ar = ?, instructions_ar = ?, max_score = ?, due_at = ?, is_published = ?
+             WHERE id = ?',
+            [
+                $values['course_id'],
+                $values['title_ar'],
+                $values['instructions_ar'],
+                $values['max_score'],
+                $values['due_at'],
+                $values['is_published'],
+                $assignmentId,
+            ]
+        );
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $files
+     * @param array<int, string> $storedPaths
+     * @return array<string, mixed>
+     */
+    private static function attachResources(int $assignmentId, int $userId, array $files, array &$storedPaths): array
+    {
+        if ($files === []) {
+            return ['ok' => true];
+        }
+
+        if (!self::supportsWorkspace()) {
+            return self::validation(['resources' => 'unavailable']);
+        }
+
+        if (count($files) > 8) {
+            return self::validation(['resources' => 'too_many']);
+        }
+
+        foreach ($files as $file) {
+            if (!is_array($file)) {
+                continue;
+            }
+
+            $stored = SubmissionMedia::storeResource($file, $assignmentId, $userId);
+
+            if (($stored['ok'] ?? false) !== true) {
+                return self::validation([
+                    'resources' => (string) ($stored['error'] ?? 'upload_failed'),
+                ]);
+            }
+
+            $info = (array) $stored['file'];
+            $storedPaths[] = (string) $info['path'];
+
+            Database::execute(
+                'INSERT INTO nv_assignment_resources
+                    (assignment_id, original_name, path, mime, size_bytes, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?)',
+                [
+                    $assignmentId,
+                    $info['original_name'],
+                    $info['path'],
+                    $info['mime'],
+                    $info['size_bytes'],
+                    $userId,
+                ]
+            );
+        }
+
+        return ['ok' => true];
+    }
+
+    private static function notifyPublished(int $assignmentId): void
+    {
+        $assignment = Database::fetch(
+            'SELECT a.id, a.course_id, a.title_ar, a.is_published,
+                    c.title_ar AS course_title_ar
+             FROM nv_assignments a
+             INNER JOIN nv_courses c ON c.id = a.course_id
+             WHERE a.id = ? LIMIT 1',
+            [$assignmentId]
+        );
+
+        if ($assignment === null || (int) $assignment['is_published'] !== 1) {
+            return;
+        }
+
+        $courseTitle = (string) $assignment['course_title_ar'];
+        $assignmentTitle = (string) $assignment['title_ar'];
+
+        Notifications::notifyCourse(
+            (int) $assignment['course_id'],
+            'assignment',
+            'student.notifications.assignment_title',
+            ['course' => $courseTitle],
+            'student.notifications.assignment_body',
+            [
+                'assignment' => $assignmentTitle,
+                'course'     => $courseTitle,
+            ],
+            url('student/assignments') . '#assignment-' . $assignmentId,
+            'assignment.created.' . $assignmentId
+        );
+    }
     /** @return array<string, mixed> */
     public static function delete(int $actorUserId, int $assignmentId): array
     {
@@ -259,6 +705,16 @@ final class Assignments
                     [$assignmentId]
                 );
                 $paths = array_map(static fn (array $row): string => (string) $row['path'], $rows);
+
+                if (self::supportsWorkspace()) {
+                    $resourceRows = Database::fetchAll(
+                        'SELECT path FROM nv_assignment_resources WHERE assignment_id = ?',
+                        [$assignmentId]
+                    );
+                    foreach ($resourceRows as $resourceRow) {
+                        $paths[] = (string) $resourceRow['path'];
+                    }
+                }
 
                 Database::execute('DELETE FROM nv_assignments WHERE id = ?', [$assignmentId]);
 
@@ -323,18 +779,258 @@ final class Assignments
             [$assignmentId]
         );
 
+        $workspace = self::supportsWorkspace();
+
         foreach ($attempts as $index => $attempt) {
             $attempts[$index]['files'] = self::filesForSubmission((int) $attempt['id']);
             $attempts[$index]['student_name'] = trim(
                 (string) $attempt['first_name'] . ' ' . (string) $attempt['last_name']
             );
+            $attempts[$index]['text_answer'] = $workspace ? (string) ($attempt['text_answer'] ?? '') : '';
+            $attempts[$index]['link_url'] = $workspace ? (string) ($attempt['link_url'] ?? '') : '';
+            $attempts[$index]['is_late'] = $workspace ? (int) ($attempt['is_late'] ?? 0) : 0;
+            $attempts[$index]['workflow_status'] = self::workflowStatusFromAttempt($attempt, $workspace);
         }
 
         return [
             'ok'         => true,
             'assignment' => self::assignmentOutput($row),
             'attempts'   => $attempts,
+            'resources'  => self::resourcesForAssignment($assignmentId),
+            'exemptions' => self::supportsExemptions()
+                ? self::exemptionRowsForAssignment($assignmentId)
+                : [],
+            'supported'  => true,
+            'workspace'  => $workspace,
+            'optionalSupported' => self::supportsOptional(),
+            'exemptionsSupported' => self::supportsExemptions(),
         ];
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private static function exemptionRowsForAssignment(int $assignmentId): array
+    {
+        $rows = Database::fetchAll(
+            'SELECT e.id, e.assignment_id, e.user_id, e.reason, e.created_at,
+                    u.first_name, u.last_name, u.email
+             FROM nv_assignment_exemptions e
+             INNER JOIN nv_users u ON u.id = e.user_id
+             WHERE e.assignment_id = ?
+             ORDER BY e.created_at DESC, e.id DESC',
+            [$assignmentId]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id'          => (int) $row['id'],
+            'assignment_id' => (int) $row['assignment_id'],
+            'user_id'     => (int) $row['user_id'],
+            'student_name' => trim((string) $row['first_name'] . ' ' . (string) $row['last_name']),
+            'email'       => (string) $row['email'],
+            'reason'      => (string) ($row['reason'] ?? ''),
+            'created_at'  => (string) ($row['created_at'] ?? ''),
+        ], $rows);
+    }
+
+    /** @return array<string, mixed> */
+    public static function exemptionsForAssignment(int $actorUserId, int $assignmentId): array
+    {
+        $ctx = self::readContext($actorUserId);
+
+        if ($ctx === null) {
+            return self::failure('forbidden');
+        }
+
+        if (!self::available()) {
+            return self::failure('unavailable');
+        }
+
+        $row = Database::fetch('SELECT id, course_id FROM nv_assignments WHERE id = ?', [$assignmentId]);
+
+        if ($row === null) {
+            return self::failure('not_found');
+        }
+
+        if (!self::canReadCourse($ctx, (int) $row['course_id'])) {
+            return self::failure('forbidden');
+        }
+
+        if (!self::supportsExemptions()) {
+            return self::failure('unavailable');
+        }
+
+        return ['ok' => true, 'items' => self::exemptionRowsForAssignment($assignmentId)];
+    }
+
+    /** @return array<string, mixed> */
+    public static function addExemption(
+        int $actorUserId,
+        int $assignmentId,
+        string $studentEmail,
+        string $reason = ''
+    ): array {
+        self::assertNoActiveTransaction();
+
+        if ($actorUserId <= 0) {
+            return self::failure('forbidden');
+        }
+
+        if (!self::available()) {
+            return self::failure('unavailable');
+        }
+
+        $email = strtolower(trim($studentEmail));
+        $reason = trim($reason);
+
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false || mb_strlen($email) > 191) {
+            return self::validation(['email' => 'invalid_email']);
+        }
+
+        if (mb_strlen($reason) > 255) {
+            return self::validation(['reason' => 'too_long']);
+        }
+
+        $result = Database::transaction(static function () use ($actorUserId, $assignmentId, $email, $reason): array {
+            $ctx = self::readContext($actorUserId);
+
+            if ($ctx === null) {
+                return self::failure('forbidden');
+            }
+
+            $assignment = Database::fetch(
+                'SELECT id, course_id FROM nv_assignments WHERE id = ? FOR UPDATE',
+                [$assignmentId]
+            );
+
+            if ($assignment === null) {
+                return self::failure('not_found');
+            }
+
+            $courseId = (int) $assignment['course_id'];
+
+            if (!self::canWriteCourse($ctx, $courseId)) {
+                return self::failure('forbidden');
+            }
+
+            if (!self::supportsExemptions()) {
+                return self::failure('unavailable');
+            }
+
+            $student = Database::fetch(
+                'SELECT u.id
+                 FROM nv_users u
+                 INNER JOIN nv_roles r ON r.id = u.role_id
+                 WHERE LOWER(u.email) = ? AND r.name = ? AND u.status = ?
+                 LIMIT 1',
+                [$email, 'student', 'active']
+            );
+
+            if ($student === null) {
+                return self::validation(['email' => 'student_not_found']);
+            }
+
+            $userId = (int) $student['id'];
+
+            $enrolled = (int) Database::scalar(
+                'SELECT COUNT(*) FROM nv_course_enrollments WHERE user_id = ? AND course_id = ?',
+                [$userId, $courseId]
+            );
+
+            if ($enrolled !== 1) {
+                return self::validation(['email' => 'not_enrolled']);
+            }
+
+            $exists = (int) Database::scalar(
+                'SELECT COUNT(*) FROM nv_assignment_exemptions WHERE assignment_id = ? AND user_id = ?',
+                [$assignmentId, $userId]
+            );
+
+            if ($exists > 0) {
+                return self::validation(['email' => 'already_exempt']);
+            }
+
+            Database::execute(
+                'INSERT INTO nv_assignment_exemptions (assignment_id, user_id, reason, created_by, created_at)
+                 VALUES (?, ?, ?, ?, NOW())',
+                [$assignmentId, $userId, $reason === '' ? null : $reason, $actorUserId]
+            );
+
+            $id = Database::lastInsertId();
+
+            AdminAudit::record(
+                $actorUserId,
+                AdminAudit::ASSIGNMENT_UPDATE,
+                $assignmentId,
+                ['entity' => 'assignment', 'operation' => 'update', 'entity_id' => $assignmentId]
+            );
+
+            return ['ok' => true, 'changed' => true, 'id' => $id, 'user_id' => $userId];
+        });
+
+        return $result;
+    }
+
+    /** @return array<string, mixed> */
+    public static function removeExemption(int $actorUserId, int $assignmentId, int $exemptionId): array
+    {
+        self::assertNoActiveTransaction();
+
+        if ($actorUserId <= 0 || $exemptionId <= 0) {
+            return self::failure('forbidden');
+        }
+
+        if (!self::available()) {
+            return self::failure('unavailable');
+        }
+
+        return Database::transaction(static function () use ($actorUserId, $assignmentId, $exemptionId): array {
+            $ctx = self::readContext($actorUserId);
+
+            if ($ctx === null) {
+                return self::failure('forbidden');
+            }
+
+            $assignment = Database::fetch(
+                'SELECT id, course_id FROM nv_assignments WHERE id = ? FOR UPDATE',
+                [$assignmentId]
+            );
+
+            if ($assignment === null) {
+                return self::failure('not_found');
+            }
+
+            $courseId = (int) $assignment['course_id'];
+
+            if (!self::canWriteCourse($ctx, $courseId)) {
+                return self::failure('forbidden');
+            }
+
+            if (!self::supportsExemptions()) {
+                return self::failure('unavailable');
+            }
+
+            $existing = Database::fetch(
+                'SELECT id FROM nv_assignment_exemptions WHERE id = ? AND assignment_id = ? FOR UPDATE',
+                [$exemptionId, $assignmentId]
+            );
+
+            if ($existing === null) {
+                return self::failure('not_found');
+            }
+
+            Database::execute(
+                'DELETE FROM nv_assignment_exemptions WHERE id = ? AND assignment_id = ?',
+                [$exemptionId, $assignmentId]
+            );
+
+            AdminAudit::record(
+                $actorUserId,
+                AdminAudit::ASSIGNMENT_UPDATE,
+                $assignmentId,
+                ['entity' => 'assignment', 'operation' => 'update', 'entity_id' => $assignmentId]
+            );
+
+            return ['ok' => true, 'changed' => true];
+        });
     }
 
     /** @return array<string, mixed> */
@@ -576,22 +1272,131 @@ final class Assignments
             [$userId, 'active', 'published']
         );
 
+        return [
+            'ok'        => true,
+            'supported' => true,
+            'items'     => self::buildStudentItems($rows, $userId),
+        ];
+    }
+
+    /**
+     * Assignment block data for one course the student is enrolled in.
+     * Never returns assignments from any other course.
+     *
+     * @return array<string, mixed>
+     */
+    public static function forCourseStudent(int $userId, int $courseId): array
+    {
+        $empty = [
+            'ok'               => true,
+            'supported'        => true,
+            'enrolled'         => false,
+            'items'            => [],
+            'incomplete_count' => 0,
+            'total_count'      => 0,
+        ];
+        if ($userId <= 0 || $courseId <= 0) {
+            return $empty;
+        }
+
+        if (!self::available()) {
+            $empty['supported'] = false;
+            return $empty;
+        }
+
+        try {
+            $course = Database::fetch(
+                'SELECT id, status FROM nv_courses WHERE id = ? LIMIT 1',
+                [$courseId]
+            );
+
+            if ($course === null || (string) $course['status'] !== 'published') {
+                return $empty;
+            }
+
+            $enrolled = (int) Database::scalar(
+                'SELECT COUNT(*) FROM nv_course_enrollments
+                 WHERE user_id = ? AND course_id = ? AND status IN (?, ?)',
+                [$userId, $courseId, 'active', 'completed']
+            ) > 0;
+
+            if (!$enrolled) {
+                return $empty;
+            }
+
+            $rows = Database::fetchAll(
+                'SELECT a.*, c.title_ar AS course_title_ar, c.slug AS course_slug
+                 FROM nv_assignments a
+                 INNER JOIN nv_courses c ON c.id = a.course_id
+                 WHERE a.course_id = ? AND a.is_published = 1 AND c.status = ?
+                 ORDER BY (a.due_at IS NULL) ASC, a.due_at ASC, a.id ASC',
+                [$courseId, 'published']
+            );
+        } catch (Throwable $exception) {
+            return ['ok' => true, 'supported' => true, 'enrolled' => false, 'items' => [], 'incomplete_count' => 0];
+        }
+
+        $items = self::buildStudentItems($rows, $userId);
+        $incomplete = 0;
+
+        foreach ($items as $item) {
+            if (in_array($item['workflow_status'], ['not_started', 'in_progress', 'resubmission_requested'], true)) {
+                $incomplete++;
+            }
+        }
+
+        return [
+            'ok'               => true,
+            'supported'        => true,
+            'enrolled'         => true,
+            'items'            => $items,
+            'incomplete_count' => $incomplete,
+            'total_count'      => count($items),
+        ];
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private static function buildStudentItems(array $rows, int $userId): array
+    {
         $now = time();
+        $workspace = self::supportsWorkspace();
         $items = [];
 
         foreach ($rows as $row) {
-            $attempts = Database::fetchAll(
-                'SELECT id, attempt_no, status, score, feedback, submitted_at, graded_at
-                 FROM nv_assignment_submissions
-                 WHERE assignment_id = ? AND user_id = ?
-                 ORDER BY attempt_no ASC',
-                [(int) $row['id'], $userId]
-            );
+            $assignmentId = (int) $row['id'];
+
+            if ($workspace) {
+                $attempts = Database::fetchAll(
+                    'SELECT id, attempt_no, status, score, feedback, submitted_at, graded_at,
+                            text_answer, link_url, is_late
+                     FROM nv_assignment_submissions
+                     WHERE assignment_id = ? AND user_id = ?
+                     ORDER BY attempt_no ASC',
+                    [$assignmentId, $userId]
+                );
+            } else {
+                $attempts = Database::fetchAll(
+                    'SELECT id, attempt_no, status, score, feedback, submitted_at, graded_at
+                     FROM nv_assignment_submissions
+                     WHERE assignment_id = ? AND user_id = ?
+                     ORDER BY attempt_no ASC',
+                    [$assignmentId, $userId]
+                );
+            }
 
             $best = null;
             $bestAttempt = null;
 
-            foreach ($attempts as $attempt) {
+            foreach ($attempts as $index => $attempt) {
+                $attempts[$index]['files'] = self::filesForSubmission((int) $attempt['id']);
+                $attempts[$index]['text_answer'] = $workspace ? (string) ($attempt['text_answer'] ?? '') : '';
+                $attempts[$index]['link_url'] = $workspace ? (string) ($attempt['link_url'] ?? '') : '';
+                $attempts[$index]['is_late'] = $workspace ? (int) ($attempt['is_late'] ?? 0) : 0;
+                $attempts[$index]['workflow_status'] = self::workflowStatusFromAttempt($attempt, $workspace);
+
                 if ($attempt['score'] !== null
                     && ($best === null || (float) $attempt['score'] > $best)
                 ) {
@@ -601,31 +1406,48 @@ final class Assignments
             }
 
             $due = $row['due_at'] === null ? null : strtotime((string) $row['due_at']);
-            $open = $due === null || $due === false || $now <= $due;
+            $hasDue = $due !== null && $due !== false;
+            $open = !$hasDue || $now <= (int) $due;
+            $policy = self::rowPolicy($row);
             $assignment = self::assignmentOutput($row);
-            $assignment['attempts'] = array_map(static function (array $attempt): array {
-                $attempt['files'] = self::filesForSubmission((int) $attempt['id']);
-
-                return $attempt;
-            }, $attempts);
+            $assignment['attempts'] = $attempts;
             $assignment['best_score'] = $best;
             $assignment['best_feedback'] = $bestAttempt === null ? null : $bestAttempt['feedback'];
             $assignment['attempt_count'] = count($attempts);
-            $assignment['can_submit'] = $open
-                && count($attempts) < self::MAX_ATTEMPTS
-                && ($assignment['allow_resubmission'] || count($attempts) === 0);
+            $latest = $attempts === [] ? null : $attempts[count($attempts) - 1];
+            $lastStatus = $latest === null ? null : (string) $latest['status'];
+            $resubmissionOpen = $policy['allow_resubmission']
+                || $lastStatus === 'resubmission_requested';
+            $deadlineOk = $open || $policy['late_policy'] === 'allow';
+            $assignment['can_submit'] = $deadlineOk
+                && count($attempts) < $policy['max_attempts']
+                && (count($attempts) === 0 || $resubmissionOpen);
             $assignment['is_open'] = $open;
+            $assignment['is_overdue'] = !$open;
+            $assignment['remaining_seconds'] = $hasDue ? max(0, (int) $due - $now) : null;
+            $assignment['accepts_late'] = $policy['late_policy'] === 'allow';
+            $assignment['resubmission_open'] = $resubmissionOpen;
+            $assignment['workflow_status'] = $latest === null
+                ? 'not_started'
+                : (string) $latest['workflow_status'];
+            $assignment['latest_submission'] = $latest;
+            $assignment['can_delete_latest'] = $workspace
+                && $latest !== null
+                && $lastStatus !== 'graded'
+                && ($policy['allow_resubmission'] || $lastStatus === 'resubmission_requested');
+            $assignment['attachments'] = $workspace ? self::resourcesForAssignment($assignmentId) : [];
             $items[] = $assignment;
         }
 
-        return ['ok' => true, 'supported' => true, 'items' => $items];
+        return $items;
     }
 
     /**
      * @param array<int, array<string, mixed>> $files
+     * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
-    public static function submit(int $userId, int $assignmentId, array $files): array
+    public static function submit(int $userId, int $assignmentId, array $files, array $payload = []): array
     {
         self::assertNoActiveTransaction();
 
@@ -637,22 +1459,52 @@ final class Assignments
             return self::failure('unavailable');
         }
 
-        if ($files === []) {
+        $workspace = self::supportsWorkspace();
+        $rawText = $payload['text_answer'] ?? '';
+        $rawLink = $payload['link_url'] ?? '';
+        $text = is_scalar($rawText) ? trim((string) $rawText) : '';
+        $link = is_scalar($rawLink) ? trim((string) $rawLink) : '';
+
+        if (!$workspace && $files === []) {
             return self::validation(['files' => 'required']);
         }
 
-        if (count($files) > self::MAX_FILES) {
+        if ($files !== [] && count($files) > self::MAX_FILES) {
             return self::validation(['files' => 'too_many']);
         }
 
+        if ($workspace) {
+            if ($text !== '' && mb_strlen($text) > self::MAX_TEXT) {
+                return self::validation(['text_answer' => 'too_long']);
+            }
+            if ($link !== '') {
+                if (mb_strlen($link) > self::MAX_LINK) {
+                    return self::validation(['link_url' => 'too_long']);
+                }
+                $validLink = filter_var($link, FILTER_VALIDATE_URL) !== false
+                    && preg_match('#^https?://#i', $link) === 1;
+                if (!$validLink) {
+                    return self::validation(['link_url' => 'invalid_link']);
+                }
+            }
+            if ($files === [] && $text === '' && $link === '') {
+                return self::validation(['files' => 'required']);
+            }
+        }
+
         $stored = [];
+        $cleanupPaths = [];
 
         try {
             $result = Database::transaction(static function () use (
                 $userId,
                 $assignmentId,
                 $files,
-                &$stored
+                $text,
+                $link,
+                $workspace,
+                &$stored,
+                &$cleanupPaths
             ): array {
                 $assignment = Database::fetch(
                     'SELECT a.*, c.status AS course_status
@@ -682,11 +1534,34 @@ final class Assignments
                     return self::failure('not_found');
                 }
 
+                $policy = self::rowPolicy($assignment);
+
+                if ($workspace) {
+                    if ($text !== '' && !$policy['allow_text']) {
+                        return self::validation(['text_answer' => 'not_allowed']);
+                    }
+                    if ($link !== '' && !$policy['allow_links']) {
+                        return self::validation(['link_url' => 'not_allowed']);
+                    }
+                    if ($files !== [] && !$policy['allow_files']) {
+                        return self::validation(['files' => 'not_allowed']);
+                    }
+                    if ($text === '' && $link === '' && $files === []) {
+                        return self::validation(['files' => 'required']);
+                    }
+                }
+
+                $isLate = false;
+
                 if ($assignment['due_at'] !== null
                     && strtotime((string) $assignment['due_at']) !== false
                     && time() > strtotime((string) $assignment['due_at'])
                 ) {
-                    return self::validation(['files' => 'closed']);
+                    if ($workspace && $policy['late_policy'] === 'allow') {
+                        $isLate = true;
+                    } else {
+                        return self::validation(['files' => 'closed']);
+                    }
                 }
 
                 $attempts = (int) Database::scalar(
@@ -695,14 +1570,21 @@ final class Assignments
                     [$assignmentId, $userId]
                 );
 
-                if ($attempts >= self::MAX_ATTEMPTS) {
+                if ($attempts >= $policy['max_attempts']) {
                     return self::validation(['files' => 'too_many_attempts']);
                 }
 
-                $policy = self::rowPolicy($assignment);
-
                 if ($attempts >= 1 && !$policy['allow_resubmission']) {
-                    return self::validation(['files' => 'resubmission_closed']);
+                    $lastStatus = Database::fetch(
+                        'SELECT status FROM nv_assignment_submissions
+                         WHERE assignment_id = ? AND user_id = ?
+                         ORDER BY attempt_no DESC, id DESC LIMIT 1',
+                        [$assignmentId, $userId]
+                    );
+
+                    if ($lastStatus === null || (string) $lastStatus['status'] !== 'resubmission_requested') {
+                        return self::validation(['files' => 'resubmission_closed']);
+                    }
                 }
 
                 $storePolicy = [
@@ -725,15 +1607,35 @@ final class Assignments
                     }
 
                     $stored[] = (array) $storedFile['file'];
+                    $cleanupPaths[] = (string) $storedFile['file']['path'];
                 }
 
                 $attemptNo = $attempts + 1;
-                $affected = Database::execute(
-                    'INSERT INTO nv_assignment_submissions
-                        (assignment_id, user_id, attempt_no, status, submitted_at)
-                     VALUES (?, ?, ?, ?, NOW())',
-                    [$assignmentId, $userId, $attemptNo, 'submitted']
-                );
+
+                if ($workspace) {
+                    $affected = Database::execute(
+                        'INSERT INTO nv_assignment_submissions
+                            (assignment_id, user_id, attempt_no, text_answer, link_url,
+                             status, is_late, submitted_at)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, NOW())',
+                        [
+                            $assignmentId,
+                            $userId,
+                            $attemptNo,
+                            $text === '' ? null : $text,
+                            $link === '' ? null : $link,
+                            'submitted',
+                            $isLate ? 1 : 0,
+                        ]
+                    );
+                } else {
+                    $affected = Database::execute(
+                        'INSERT INTO nv_assignment_submissions
+                            (assignment_id, user_id, attempt_no, status, submitted_at)
+                         VALUES (?, ?, ?, ?, NOW())',
+                        [$assignmentId, $userId, $attemptNo, 'submitted']
+                    );
+                }
 
                 if ($affected !== 1) {
                     throw new RuntimeException('Submission creation affected an unexpected row count.');
@@ -759,16 +1661,16 @@ final class Assignments
                 return ['ok' => true, 'changed' => true, 'id' => $submissionId];
             });
         } catch (Throwable $exception) {
-            foreach ($stored as $file) {
-                SubmissionMedia::deleteStored((string) $file['path']);
+            foreach ($cleanupPaths as $path) {
+                SubmissionMedia::deleteStored((string) $path);
             }
 
             throw $exception;
         }
 
         if (($result['ok'] ?? false) !== true) {
-            foreach ($stored as $file) {
-                SubmissionMedia::deleteStored((string) $file['path']);
+            foreach ($cleanupPaths as $path) {
+                SubmissionMedia::deleteStored((string) $path);
             }
 
             return $result;
@@ -777,6 +1679,371 @@ final class Assignments
         return ['ok' => true, 'changed' => true, 'id' => (int) $result['id']];
     }
 
+    /**
+     * Student removes their latest ungraded attempt when policy allows.
+     *
+     * @return array<string, mixed>
+     */
+    public static function deleteSubmission(int $userId, int $submissionId): array
+    {
+        self::assertNoActiveTransaction();
+
+        if ($userId <= 0) {
+            return self::failure('forbidden');
+        }
+
+        if (!self::available() || !self::supportsWorkspace()) {
+            return self::failure('unavailable');
+        }
+
+        $paths = [];
+
+        $result = Database::transaction(static function () use ($userId, $submissionId, &$paths): array {
+            $submission = Database::fetch(
+                'SELECT s.id, s.assignment_id, s.user_id, s.attempt_no, s.status,
+                        a.allow_resubmission, a.course_id
+                 FROM nv_assignment_submissions s
+                 INNER JOIN nv_assignments a ON a.id = s.assignment_id
+                 WHERE s.id = ? FOR UPDATE',
+                [$submissionId]
+            );
+
+            if ($submission === null) {
+                return self::failure('not_found');
+            }
+
+            if ((int) $submission['user_id'] !== $userId) {
+                return self::failure('forbidden');
+            }
+
+            $latestNo = (int) Database::scalar(
+                'SELECT MAX(attempt_no) FROM nv_assignment_submissions
+                 WHERE assignment_id = ? AND user_id = ?',
+                [(int) $submission['assignment_id'], $userId]
+            );
+
+            if ((int) $submission['attempt_no'] !== $latestNo) {
+                return self::validation(['submission' => 'not_latest']);
+            }
+
+            $status = (string) $submission['status'];
+
+            if ($status === 'graded') {
+                return self::validation(['submission' => 'graded_locked']);
+            }
+
+            if ((int) $submission['allow_resubmission'] !== 1 && $status !== 'resubmission_requested') {
+                return self::validation(['submission' => 'locked']);
+            }
+
+            $rows = Database::fetchAll(
+                'SELECT path FROM nv_assignment_files WHERE submission_id = ?',
+                [$submissionId]
+            );
+            $paths = array_map(static fn (array $row): string => (string) $row['path'], $rows);
+
+            Database::execute('DELETE FROM nv_assignment_submissions WHERE id = ?', [$submissionId]);
+
+            return ['ok' => true, 'changed' => true];
+        });
+
+        if (($result['ok'] ?? false) === true) {
+            foreach ($paths as $path) {
+                SubmissionMedia::deleteStored($path);
+            }
+        }
+
+        return $result;
+    }
+
+    /** @return array<string, mixed> */
+    public static function markUnderReview(int $actorUserId, int $submissionId): array
+    {
+        self::assertNoActiveTransaction();
+
+        if (!self::available()) {
+            return self::failure('unavailable');
+        }
+
+        $result = Database::transaction(static function () use ($actorUserId, $submissionId): array {
+            $ctx = self::readContext($actorUserId);
+
+            if ($ctx === null) {
+                return self::failure('forbidden');
+            }
+
+            $submission = Database::fetch(
+                'SELECT s.id, s.assignment_id, s.status, a.course_id
+                 FROM nv_assignment_submissions s
+                 INNER JOIN nv_assignments a ON a.id = s.assignment_id
+                 WHERE s.id = ? FOR UPDATE',
+                [$submissionId]
+            );
+
+            if ($submission === null) {
+                return self::failure('not_found');
+            }
+
+            if (!self::canWriteCourse($ctx, (int) $submission['course_id'])) {
+                return self::failure('forbidden');
+            }
+
+            $status = (string) $submission['status'];
+
+            if (!in_array($status, ['submitted', 'under_review'], true)) {
+                return self::validation(['status' => 'invalid_transition']);
+            }
+
+            if ($status !== 'under_review') {
+                Database::execute(
+                    'UPDATE nv_assignment_submissions SET status = ? WHERE id = ?',
+                    ['under_review', $submissionId]
+                );
+            }
+
+            AdminAudit::record(
+                $actorUserId,
+                AdminAudit::ASSIGNMENT_UPDATE,
+                (int) $submission['assignment_id'],
+                ['entity' => 'assignment', 'operation' => 'under_review', 'entity_id' => $submissionId]
+            );
+
+            return ['ok' => true, 'changed' => true];
+        });
+
+        return $result;
+    }
+
+    /** @return array<string, mixed> */
+    public static function requestResubmission(int $actorUserId, int $submissionId, string $feedback): array
+    {
+        self::assertNoActiveTransaction();
+
+        if (!self::available()) {
+            return self::failure('unavailable');
+        }
+
+        $feedback = trim($feedback);
+
+        if (mb_strlen($feedback) > self::MAX_FEEDBACK) {
+            return self::validation(['feedback' => 'too_long']);
+        }
+
+        $target = null;
+
+        $result = Database::transaction(static function () use ($actorUserId, $submissionId, $feedback, &$target): array {
+            $ctx = self::readContext($actorUserId);
+
+            if ($ctx === null) {
+                return self::failure('forbidden');
+            }
+
+            $submission = Database::fetch(
+                'SELECT s.id, s.user_id, s.assignment_id, s.status, a.course_id, a.title_ar,
+                        c.title_ar AS course_title_ar
+                 FROM nv_assignment_submissions s
+                 INNER JOIN nv_assignments a ON a.id = s.assignment_id
+                 INNER JOIN nv_courses c ON c.id = a.course_id
+                 WHERE s.id = ? FOR UPDATE',
+                [$submissionId]
+            );
+
+            if ($submission === null) {
+                return self::failure('not_found');
+            }
+
+            if (!self::canWriteCourse($ctx, (int) $submission['course_id'])) {
+                return self::failure('forbidden');
+            }
+
+            if ((string) $submission['status'] === 'graded') {
+                return self::validation(['status' => 'invalid_transition']);
+            }
+
+            Database::execute(
+                "UPDATE nv_assignment_submissions
+                 SET status = 'resubmission_requested', score = NULL, feedback = ?,
+                     graded_by = ?, graded_at = NOW()
+                 WHERE id = ?",
+                [$feedback === '' ? null : $feedback, $actorUserId, $submissionId]
+            );
+
+            AdminAudit::record(
+                $actorUserId,
+                AdminAudit::ASSIGNMENT_UPDATE,
+                (int) $submission['assignment_id'],
+                ['entity' => 'assignment', 'operation' => 'request_resubmission', 'entity_id' => $submissionId]
+            );
+
+            $target = [
+                'user_id'       => (int) $submission['user_id'],
+                'assignment_id' => (int) $submission['assignment_id'],
+                'title_ar'      => (string) $submission['title_ar'],
+                'course_ar'     => (string) $submission['course_title_ar'],
+                'feedback'      => $feedback,
+            ];
+
+            return ['ok' => true, 'changed' => true];
+        });
+
+        if (($result['ok'] ?? false) === true && is_array($target)) {
+            try {
+                Notifications::notify(
+                    (int) $target['user_id'],
+                    'assignment',
+                    'student.notifications.resubmission_title',
+                    ['assignment' => (string) $target['title_ar']],
+                    'student.notifications.resubmission_body',
+                    [
+                        'assignment' => (string) $target['title_ar'],
+                        'course'     => (string) $target['course_ar'],
+                    ],
+                    url('student/assignments') . '#assignment-' . (int) $target['assignment_id'],
+                    'assignment.resubmission.' . $submissionId . '.' . md5((string) $target['feedback'])
+                );
+            } catch (Throwable $exception) {
+                // Notification failures must not roll back a saved review action.
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function resourcesForAssignment(int $assignmentId): array
+    {
+        if ($assignmentId <= 0 || !self::supportsWorkspace()) {
+            return [];
+        }
+
+        try {
+            $rows = Database::fetchAll(
+                'SELECT id, original_name, mime, size_bytes, created_at
+                 FROM nv_assignment_resources
+                 WHERE assignment_id = ? ORDER BY id ASC',
+                [$assignmentId]
+            );
+        } catch (Throwable $exception) {
+            return [];
+        }
+
+        return array_map(static fn (array $row): array => [
+            'id'            => (int) $row['id'],
+            'original_name' => (string) $row['original_name'],
+            'mime'          => (string) $row['mime'],
+            'size_bytes'    => (int) $row['size_bytes'],
+            'created_at'    => (string) ($row['created_at'] ?? ''),
+            'url'           => url('assignments/' . $assignmentId . '/resources/' . (int) $row['id']),
+        ], $rows);
+    }
+
+    /**
+     * @return array{path: string, mime: string, name: string}|null
+     */
+    public static function resourceForServing(int $actorUserId, int $assignmentId, int $resourceId): ?array
+    {
+        if ($actorUserId <= 0 || $assignmentId <= 0 || $resourceId <= 0 || !self::supportsWorkspace()) {
+            return null;
+        }
+
+        $row = Database::fetch(
+            'SELECT r.path, r.mime, r.original_name, a.course_id, a.is_published, c.status AS course_status
+             FROM nv_assignment_resources r
+             INNER JOIN nv_assignments a ON a.id = r.assignment_id
+             INNER JOIN nv_courses c ON c.id = a.course_id
+             WHERE r.id = ? AND r.assignment_id = ?',
+            [$resourceId, $assignmentId]
+        );
+
+        if ($row === null) {
+            return null;
+        }
+
+        $allowed = false;
+        $ctx = self::readContext($actorUserId);
+
+        if ($ctx !== null && self::canReadCourse($ctx, (int) $row['course_id'])) {
+            $allowed = true;
+        } elseif ((int) $row['is_published'] === 1 && (string) $row['course_status'] === 'published') {
+            try {
+                $allowed = (int) Database::scalar(
+                    'SELECT COUNT(*) FROM nv_course_enrollments
+                     WHERE user_id = ? AND course_id = ? AND status IN (?, ?)',
+                    [$actorUserId, (int) $row['course_id'], 'active', 'completed']
+                ) > 0;
+            } catch (Throwable $exception) {
+                $allowed = false;
+            }
+        }
+
+        if (!$allowed) {
+            return null;
+        }
+
+        $absolute = SubmissionMedia::absolutePath((string) $row['path']);
+
+        return $absolute === null ? null : [
+            'path' => $absolute,
+            'mime' => (string) $row['mime'],
+            'name' => (string) $row['original_name'],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function deleteResource(int $actorUserId, int $assignmentId, int $resourceId): array
+    {
+        self::assertNoActiveTransaction();
+
+        if (!self::available() || !self::supportsWorkspace()) {
+            return self::failure('unavailable');
+        }
+
+        $path = null;
+
+        $result = Database::transaction(static function () use ($actorUserId, $assignmentId, $resourceId, &$path): array {
+            $ctx = self::readContext($actorUserId);
+
+            if ($ctx === null) {
+                return self::failure('forbidden');
+            }
+
+            $row = Database::fetch(
+                'SELECT r.id, r.path, a.course_id
+                 FROM nv_assignment_resources r
+                 INNER JOIN nv_assignments a ON a.id = r.assignment_id
+                 WHERE r.id = ? AND r.assignment_id = ? FOR UPDATE',
+                [$resourceId, $assignmentId]
+            );
+
+            if ($row === null) {
+                return self::failure('not_found');
+            }
+
+            if (!self::canWriteCourse($ctx, (int) $row['course_id'])) {
+                return self::failure('forbidden');
+            }
+
+            $path = (string) $row['path'];
+            Database::execute('DELETE FROM nv_assignment_resources WHERE id = ?', [$resourceId]);
+
+            AdminAudit::record(
+                $actorUserId,
+                AdminAudit::ASSIGNMENT_UPDATE,
+                $assignmentId,
+                ['entity' => 'assignment', 'operation' => 'delete_resource', 'entity_id' => $resourceId]
+            );
+
+            return ['ok' => true, 'changed' => true];
+        });
+
+        if (($result['ok'] ?? false) === true && is_string($path) && $path !== '') {
+            SubmissionMedia::deleteStored($path);
+        }
+
+        return $result;
+    }
     /**
      * Owner or admin with courses.view. Students cannot read another
      * student's submission even in the same course.
@@ -840,6 +2107,53 @@ final class Assignments
                 && Schema::hasColumn('nv_assignments', 'allowed_types')
                 && Schema::hasColumn('nv_assignments', 'max_file_mb')
                 && Schema::hasColumn('nv_assignments', 'allow_resubmission');
+        } catch (Throwable $exception) {
+            return false;
+        }
+    }
+
+    /**
+     * True when migration 027 workspace columns/table exist.
+     */
+    public static function supportsWorkspace(): bool
+    {
+        try {
+            return self::supportsPolicy()
+                && Schema::hasColumn('nv_assignments', 'lesson_id')
+                && Schema::hasColumn('nv_assignments', 'max_attempts')
+                && Schema::hasColumn('nv_assignments', 'late_policy')
+                && Schema::hasColumn('nv_assignments', 'allow_text')
+                && Schema::hasColumn('nv_assignments', 'allow_files')
+                && Schema::hasColumn('nv_assignments', 'allow_links')
+                && Schema::hasColumn('nv_assignment_submissions', 'text_answer')
+                && Schema::hasColumn('nv_assignment_submissions', 'link_url')
+                && Schema::hasColumn('nv_assignment_submissions', 'is_late')
+                && Schema::hasTable('nv_assignment_resources');
+        } catch (Throwable $exception) {
+            return false;
+        }
+    }
+    /**
+     * True when migration 029 optional-assignment column exists.
+     */
+    public static function supportsOptional(): bool
+    {
+        try {
+            return self::available() && Schema::hasColumn('nv_assignments', 'is_optional');
+        } catch (Throwable $exception) {
+            return false;
+        }
+    }
+
+    /**
+     * True when migration 029 per-student exemption table exists.
+     */
+    public static function supportsExemptions(): bool
+    {
+        try {
+            return self::available()
+                && self::supportsOptional()
+                && Schema::hasTable('nv_assignment_exemptions');
         } catch (Throwable $exception) {
             return false;
         }
@@ -943,31 +2257,56 @@ final class Assignments
             $best = $row['best_score'] === null ? null : (float) $row['best_score'];
         }
 
+        $dueTs = $due === null ? null : strtotime($due);
+        $hasDue = $dueTs !== null && $dueTs !== false;
+
         return [
             'id'               => $id,
             'course_id'        => (int) ($row['course_id'] ?? 0),
             'course_title_ar'  => (string) ($row['course_title_ar'] ?? ''),
             'course_slug'      => (string) ($row['course_slug'] ?? ''),
             'course_status'    => (string) ($row['course_status'] ?? ''),
+            'lesson_id'        => $policy['lesson_id'],
             'title_ar'         => (string) ($row['title_ar'] ?? ''),
+            'description_ar'   => (string) ($row['description_ar'] ?? ''),
             'instructions_ar'  => (string) ($row['instructions_ar'] ?? ''),
             'allowed_types'    => $policy['allowed_types'],
             'max_file_mb'      => $policy['max_mb'],
             'allow_resubmission' => $policy['allow_resubmission'],
+            'max_attempts'     => $policy['max_attempts'],
+            'late_policy'      => $policy['late_policy'],
+            'allow_text'       => $policy['allow_text'],
+            'allow_files'      => $policy['allow_files'],
+            'allow_links'      => $policy['allow_links'],
+            'is_optional'      => (int) ($row['is_optional'] ?? 0),
+            'timezone'         => self::TIMEZONE,
             'max_score'        => (float) ($row['max_score'] ?? 0),
             'due_at'           => $due,
+            'due_has_time'     => $hasDue,
             'is_published'     => (int) ($row['is_published'] ?? 0),
             'submission_count' => (int) ($row['submission_count'] ?? 0),
             'student_count'    => (int) ($row['student_count'] ?? 0),
             'pending_count'    => (int) ($row['pending_count'] ?? 0),
+            'late_count'       => (int) ($row['late_count'] ?? 0),
+            'resubmission_count' => (int) ($row['resubmission_count'] ?? 0),
             'best_score'       => $best,
             'created_at'       => (string) ($row['created_at'] ?? ''),
+            'resources'        => self::supportsWorkspace() ? self::resourcesForAssignment($id) : [],
         ];
     }
-
     /**
      * @param array<string, mixed> $row
-     * @return array{allowed_types: array<int, string>, max_mb: ?int, allow_resubmission: bool}
+     * @return array{
+     *   allowed_types: array<int, string>,
+     *   max_mb: ?int,
+     *   allow_resubmission: bool,
+     *   lesson_id: int,
+     *   max_attempts: int,
+     *   late_policy: string,
+     *   allow_text: bool,
+     *   allow_files: bool,
+     *   allow_links: bool
+     * }
      */
     private static function rowPolicy(array $row): array
     {
@@ -982,13 +2321,35 @@ final class Assignments
             || $row['allow_resubmission'] === null
             || (int) $row['allow_resubmission'] === 1;
 
+        $lessonId = array_key_exists('lesson_id', $row) && $row['lesson_id'] !== null
+            ? (int) $row['lesson_id']
+            : 0;
+        $maxAttempts = array_key_exists('max_attempts', $row) && $row['max_attempts'] !== null
+            ? max(1, min(self::MAX_ATTEMPTS, (int) $row['max_attempts']))
+            : self::MAX_ATTEMPTS;
+        $latePolicy = array_key_exists('late_policy', $row) && (string) $row['late_policy'] === 'allow'
+            ? 'allow'
+            : 'block';
+        $allowText = !array_key_exists('allow_text', $row) || $row['allow_text'] === null
+            || (int) $row['allow_text'] === 1;
+        $allowFiles = !array_key_exists('allow_files', $row) || $row['allow_files'] === null
+            || (int) $row['allow_files'] === 1;
+        $allowLinks = array_key_exists('allow_links', $row)
+            && $row['allow_links'] !== null
+            && (int) $row['allow_links'] === 1;
+
         return [
             'allowed_types'      => $types,
             'max_mb'             => $maxMb,
             'allow_resubmission' => $allowResubmission,
+            'lesson_id'          => $lessonId,
+            'max_attempts'       => $maxAttempts,
+            'late_policy'        => $latePolicy,
+            'allow_text'         => $allowText,
+            'allow_files'        => $allowFiles,
+            'allow_links'        => $allowLinks,
         ];
     }
-
     /**
      * Strict parser for the admin form: unknown tokens are rejected instead
      * of silently widening the policy to all types.
@@ -1049,9 +2410,10 @@ final class Assignments
         $errors = [];
         $courseId = (int) ($input['course_id'] ?? 0);
         $titleAr = trim((string) ($input['title_ar'] ?? ''));
+        $descriptionAr = trim((string) ($input['description_ar'] ?? ''));
         $instructionsAr = trim((string) ($input['instructions_ar'] ?? ''));
         $maxScore = self::normalizeScore($input['max_score'] ?? '100', 1000.0);
-        $due = self::normalizeDue($input['due_at'] ?? '');
+        $due = self::normalizeDeadline($input, $errors);
         $types = self::parseAllowedTypes($input['allowed_types'] ?? []);
         $globalMaxMb = max(1, (int) config('uploads.max_submission_mb', 20));
         $maxFileMb = null;
@@ -1076,6 +2438,60 @@ final class Assignments
             ? (self::truthy($input['allow_resubmission']) ? 1 : 0)
             : 1;
 
+        $workspace = self::supportsWorkspace();
+
+        $lessonId = 0;
+
+        if (array_key_exists('lesson_id', $input) && is_scalar($input['lesson_id'])) {
+            $rawLesson = trim((string) $input['lesson_id']);
+
+            if ($rawLesson !== '' && preg_match('/^\d{1,10}$/', $rawLesson) === 1) {
+                $lessonId = (int) $rawLesson;
+            } elseif ($rawLesson !== '') {
+                $errors['lesson_id'] = 'invalid_lesson';
+            }
+        }
+
+        $maxAttempts = self::MAX_ATTEMPTS;
+
+        if (array_key_exists('max_attempts', $input) && is_scalar($input['max_attempts'])) {
+            $rawAttempts = trim((string) $input['max_attempts']);
+
+            if ($rawAttempts !== '') {
+                if (preg_match('/^\d{1,2}$/', $rawAttempts) !== 1
+                    || (int) $rawAttempts < 1
+                    || (int) $rawAttempts > self::MAX_ATTEMPTS
+                ) {
+                    $errors['max_attempts'] = 'invalid_attempts';
+                } else {
+                    $maxAttempts = (int) $rawAttempts;
+                }
+            }
+        }
+
+        $latePolicy = 'block';
+
+        if (array_key_exists('late_policy', $input) && is_scalar($input['late_policy'])) {
+            $candidate = trim((string) $input['late_policy']);
+
+            if ($candidate !== '') {
+                if (!in_array($candidate, ['block', 'allow'], true)) {
+                    $errors['late_policy'] = 'invalid_policy';
+                } else {
+                    $latePolicy = $candidate;
+                }
+            }
+        }
+
+        $allowText = array_key_exists('allow_text', $input) ? (self::truthy($input['allow_text']) ? 1 : 0) : 1;
+        $allowFiles = array_key_exists('allow_files', $input) ? (self::truthy($input['allow_files']) ? 1 : 0) : 1;
+        $allowLinks = array_key_exists('allow_links', $input) ? (self::truthy($input['allow_links']) ? 1 : 0) : 0;
+        $isOptional = array_key_exists('is_optional', $input) ? (self::truthy($input['is_optional']) ? 1 : 0) : 0;
+
+        if ($workspace && ($allowText + $allowFiles + $allowLinks) === 0) {
+            $errors['allow_files'] = 'types_required';
+        }
+
         if ($courseId <= 0) {
             $errors['course_id'] = 'required';
         }
@@ -1086,16 +2502,16 @@ final class Assignments
             $errors['title_ar'] = 'too_long';
         }
 
+        if (mb_strlen($descriptionAr) > self::MAX_DESCRIPTION) {
+            $errors['description_ar'] = 'too_long';
+        }
+
         if (mb_strlen($instructionsAr) > self::MAX_INSTRUCTIONS) {
             $errors['instructions_ar'] = 'too_long';
         }
 
         if ($maxScore === false || $maxScore <= 0) {
             $errors['max_score'] = 'invalid_score';
-        }
-
-        if ($due === false) {
-            $errors['due_at'] = 'invalid_due';
         }
 
         if ($types['ok'] !== true) {
@@ -1110,11 +2526,19 @@ final class Assignments
             'ok'     => true,
             'values' => [
                 'course_id'       => $courseId,
+                'lesson_id'       => $lessonId > 0 ? $lessonId : null,
                 'title_ar'        => $titleAr,
+                'description_ar'  => $descriptionAr === '' ? null : $descriptionAr,
                 'instructions_ar' => $instructionsAr,
                 'allowed_types'   => implode(',', $types['types']),
                 'max_file_mb'     => $maxFileMb,
+                'max_attempts'    => $maxAttempts,
                 'allow_resubmission' => $allowResubmission,
+                'late_policy'     => $latePolicy,
+                'allow_text'      => $allowText,
+                'allow_files'     => $allowFiles,
+                'allow_links'     => $allowLinks,
+                'is_optional'     => $isOptional,
                 'max_score'       => $maxScore,
                 'due_at'          => $due,
                 'is_published'    => self::truthy($input['is_published'] ?? true) ? 1 : 0,
@@ -1122,6 +2546,95 @@ final class Assignments
         ];
     }
 
+    /**
+     * Computes the deadline from a preset or explicit custom fields in the
+     * academy timezone (Africa/Cairo). Presets are measured from "now".
+     *
+     * @param array<string, mixed> $input
+     * @param array<string, string> $errors
+     */
+    private static function normalizeDeadline(array $input, array &$errors): ?string
+    {
+        $preset = isset($input['deadline_preset']) && is_scalar($input['deadline_preset'])
+            ? strtolower(trim((string) $input['deadline_preset']))
+            : '';
+        $now = new \DateTimeImmutable('now', new \DateTimeZone(self::TIMEZONE));
+        $modifiers = [
+            '24h'    => '+24 hours',
+            '48h'    => '+48 hours',
+            '3d'     => '+3 days',
+            '5d'     => '+5 days',
+            'week'   => '+7 days',
+            '2weeks' => '+14 days',
+            'month'  => '+1 month',
+        ];
+
+        if ($preset === 'none') {
+            return null;
+        }
+
+        if ($preset !== '' && $preset !== 'custom' && isset($modifiers[$preset])) {
+            return $now->modify($modifiers[$preset])->format('Y-m-d H:i:s');
+        }
+
+        $raw = $input['due_at'] ?? '';
+
+        if ((!is_scalar($raw) || trim((string) $raw) === '')
+            && isset($input['due_date'])
+            && is_scalar($input['due_date'])
+        ) {
+            $datePart = trim((string) $input['due_date']);
+            $timePart = isset($input['due_time']) && is_scalar($input['due_time'])
+                ? trim((string) $input['due_time'])
+                : '';
+            if ($datePart !== '') {
+                $raw = $datePart . ($timePart !== '' ? ' ' . $timePart : '');
+            }
+        }
+
+        $due = self::normalizeDue($raw);
+
+        if ($due === false) {
+            $errors['due_at'] = 'invalid_due';
+            return null;
+        }
+
+        if ($due !== null && self::truthy($input['enforce_future'] ?? false)) {
+            $dueTs = strtotime($due);
+
+            if ($dueTs === false || $dueTs <= $now->getTimestamp()) {
+                $errors['due_at'] = 'past';
+
+                return null;
+            }
+        }
+
+        return $due;
+    }
+
+    /** @param array<string, mixed> $attempt */
+    private static function workflowStatusFromAttempt(array $attempt, bool $workspace): string
+    {
+        $status = (string) ($attempt['status'] ?? 'submitted');
+
+        if ($status === 'graded') {
+            return 'reviewed';
+        }
+
+        if ($status === 'resubmission_requested' || $status === 'under_review') {
+            return $status;
+        }
+
+        if ($status === 'draft' || $status === 'in_progress') {
+            return 'in_progress';
+        }
+
+        if ($workspace && (int) ($attempt['is_late'] ?? 0) === 1) {
+            return 'late';
+        }
+
+        return 'submitted';
+    }
     /** @param mixed $value */
     private static function normalizeScore($value, float $max): float|false
     {
@@ -1140,8 +2653,11 @@ final class Assignments
         return $score >= 0 && $score <= $max ? $score : false;
     }
 
-    /** @param mixed $value */
-    private static function normalizeDue($value): ?string
+    /**
+     * @param mixed $value
+     * @return string|null|false Normalized DATETIME, null when empty, false when invalid.
+     */
+    private static function normalizeDue($value)
     {
         if ($value === null || !is_scalar($value)) {
             return null;

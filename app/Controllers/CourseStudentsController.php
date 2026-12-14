@@ -6,8 +6,10 @@ namespace App\Controllers;
 
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\AssessmentPolicy;
 use App\Services\Auth;
 use App\Services\CourseStudents;
+use App\Services\XlsxWriter;
 use Throwable;
 
 /**
@@ -121,11 +123,62 @@ final class CourseStudentsController extends Controller
 
         $filters = $this->filters();
         $rows = CourseStudents::exportRows($courseId, $filters);
-        $csv = $this->csv($rows);
+        $format = strtolower($this->query('format')) === 'csv' ? 'csv' : 'xlsx';
+        $headers = $this->exportHeaders();
+        $dataRows = $this->exportDataRows($courseId, $rows);
 
-        return Response::html($csv, 200, [
-            'Content-Type'        => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="course-' . $courseId . '-students.csv"',
+        if ($format === 'csv') {
+            $csv = $this->csv($headers, $dataRows);
+
+            return Response::html($csv, 200, [
+                'Content-Type'        => 'text/csv; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="course-' . $courseId . '-students.csv"',
+                'Cache-Control'       => 'no-store, private',
+                'X-Robots-Tag'        => 'noindex, nofollow',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
+        $courseTitle = (string) (($course['title'] ?? $course['title_ar'] ?? '') ?: ('#' . $courseId));
+        $filterLines = [];
+
+        if ($filters['q'] !== '') {
+            $filterLines[] = __('course_students.export_meta.search') . ': ' . $filters['q'];
+        }
+
+        if ($filters['class'] !== 'all') {
+            $filterLines[] = __('course_students.export_meta.class') . ': ' . $filters['class'];
+        }
+
+        $filterLines[] = __('course_students.export_meta.days', ['days' => (string) (int) $filters['days']]);
+
+        $binary = XlsxWriter::build([
+            'title'      => __('course_students.export_title', ['course' => $courseTitle]),
+            'subtitle'   => __('course_students.academy_brand'),
+            'meta'       => [
+                __('course_students.export_meta.course') . ': ' . $courseTitle,
+                __('course_students.export_meta.students') . ': ' . count($dataRows),
+                __('course_students.export_meta.date') . ': ' . date('d/m/Y H:i'),
+            ],
+            'filters'    => $filterLines,
+            'headers'    => $headers,
+            'rows'       => $dataRows,
+            'widths'     => [28, 30, 16, 22, 12, 13, 13, 26, 30, 26],
+            'types'      => ['text', 'text', 'text', 'text', 'percent', 'int', 'int', 'text', 'text', 'text'],
+            'sheet_name' => __('course_students.export_meta.sheet'),
+            'orientation' => 'landscape',
+            'freeze'     => true,
+            'auto_filter' => true,
+            'print_title' => true,
+            'footer'     => __('course_students.export_meta.footer'),
+        ]);
+
+        $filename = 'course-' . $courseId . '-students-' . date('Y-m-d') . '.xlsx';
+
+        return Response::html($binary, 200, [
+            'Content-Type'        => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Length'      => (string) strlen($binary),
             'Cache-Control'       => 'no-store, private',
             'X-Robots-Tag'        => 'noindex, nofollow',
             'X-Content-Type-Options' => 'nosniff',
@@ -175,6 +228,7 @@ final class CourseStudentsController extends Controller
             'area'       => $area,
             'base'       => $area . '/courses/' . $courseId,
             'detail'     => $detail,
+            'assessment' => AssessmentPolicy::assess($studentId, $courseId),
             'filters'    => CourseStudents::normalizeFilters([]),
             'bodyClass'  => 'page-course-student page-' . $area . '-course-student',
         ]);
@@ -215,6 +269,7 @@ final class CourseStudentsController extends Controller
             'ok'     => true,
             'course' => ['id' => $course['id'], 'title' => $course['title']],
             'detail' => $detail,
+            'assessment' => AssessmentPolicy::assess($studentId, $courseId),
         ]);
     }
 
@@ -279,28 +334,30 @@ final class CourseStudentsController extends Controller
         return str_starts_with(Request::path(), '/admin/') ? 'admin' : 'instructor';
     }
 
-    /**
-     * @param array<int, array<string, mixed>> $rows
-     */
-    private function csv(array $rows): string
+    /** @return array<int, string> */
+    private function exportHeaders(): array
     {
-        $headers = [
+        return [
             __('course_students.export.name'),
             __('course_students.export.email'),
             __('course_students.export.enrolled_at'),
             __('course_students.export.access'),
-            __('course_students.export.state'),
             __('course_students.export.progress'),
             __('course_students.export.completed_lessons'),
             __('course_students.export.total_lessons'),
-            __('course_students.export.started_unfinished'),
-            __('course_students.export.not_started_lessons'),
-            __('course_students.export.last_lesson'),
-            __('course_students.export.last_learning'),
-            __('course_students.export.watch_seconds'),
+            __('course_students.export.quiz_scores'),
+            __('course_students.export.assignment_status'),
+            __('course_students.export.final_result'),
         ];
+    }
 
-        $lines = [$this->csvLine($headers)];
+    /**
+     * @param array<int, array<string, mixed>> $rows
+     * @return array<int, array<int, array{v: mixed, type: string, status?: string}>>
+     */
+    private function exportDataRows(int $courseId, array $rows): array
+    {
+        $out = [];
 
         foreach ($rows as $row) {
             $status = (string) $row['enrollment_status'];
@@ -316,21 +373,120 @@ final class CourseStudentsController extends Controller
                 $access .= ' / ' . $sourceLabel;
             }
 
-            $lines[] = $this->csvLine([
-                (string) $row['name'],
-                (string) $row['email'],
-                $this->formatDate($row['enrolled_at'] ?? null),
-                $access,
-                __('course_students.states.' . (string) $row['state']),
-                (string) (int) $row['percent'] . '%',
-                (string) (int) $row['completed_lessons'],
-                (string) (int) $row['total_lessons'],
-                (string) (int) $row['in_progress_lessons'],
-                (string) (int) $row['not_started_lessons'],
-                (string) ($row['last_lesson_title'] ?? ''),
-                $this->formatDate($row['last_learning_at'] ?? null),
-                !empty($row['watch_available']) ? (string) (int) $row['watched_seconds'] : '',
-            ]);
+            $accessStatus = $status === 'active' ? 'success' : ($status === 'completed' ? 'info' : 'warning');
+            $assessment = AssessmentPolicy::assess((int) $row['user_id'], $courseId);
+            $ok = ($assessment['ok'] ?? false) === true;
+            $metrics = $ok ? (array) ($assessment['metrics'] ?? []) : [];
+            $eligible = $ok && ($assessment['eligible'] ?? false) === true;
+
+            $progress = $ok ? (int) ($metrics['progress_percent'] ?? 0) : (int) ($row['percent'] ?? 0);
+
+            $quizText = __('course_students.export_meta.no_quizzes');
+            $quizStatus = 'neutral';
+
+            if ($ok && (int) ($metrics['quizzes_total'] ?? 0) > 0) {
+                $completedQuizzes = (int) ($metrics['quizzes_completed'] ?? 0);
+                $totalQuizzes = (int) ($metrics['quizzes_total'] ?? 0);
+                $quizText = $completedQuizzes . '/' . $totalQuizzes;
+                if (($metrics['quiz_average_percent'] ?? null) !== null) {
+                    $quizText .= ' • ' . __('course_students.export_meta.average') . ': '
+                        . $this->percentText($metrics['quiz_average_percent']);
+                }
+                $quizStatus = $completedQuizzes >= $totalQuizzes ? 'info' : 'warning';
+            }
+
+            $assignText = __('course_students.export_meta.no_assignments');
+            $assignStatus = 'neutral';
+
+            if ($ok && (int) ($metrics['assignments_total'] ?? 0) > 0) {
+                $completedAssign = (int) ($metrics['assignments_completed'] ?? 0);
+                $totalAssign = (int) ($metrics['assignments_total'] ?? 0);
+                $pending = (int) ($metrics['assignments_pending'] ?? 0);
+                $assignText = $completedAssign . '/' . $totalAssign;
+                if ($pending > 0) {
+                    $assignText .= ' • ' . __('course_students.export_meta.pending') . ': ' . $pending;
+                }
+                if (($metrics['assignment_average_percent'] ?? null) !== null) {
+                    $assignText .= ' • ' . __('course_students.export_meta.average') . ': '
+                        . $this->percentText($metrics['assignment_average_percent']);
+                }
+                $assignStatus = $pending === 0 ? 'success' : 'warning';
+            }
+
+            $finalText = '—';
+            $finalStatus = 'neutral';
+
+            if ($ok && ($metrics['final_grade_percent'] ?? null) !== null) {
+                $finalText = $this->percentText($metrics['final_grade_percent'])
+                    . ' — ' . ($eligible
+                        ? __('course_students.export_meta.eligible')
+                        : __('course_students.export_meta.not_eligible'));
+                $finalStatus = $eligible ? 'success' : 'danger';
+            } elseif ($ok) {
+                $finalText = $eligible
+                    ? __('course_students.export_meta.eligible')
+                    : __('course_students.export_meta.not_eligible');
+                $finalStatus = $eligible ? 'success' : 'warning';
+            }
+
+            $enrolled = $row['enrolled_at'] ?? null;
+            $enrolledText = '';
+            if ($enrolled !== null && $enrolled !== '') {
+                $time = strtotime((string) $enrolled);
+                $enrolledText = $time !== false ? date('d/m/Y', $time) : '';
+            }
+
+            $out[] = [
+                ['v' => (string) $row['name'], 'type' => 'text'],
+                ['v' => (string) $row['email'], 'type' => 'text'],
+                ['v' => $enrolledText, 'type' => 'text'],
+                ['v' => $access, 'type' => 'text', 'status' => $accessStatus],
+                ['v' => $progress, 'type' => 'percent'],
+                ['v' => (int) ($row['completed_lessons'] ?? 0), 'type' => 'int'],
+                ['v' => (int) ($row['total_lessons'] ?? 0), 'type' => 'int'],
+                ['v' => $quizText, 'type' => 'text', 'status' => $quizStatus],
+                ['v' => $assignText, 'type' => 'text', 'status' => $assignStatus],
+                ['v' => $finalText, 'type' => 'text', 'status' => $finalStatus],
+            ];
+        }
+
+        return $out;
+    }
+
+    private function percentText(mixed $value): string
+    {
+        if ($value === null || $value === '') {
+            return '—';
+        }
+
+        $formatted = rtrim(rtrim(number_format((float) $value, 1, '.', ''), '0'), '.');
+
+        return $formatted . '%';
+    }
+
+    /**
+     * @param array<int, string> $headers
+     * @param array<int, array<int, array{v: mixed, type?: string, status?: string}>> $rows
+     */
+    private function csv(array $headers, array $rows): string
+    {
+        $lines = [$this->csvLine($headers)];
+
+        foreach ($rows as $row) {
+            $cells = [];
+
+            foreach ($row as $cell) {
+                $value = $cell['v'] ?? '';
+                $type = (string) ($cell['type'] ?? 'text');
+
+                if ($type === 'percent' && is_numeric($value)) {
+                    $value = $this->percentText($value);
+                }
+
+                $cells[] = (string) $value;
+            }
+
+            $lines[] = $this->csvLine($cells);
         }
 
         return "\xEF\xBB\xBF" . implode("\r\n", $lines) . "\r\n";

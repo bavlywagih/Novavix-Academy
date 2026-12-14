@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Logger;
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\AssessmentPolicy;
 use App\Services\Auth;
 use App\Services\CertificateService;
 use Throwable;
@@ -39,11 +40,22 @@ final class CertificateController extends Controller
         }
 
         $items = CertificateService::listForStudent((int) $user['id']);
+        $assessments = [];
+
+        try {
+            $assessments = AssessmentPolicy::forStudent((int) $user['id']);
+        } catch (Throwable $exception) {
+            Logger::error('student.assessment_list_failed', [
+                'user_id' => (int) $user['id'],
+                'message' => $exception->getMessage(),
+            ]);
+        }
 
         return $this->privateView('student.certificates', [
             'seo'       => $this->seo(__('student.certificates.title'), __('student.certificates.lead')),
             'active'    => 'certificates',
             'items'     => $items,
+            'assessments' => $assessments,
             'bodyClass' => 'page-student page-student-certificates',
         ]);
     }

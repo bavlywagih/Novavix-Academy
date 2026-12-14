@@ -9,6 +9,7 @@ declare(strict_types=1);
  * @var array<string, array{label: string, mode: string, run: string, extension: string, support: string, reason: string}> $languages
  * @var array<int, string> $templates
  * @var bool $sqlReady
+ * @var bool $phpReady
  * @var bool $installed
  * @var array<string, int> $limits
  * @var array<string, mixed> $summary
@@ -41,6 +42,10 @@ $i18n = [
     'confirm_file_text'     => __('code_lab.dialogs.delete_file_confirm'),
     'preview_title'         => __('code_lab.result.preview'),
     'sql_title'             => __('code_lab.result.sql_title'),
+    'php_title'             => __('code_lab.result.php_title'),
+    'php_unavailable_title' => __('code_lab.result.php_unavailable_title'),
+    'php_empty'             => __('code_lab.result.php_placeholder'),
+    'php_error_title'       => __('code_lab.errors.server'),
     'editing_title'         => __('code_lab.result.editing_title'),
     'network'               => __('code_lab.errors.server'),
     'session'               => __('code_lab.errors.guest'),
@@ -78,7 +83,8 @@ $i18n = [
          data-templates="<?= e(json_encode($templateLabels, JSON_UNESCAPED_UNICODE)) ?>"
          data-i18n="<?= e(json_encode($i18n, JSON_UNESCAPED_UNICODE)) ?>"
          data-installed="<?= $installed ? '1' : '0' ?>"
-         data-sql-ready="<?= $sqlReady ? '1' : '0' ?>">
+         data-sql-ready="<?= $sqlReady ? '1' : '0' ?>"
+         data-php-ready="<?= !empty($phpReady) ? '1' : '0' ?>">
     <div class="nv-container code-lab-container">
         <header class="code-lab-head">
             <div class="code-lab-head-copy">
@@ -290,6 +296,11 @@ $i18n = [
                         <?php endif; ?>
                     </div>
                     <div class="code-lab-sql-output" data-lab-sql-output hidden></div>
+                </div>
+
+                <div class="code-lab-sql code-lab-php" data-lab-php hidden>
+                    <p class="code-lab-note" data-lab-php-empty><?= e(__('code_lab.result.php_placeholder')) ?></p>
+                    <pre class="code-lab-php-output" data-lab-php-output dir="ltr" hidden></pre>
                 </div>
 
                 <div class="code-lab-static" data-lab-static hidden>

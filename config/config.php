@@ -14,7 +14,7 @@ return [
         'name'      => 'Novavix Academy',
         'short'     => 'Novavix',
         'tagline'   => 'Learn. Build. Create.',
-        'version'   => '0.7.0',
+        'version'   => '0.8.0',
         'env'       => 'local',             // local | production
         'debug'     => true,
         'url'       => null,                // null = auto-detect (XAMPP subfolder safe)
@@ -33,6 +33,15 @@ return [
         // null disables SQL execution with a clear "temporarily unavailable"
         // state; it must never point at the academy database.
         'lab_name' => null,
+    ],
+
+    // Optional external isolated PHP runner for Code Lab. Off by default:
+    // student PHP is never executed on this host (no eval/shell/proc_open).
+    // Set both values in server-only config.local.php after deploying a
+    // hardened sandbox with no network and no access to academy files.
+    'code_lab' => [
+        'php_runner_url'   => null,
+        'php_runner_token' => null,
     ],
 
     'locales' => [

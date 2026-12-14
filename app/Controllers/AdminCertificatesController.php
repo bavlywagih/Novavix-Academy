@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Logger;
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\AssessmentPolicy;
 use App\Services\Auth;
 use App\Services\CertificateService;
 use App\Services\LearningRules;
@@ -62,6 +63,9 @@ final class AdminCertificatesController extends Controller
             'policy'     => CertificateService::policy(),
             'autoCompletePercent' => LearningRules::autoCompletePercent(),
             'courses'    => $canManage ? CertificateService::adminCourseOptions($actorId) : [],
+            'assessmentSupported' => AssessmentPolicy::supportsCoursePolicies(),
+            'assessmentDefaults' => AssessmentPolicy::defaults(),
+            'assessmentPolicies' => $canManage ? AssessmentPolicy::allCoursePolicies() : [],
             'flash'      => flash_get(),
             'bodyClass'  => 'page-admin page-admin-certificates',
         ]));
@@ -301,6 +305,96 @@ final class AdminCertificatesController extends Controller
         return $this->redirect(url('admin/certificates') . '#eligibility');
     }
 
+    public function coursePolicyAction(): Response
+    {
+        $actorId = Auth::id();
+
+        if ($actorId === null) {
+            return $this->jsonError('unauthenticated', __('admin.certificates.errors.unauthenticated'), 401);
+        }
+
+        if (!Auth::can('admin.access') || !Auth::can('courses.view')) {
+            return $this->jsonError('forbidden', __('admin.certificates.errors.forbidden'), 403);
+        }
+
+        $courseId = filter_var(Request::query('course_id', 0), FILTER_VALIDATE_INT);
+
+        if (!is_int($courseId) || $courseId <= 0) {
+            return $this->jsonError('not_found', __('admin.certificates.eligibility.errors.not_found'), 404);
+        }
+
+        $course = \App\Core\Database::fetch('SELECT id, title_ar FROM nv_courses WHERE id = ? LIMIT 1', [$courseId]);
+
+        if ($course === null) {
+            return $this->jsonError('not_found', __('admin.certificates.eligibility.errors.not_found'), 404);
+        }
+
+        if (!AssessmentPolicy::supportsCoursePolicies()) {
+            return $this->json([
+                'ok' => true,
+                'data' => [
+                    'supported' => false,
+                    'policy' => array_merge(AssessmentPolicy::defaults(), ['course_id' => $courseId]),
+                    'stored' => false,
+                ],
+            ]);
+        }
+
+        $stored = AssessmentPolicy::findCoursePolicy($courseId);
+        $policy = $stored ?? array_merge(AssessmentPolicy::defaults(), ['course_id' => $courseId]);
+
+        return $this->json([
+            'ok' => true,
+            'data' => [
+                'supported' => true,
+                'stored' => $stored !== null,
+                'policy' => $policy,
+                'effective' => AssessmentPolicy::effectivePolicy($courseId),
+                'course' => ['id' => (int) $course['id'], 'title' => (string) $course['title_ar']],
+            ],
+        ]);
+    }
+
+    public function saveCoursePolicyAction(): Response
+    {
+        $actorId = Auth::id();
+
+        if ($actorId === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $courseId = filter_var(Request::post('course_id', 0), FILTER_VALIDATE_INT);
+        $result = AssessmentPolicy::saveCoursePolicy(
+            $actorId,
+            is_int($courseId) ? $courseId : 0,
+            [
+                'lessons_weight'            => Request::post('lessons_weight', ''),
+                'assignments_weight'        => Request::post('assignments_weight', ''),
+                'quizzes_weight'            => Request::post('quizzes_weight', ''),
+                'assignment_average_policy' => Request::post('assignment_average_policy', AssessmentPolicy::POLICY_GRADED_ONLY),
+                'resubmission_scoring'      => Request::post('resubmission_scoring', AssessmentPolicy::SCORING_BEST),
+                'min_progress'              => Request::post('min_progress', ''),
+                'require_assignments'       => Request::post('require_assignments', '0'),
+                'min_assignment_avg'        => Request::post('min_assignment_avg', ''),
+                'require_quizzes'           => Request::post('require_quizzes', '0'),
+                'min_quiz_avg'              => Request::post('min_quiz_avg', ''),
+                'min_final_grade'           => Request::post('min_final_grade', ''),
+            ]
+        );
+
+        if (($result['ok'] ?? false) !== true) {
+            $error = (string) ($result['error'] ?? 'server');
+            $allowed = ['forbidden', 'invalid', 'not_found', 'unavailable', 'weights', 'weights_sum', 'average_policy', 'resubmission_policy', 'threshold'];
+            $key = in_array($error, $allowed, true)
+                ? 'admin.certificates.eligibility.errors.' . $error
+                : 'admin.certificates.eligibility.errors.server';
+            flash_set('error', $key);
+        } else {
+            flash_set('success', 'admin.certificates.eligibility.course_saved');
+        }
+
+        return $this->redirect(url('admin/certificates') . '#assessment-policy');
+    }
     /**
      * @return array{q: string, status: string, page: string}
      */

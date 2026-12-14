@@ -1,0 +1,480 @@
+/* Phase 25 — assignment workspace, shared admin/instructor editor, student
+   submission UI and confirm dialog. Theme-aware, RTL-first, phone-safe. */
+
+.assign-fieldset {
+    border: 1px solid var(--nv-border, rgba(255, 255, 255, 0.12));
+    border-radius: var(--nv-radius, 16px);
+    padding: 1rem 1.1rem;
+    margin: 0 0 1rem;
+    background: var(--nv-surface, transparent);
+}
+
+.assign-fieldset > legend {
+    padding: 0 0.5rem;
+    font-weight: 700;
+    color: var(--nv-heading, inherit);
+}
+
+.assign-fieldset-compact {
+    padding: 0.75rem 1rem;
+}
+
+.assign-sublabel {
+    display: block;
+    margin-bottom: 0.4rem;
+}
+
+.assign-toggle-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.assign-deadline-preview {
+    margin: 0.75rem 0 0;
+    padding: 0.6rem 0.8rem;
+    border-radius: 12px;
+    border: 1px dashed var(--nv-border, rgba(255, 255, 255, 0.16));
+    background: var(--nv-surface-2, rgba(255, 255, 255, 0.04));
+    color: var(--nv-text, inherit);
+    font-weight: 600;
+    min-height: 2.6rem;
+}
+
+.assign-deadline-preview.is-error {
+    border-color: #ef4444;
+    color: #fca5a5;
+}
+
+.assign-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin: 1rem 0;
+}
+
+.assign-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--nv-border, rgba(255, 255, 255, 0.12));
+    border-radius: var(--nv-radius, 16px);
+    background: var(--nv-surface-solid, rgba(255, 255, 255, 0.04));
+}
+
+.assign-stat-value {
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: var(--nv-heading, inherit);
+}
+
+.assign-stat-label {
+    color: var(--nv-muted, #9aa4bf);
+    font-size: 0.9rem;
+}
+
+.assign-filters {
+    display: grid;
+    grid-template-columns: 2fr repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    align-items: end;
+    padding: 0.9rem 1rem;
+    margin-bottom: 1rem;
+    border: 1px solid var(--nv-border, rgba(255, 255, 255, 0.12));
+    border-radius: var(--nv-radius, 16px);
+    background: var(--nv-surface, rgba(255, 255, 255, 0.03));
+}
+
+.assign-filters-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.assign-edit-disclosure {
+    margin: 1rem 0;
+    border: 1px solid var(--nv-border, rgba(255, 255, 255, 0.12));
+    border-radius: var(--nv-radius, 16px);
+    padding: 0.6rem 0.9rem;
+    background: var(--nv-surface, rgba(255, 255, 255, 0.03));
+}
+
+.assign-edit-disclosure > summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+.assign-edit-disclosure > summary::-webkit-details-marker {
+    display: none;
+}
+
+.assign-edit-disclosure[open] > summary {
+    margin-bottom: 0.9rem;
+}
+
+.admin-assignment-resources {
+    margin: 1rem 0;
+}
+
+.inline-form {
+    display: inline-block;
+    margin-inline-start: 0.5rem;
+}
+
+.assign-attempt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: flex-start;
+    margin-top: 0.5rem;
+}
+
+.assign-resubmit-details > summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+.assign-resubmit-details > summary::-webkit-details-marker {
+    display: none;
+}
+
+.assign-resubmit-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 0.5rem;
+    padding: 0.6rem;
+    border: 1px solid var(--nv-border, rgba(255, 255, 255, 0.12));
+    border-radius: 12px;
+}
+
+.assign-answer-text {
+    margin-bottom: 0.4rem;
+}
+
+.assign-answer-text p {
+    margin: 0.4rem 0 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.assign-answer-link a,
+.student-assignment-link a {
+    word-break: break-all;
+}
+
+/* ---------------------------------------------------- Student workspace */
+.student-assignment-meta {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+    margin: 0.9rem 0;
+}
+
+.student-assignment-meta > div {
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--nv-border, rgba(255, 255, 255, 0.1));
+    border-radius: 12px;
+    background: var(--nv-surface-2, rgba(255, 255, 255, 0.03));
+}
+
+.student-assignment-meta dt {
+    font-size: 0.8rem;
+    color: var(--nv-muted, #9aa4bf);
+    margin-bottom: 0.2rem;
+}
+
+.student-assignment-meta dd {
+    margin: 0;
+    font-weight: 600;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: center;
+}
+
+.student-assignment-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.4rem;
+}
+
+.student-assignment-desc {
+    margin: 0.5rem 0;
+    color: var(--nv-muted, #9aa4bf);
+}
+
+.student-assignment-attachments {
+    margin: 0.75rem 0;
+}
+
+.student-assignment-resubmit-note,
+.student-assignment-late-note,
+.student-assignment-replace-hint {
+    padding: 0.55rem 0.75rem;
+    border-radius: 10px;
+    border: 1px solid var(--nv-border, rgba(255, 255, 255, 0.12));
+    background: var(--nv-surface-2, rgba(255, 255, 255, 0.03));
+}
+
+.student-assignment-file-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+    margin-top: 0.5rem;
+}
+
+.assign-file-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.55rem;
+    border-radius: 999px;
+    border: 1px solid var(--nv-border, rgba(255, 255, 255, 0.14));
+    font-size: 0.85rem;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.student-assignment-attempt-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.student-assignment-attempt-result {
+    margin: 0.35rem 0;
+}
+
+.student-assignment-answer p {
+    margin: 0.3rem 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------- Confirm modal */
+.assign-confirm-dialog {
+    border: 0;
+    padding: 0;
+    border-radius: var(--nv-radius, 18px);
+    background: transparent;
+    color: var(--nv-text, inherit);
+    max-width: min(92vw, 440px);
+}
+
+.assign-confirm-dialog::backdrop {
+    background: rgba(3, 6, 16, 0.66);
+}
+
+.assign-confirm-card {
+    padding: 1.2rem 1.25rem;
+    border-radius: var(--nv-radius, 18px);
+    border: 1px solid var(--nv-border, rgba(255, 255, 255, 0.14));
+    background: var(--nv-surface-solid, #0b1220);
+    color: var(--nv-text, #e9edf8);
+}
+
+.assign-confirm-title {
+    margin: 0 0 0.4rem;
+    font-size: 1.15rem;
+    font-weight: 800;
+}
+
+.assign-confirm-text {
+    margin: 0 0 1rem;
+    color: var(--nv-muted, #9aa4bf);
+}
+
+.assign-confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: flex-end;
+}
+
+/* ------------------------------------------- Player course assignment block */
+.course-assignments-block {
+    margin: 1.25rem 0;
+    padding: 1.1rem 1.15rem;
+    border-radius: var(--nv-radius, 18px);
+    border: 1px solid var(--nv-border, rgba(255, 255, 255, 0.14));
+    background: var(--nv-surface, rgba(13, 20, 38, 0.72));
+    color: var(--nv-text, inherit);
+}
+
+.course-assignments-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.85rem;
+}
+
+.course-assignments-head h2 {
+    margin: 0 0 0.2rem;
+    font-size: 1.15rem;
+    font-weight: 800;
+}
+
+.course-assignments-lead {
+    margin: 0;
+    font-size: 0.88rem;
+    color: var(--nv-muted, #9aa4bf);
+}
+
+.course-assignments-head-side {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.course-assignments-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.65rem;
+}
+
+.course-assignment-card {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.85rem;
+    padding: 0.85rem 0.9rem;
+    border-radius: var(--nv-radius-sm, 14px);
+    border: 1px solid var(--nv-border, rgba(255, 255, 255, 0.12));
+    background: var(--nv-surface-2, rgba(255, 255, 255, 0.035));
+}
+
+.course-assignment-card.is-linked {
+    border-color: var(--nv-accent-border, rgba(56, 189, 248, 0.55));
+}
+
+.course-assignment-main {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.course-assignment-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.55rem;
+    margin-bottom: 0.4rem;
+}
+
+.course-assignment-title-row strong {
+    font-size: 0.98rem;
+    overflow-wrap: anywhere;
+}
+
+.course-assignment-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 1.1rem;
+    margin: 0;
+}
+
+.course-assignment-meta div {
+    min-width: 0;
+}
+
+.course-assignment-meta dt {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--nv-muted, #9aa4bf);
+    margin-bottom: 0.12rem;
+}
+
+.course-assignment-meta dd {
+    margin: 0;
+    font-size: 0.88rem;
+    overflow-wrap: anywhere;
+}
+
+.course-assignment-desc {
+    flex: 1 1 100%;
+}
+
+.course-assignment-action {
+    flex: 0 0 auto;
+}
+
+.course-assignments-empty,
+.course-assignments-cta p {
+    margin: 0 0 0.6rem;
+    color: var(--nv-muted, #9aa4bf);
+    font-size: 0.9rem;
+}
+
+.course-assignments-cta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.course-assignments-cta p {
+    margin: 0;
+    flex: 1 1 220px;
+}
+
+.course-assignments-cta form {
+    margin: 0;
+}
+
+@media (max-width: 600px) {
+    .course-assignment-card {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .course-assignment-action .btn {
+        width: 100%;
+        min-height: 44px;
+    }
+    .course-assignment-meta {
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+}
+
+/* --------------------------------------------------------- Responsive */
+@media (max-width: 900px) {
+    .assign-filters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .assign-stats {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .assign-filters,
+    .assign-toggle-grid,
+    .student-assignment-meta {
+        grid-template-columns: 1fr;
+    }
+    .assign-stats {
+        grid-template-columns: 1fr;
+    }
+    .assign-fieldset {
+        padding: 0.85rem 0.8rem;
+    }
+    .admin-assignment-grade {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+    .assign-confirm-actions .btn {
+        flex: 1 1 auto;
+        min-height: 44px;
+    }
+}

@@ -53,6 +53,7 @@ final class AdminAudit
     public const CERTIFICATE_ISSUED  = 'certificate.issue';
     public const CERTIFICATE_REVOKED = 'certificate.revoke';
     public const CERTIFICATE_EXCEPTION = 'certificate.exception';
+    public const CERTIFICATE_POLICY = 'certificate.policy';
 
     public const ORDER_CREATED         = 'order.create';
     public const ORDER_PROOF_SUBMITTED = 'order.proof.submit';
@@ -99,6 +100,7 @@ final class AdminAudit
         self::CERTIFICATE_ISSUED  => ['target' => 'certificate', 'metadata' => 'certificate_issue'],
         self::CERTIFICATE_REVOKED => ['target' => 'certificate', 'metadata' => 'certificate_revoke'],
         self::CERTIFICATE_EXCEPTION => ['target' => 'certificate', 'metadata' => 'certificate_exception'],
+        self::CERTIFICATE_POLICY => ['target' => 'course', 'metadata' => 'certificate_policy'],
         self::ORDER_CREATED         => ['target' => 'order', 'metadata' => 'order_create'],
         self::ORDER_PROOF_SUBMITTED => ['target' => 'order', 'metadata' => 'order_proof'],
         self::ORDER_APPROVED        => ['target' => 'order', 'metadata' => 'order_status'],
@@ -188,7 +190,18 @@ final class AdminAudit
     private const CONTENT_ENTITIES = ['section', 'lesson', 'file', 'block', 'media_library', 'assignment'];
 
     /** @var array<int, string> */
-    private const CONTENT_OPERATIONS = ['create', 'update', 'delete', 'reorder', 'upload', 'attach', 'grade'];
+    private const CONTENT_OPERATIONS = [
+        'create',
+        'update',
+        'delete',
+        'reorder',
+        'upload',
+        'attach',
+        'grade',
+        'under_review',
+        'request_resubmission',
+        'delete_resource',
+    ];
 
     /** @var array<int, string> */
     private const COURSE_STATUSES = ['draft', 'published', 'archived'];
@@ -434,6 +447,7 @@ final class AdminAudit
             'certificate_issue'  => ['course_id', 'student_user_id'],
             'certificate_revoke' => ['reason'],
             'certificate_exception' => ['course_id', 'student_user_id', 'reason'],
+            'certificate_policy' => ['fields'],
             'order_create'       => ['course_id', 'amount', 'currency'],
             'order_proof'        => ['payment_id', 'mime'],
             'order_status'       => ['from_status', 'to_status', 'amount', 'currency'],
@@ -588,6 +602,15 @@ final class AdminAudit
             return ['course_id' => $courseId, 'student_user_id' => $studentId];
         }
 
+        if ($kind === 'certificate_policy') {
+            $fields = self::stringList($metadata['fields'] ?? null, self::policyFieldsForAudit(), 'assessment policy field');
+            if ($fields === []) {
+                throw new InvalidArgumentException('Certificate policy audit metadata needs at least one field.');
+            }
+
+            return ['fields' => $fields];
+        }
+
         if ($kind === 'certificate_revoke') {
             return ['reason' => self::reason($metadata['reason'] ?? null)];
         }
@@ -720,6 +743,26 @@ final class AdminAudit
         }
 
         return [];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private static function policyFieldsForAudit(): array
+    {
+        return [
+            'lessons_weight',
+            'assignments_weight',
+            'quizzes_weight',
+            'assignment_average_policy',
+            'resubmission_scoring',
+            'min_progress',
+            'require_assignments',
+            'min_assignment_avg',
+            'require_quizzes',
+            'min_quiz_avg',
+            'min_final_grade',
+        ];
     }
 
     /**

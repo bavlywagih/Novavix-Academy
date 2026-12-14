@@ -11,6 +11,7 @@ use App\Core\View;
 use App\Services\AdminCourses;
 use App\Services\Auth;
 use App\Services\PathCatalog;
+use App\Services\Seo;
 use App\Services\StudentLearning;
 use Throwable;
 
@@ -115,6 +116,13 @@ final class PathsController extends Controller
             'index,follow'
         );
         $seo['image']      = $path['image_url'];
+        $seo['jsonld'] = [
+            Seo::breadcrumbSchema([
+                ['name' => Seo::brand(), 'url' => base_url() . '/' . locale()],
+                ['name' => (string) __('paths.title'), 'url' => url('paths')],
+                ['name' => (string) $path['title'], 'url' => url('paths/' . (string) $path['slug'])],
+            ]),
+        ];
 
         return $this->publicResponse($this->view('paths.show', [
             'seo'            => $seo,
@@ -242,6 +250,12 @@ final class PathsController extends Controller
             (string) __('paths.lead'),
             'index,follow'
         );
+        $seo['jsonld'] = [
+            Seo::breadcrumbSchema([
+                ['name' => Seo::brand(), 'url' => base_url() . '/' . locale()],
+                ['name' => (string) __('paths.title'), 'url' => url('paths')],
+            ]),
+        ];
 
         return $this->publicResponse($this->view('paths.index', [
             'seo'        => $seo,

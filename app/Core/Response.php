@@ -26,6 +26,14 @@ final class Response
      */
     public static function view(string $view, array $data = [], int $status = 200, ?string $layout = 'layouts.app', array $headers = []): self
     {
+        $robots = isset($data['seo']) && is_array($data['seo'])
+            ? (string) ($data['seo']['robots'] ?? '')
+            : '';
+
+        if ($robots !== '' && stripos($robots, 'noindex') !== false) {
+            $headers['X-Robots-Tag'] = $robots;
+        }
+
         return new self(View::render($view, $data, $layout), $status, $headers);
     }
 

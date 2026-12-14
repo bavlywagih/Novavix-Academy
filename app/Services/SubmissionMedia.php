@@ -12,7 +12,7 @@ namespace App\Services;
 final class SubmissionMedia
 {
     private const STORAGE_ROOT = 'storage/private/uploads';
-    public const PATH_PATTERN = '/^submissions\/[1-9][0-9]*\/[1-9][0-9]*\/[a-f0-9]{32}\.(?:pdf|jpg|png|webp|zip|doc|docx|txt|xls|xlsx)$/';
+    public const PATH_PATTERN = '/^(?:submissions|resources)\/[1-9][0-9]*\/[1-9][0-9]*\/[a-f0-9]{32}\.(?:pdf|jpg|png|webp|zip|doc|docx|txt|xls|xlsx)$/';
 
     /** Supported extensions in canonical order. */
     public const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'png', 'webp', 'zip', 'doc', 'docx', 'xls', 'xlsx', 'txt'];
@@ -40,7 +40,28 @@ final class SubmissionMedia
      */
     public static function store(array $file, int $assignmentId, int $userId, array $policy = []): array
     {
-        if ($assignmentId <= 0 || $userId <= 0) {
+        return self::storeIn('submissions', $file, $assignmentId, $userId, $policy);
+    }
+
+    /**
+     * Store an instructor-provided assignment attachment under the private
+     * resources root. Same MIME/extension/size checks apply.
+     *
+     * @param array<string, mixed> $file
+     * @return array<string, mixed>
+     */
+    public static function storeResource(array $file, int $assignmentId, int $userId, array $policy = []): array
+    {
+        return self::storeIn('resources', $file, $assignmentId, $userId, $policy);
+    }
+
+    /**
+     * @param array<string, mixed> $file
+     * @return array<string, mixed>
+     */
+    private static function storeIn(string $bucket, array $file, int $assignmentId, int $userId, array $policy = []): array
+    {
+        if ($assignmentId <= 0 || $userId <= 0 || !in_array($bucket, ['submissions', 'resources'], true)) {
             return self::failure('invalid_target');
         }
 
@@ -91,7 +112,7 @@ final class SubmissionMedia
             return self::failure('invalid_type');
         }
         $name = bin2hex(random_bytes(16));
-        $relative = 'submissions/' . $assignmentId . '/' . $userId . '/' . $name . '.' . $extension;
+        $relative = $bucket . '/' . $assignmentId . '/' . $userId . '/' . $name . '.' . $extension;
         $absolute = self::storageRoot() . DIRECTORY_SEPARATOR
             . str_replace('/', DIRECTORY_SEPARATOR, $relative);
 

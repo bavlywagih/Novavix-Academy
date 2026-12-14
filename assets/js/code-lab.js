@@ -52,6 +52,9 @@
     var sqlPane = root.querySelector('[data-lab-sql]');
     var sqlEmpty = root.querySelector('[data-lab-sql-empty]');
     var sqlOutput = root.querySelector('[data-lab-sql-output]');
+    var phpPane = root.querySelector('[data-lab-php]');
+    var phpOutput = root.querySelector('[data-lab-php-output]');
+    var phpEmpty = root.querySelector('[data-lab-php-empty]');
     var staticPane = root.querySelector('[data-lab-static]');
     var staticTitle = root.querySelector('[data-lab-static-title]');
     var staticReason = root.querySelector('[data-lab-static-reason]');
@@ -231,7 +234,15 @@
     var cm = null;
 
     function initEditor() {
-        var fallbackMode = !window.CodeMirror || !editorHost;
+        var fallbackMode = !window.CodeMirror || !fallback;
+
+        // Both the CodeMirror wrapper and the plain textarea are mounted inside
+        // [data-lab-editor]. Previously the empty editor host sat above the
+        // CodeMirror wrapper and swallowed every click and keystroke, so the
+        // lab looked editable but typing never reached the editor.
+        if (fallback && editorHost && fallback.parentNode !== editorHost) {
+            editorHost.appendChild(fallback);
+        }
 
         if (fallbackMode) {
             if (fallback) {
@@ -243,13 +254,12 @@
             return;
         }
 
-        if (fallback) {
-            fallback.hidden = true;
-        }
+        fallback.hidden = true;
 
         cm = window.CodeMirror.fromTextArea(fallback, {
             mode: 'htmlmixed',
             theme: 'nv-lab',
+            direction: 'ltr',
             lineNumbers: true,
             lineWrapping: false,
             indentUnit: 2,
@@ -264,11 +274,29 @@
                 'Ctrl-S': function () { saveNow(true); },
                 'Cmd-S': function () { saveNow(true); },
                 'Ctrl-Enter': function () { run(); },
-                'Cmd-Enter': function () { run(); }
+                'Cmd-Enter': function () { run(); },
+                'Ctrl-F': 'findPersistent',
+                'Cmd-F': 'findPersistent',
+                'Shift-Ctrl-F': 'replace',
+                'Shift-Cmd-F': 'replace',
+                'Ctrl-/': 'toggleComment',
+                'Cmd-/': 'toggleComment',
+                'Tab': function (editor) {
+                    if (editor.somethingSelected()) {
+                        editor.indentSelection('add');
+                    } else {
+                        editor.replaceSelection(editor.getOption('indentUnit') === 'tab' ? '	' : Array(editor.getOption('indentUnit') + 1).join(' '), 'end');
+                    }
+                },
+                'Shift-Tab': function (editor) { editor.indentSelection('subtract'); }
             }
         });
 
         state.editor = cm;
+
+        cm.on('focus', function () {
+            cm.refresh();
+        });
 
         cm.on('change', function () {
             if (state.loading) {
@@ -774,6 +802,7 @@
         teardownFrame();
         previewWrap.hidden = false;
         sqlPane.hidden = true;
+        if (phpPane) { phpPane.hidden = true; }
         staticPane.hidden = true;
         resultTitle.textContent = text.preview_title || 'معاينة';
         renderFiles();
@@ -800,6 +829,7 @@
             runLabel.textContent = text.run || 'تشغيل';
             previewWrap.hidden = false;
             sqlPane.hidden = true;
+            if (phpPane) { phpPane.hidden = true; }
             staticPane.hidden = true;
             if (consolePanel) {
                 consolePanel.hidden = false;
@@ -812,6 +842,7 @@
             runLabel.textContent = text.run || 'تشغيل';
             previewWrap.hidden = true;
             sqlPane.hidden = false;
+            if (phpPane) { phpPane.hidden = true; }
             staticPane.hidden = true;
             if (consolePanel) {
                 consolePanel.hidden = true;
@@ -819,16 +850,36 @@
             setPreviewSizesVisible(false);
             resultTitle.textContent = text.sql_title || 'نتيجة SQL';
             renderSqlEmpty();
+        } else if (run === 'php') {
+            teardownFrame();
+            runButton.disabled = language.support !== 'run';
+            runLabel.textContent = text.run || 'تشغيل';
+            previewWrap.hidden = true;
+            sqlPane.hidden = true;
+            if (phpPane) { phpPane.hidden = false; }
+            staticPane.hidden = true;
+            if (consolePanel) {
+                consolePanel.hidden = true;
+            }
+            setPreviewSizesVisible(false);
+            resultTitle.textContent = text.php_title || 'نتيجة PHP';
+
+            if (phpEmpty && !(phpOutput && phpOutput.textContent)) {
+                phpEmpty.hidden = false;
+            }
         } else {
             teardownFrame();
             runButton.disabled = true;
             runLabel.textContent = text.run || 'تشغيل';
             previewWrap.hidden = true;
             sqlPane.hidden = true;
+            if (phpPane) { phpPane.hidden = true; }
             staticPane.hidden = false;
             setPreviewSizesVisible(false);
             resultTitle.textContent = text.editing_title || 'تحرير فقط';
-            staticTitle.textContent = text.editing_title || 'تحرير فقط';
+            staticTitle.textContent = language.reason === 'php_unavailable'
+                ? (text.php_unavailable_title || text.editing_title || 'تنفيذ PHP غير متاح')
+                : (text.editing_title || 'تحرير فقط');
             staticReason.textContent = language.reason_text || '';
         }
 
@@ -916,7 +967,7 @@
         var language = currentLanguage();
         var run = language ? language.run : 'none';
 
-        runButton.disabled = isRunning || !(run === 'preview' || (run === 'sql' && sqlReady));
+        runButton.disabled = isRunning || !(run === 'preview' || (run === 'sql' && sqlReady) || run === 'php');
         runLabel.textContent = isRunning ? (text.running || 'جارٍ التشغيل…') : (text.run || 'تشغيل');
     }
 
@@ -1281,6 +1332,59 @@
             });
     }
 
+    function executePhp() {
+        var code = getEditorValue();
+
+        if (!code.trim()) {
+            return;
+        }
+
+        setRunning(true);
+
+        api('POST', '/php/execute', { code: code })
+            .then(function (payload) {
+                var result = payload.data.result || { output: '', stderr: '', exit: 0 };
+                var combined = [];
+
+                if (result.output) {
+                    combined.push(result.output);
+                }
+
+                if (result.stderr) {
+                    combined.push(result.stderr);
+                }
+
+                if (result.exit && Number(result.exit) !== 0) {
+                    combined.push('Exit code: ' + result.exit);
+                }
+
+                if (phpOutput) {
+                    phpOutput.textContent = combined.length ? combined.join('\n') : '';
+                    phpOutput.hidden = !phpOutput.textContent;
+                }
+
+                if (phpEmpty) {
+                    phpEmpty.hidden = !!(phpOutput && phpOutput.textContent);
+                    if (phpEmpty.hidden === false) {
+                        phpEmpty.textContent = result.exit === 0 ? (text.php_empty || '') : (text.php_error_title || '');
+                    }
+                }
+            })
+            .catch(function (error) {
+                if (phpOutput) {
+                    phpOutput.textContent = error.message || text.network || '';
+                    phpOutput.hidden = false;
+                }
+
+                if (phpEmpty) {
+                    phpEmpty.hidden = true;
+                }
+            })
+            .then(function () {
+                setRunning(false);
+            });
+    }
+
     function openTable(name) {
         var previous = state.lastSqlResult;
 
@@ -1340,6 +1444,9 @@
             runPreview();
         } else if (language.run === 'sql' && sqlReady) {
             executeSql();
+        } else if (language.run === 'php' && language.support === 'run') {
+            saveNow(false);
+            executePhp();
         }
     }
 

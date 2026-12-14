@@ -171,6 +171,120 @@ $baseUrl = url('admin/certificates');
                         </div>
                     </form>
                 </div>
+
+                <div class="admin-eligibility-card admin-assessment-policy-card"
+                     id="assessment-policy"
+                     data-assessment-policy
+                     data-endpoint="<?= e(url('admin/certificates/course-policy')) ?>"
+                     data-supported="<?= !empty($assessmentSupported) ? '1' : '0' ?>"
+                     data-label-stored="<?= e(__('admin.certificates.eligibility.source_stored')) ?>"
+                     data-label-default="<?= e(__('admin.certificates.eligibility.source_default')) ?>"
+                     data-label-loading="<?= e(__('admin.certificates.eligibility.loading_policy')) ?>"
+                     data-label-error="<?= e(__('admin.certificates.eligibility.errors.server')) ?>">
+                    <div class="admin-assessment-policy-head">
+                        <div>
+                            <h3><?= e(__('admin.certificates.eligibility.assessment_title')) ?></h3>
+                            <p class="admin-create-hint"><?= e(__('admin.certificates.eligibility.assessment_hint')) ?></p>
+                        </div>
+                    </div>
+
+                    <?php if (empty($assessmentSupported)): ?>
+                        <div class="alert-nv error" role="status">
+                            <?= e(__('admin.certificates.eligibility.assessment_unavailable')) ?>
+                        </div>
+                    <?php endif; ?>
+
+                    <form method="post"
+                          action="<?= e(url('admin/certificates/course-policy')) ?>"
+                          class="admin-assessment-policy-form"
+                          data-assessment-policy-form>
+                        <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
+
+                        <div class="field-nv">
+                            <label for="assessment-course"><?= e(__('admin.certificates.eligibility.assessment_course')) ?></label>
+                            <select id="assessment-course" name="course_id" required data-assessment-course>
+                                <option value=""><?= e(__('admin.certificates.eligibility.choose_course')) ?></option>
+                                <?php foreach ($courses as $course): ?>
+                                    <option value="<?= (int) $course['id'] ?>"><?= e((string) $course['title']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <p class="admin-create-hint" data-assessment-source></p>
+                        </div>
+
+                        <div class="admin-assessment-grid">
+                            <div class="field-nv">
+                                <label for="assessment-lessons-weight"><?= e(__('admin.certificates.eligibility.lessons_weight')) ?></label>
+                                <input type="number" id="assessment-lessons-weight" name="lessons_weight" min="0" max="100" step="1" inputmode="numeric" value="40" required data-policy-field>
+                            </div>
+                            <div class="field-nv">
+                                <label for="assessment-assignments-weight"><?= e(__('admin.certificates.eligibility.assignments_weight')) ?></label>
+                                <input type="number" id="assessment-assignments-weight" name="assignments_weight" min="0" max="100" step="1" inputmode="numeric" value="30" required data-policy-field>
+                            </div>
+                            <div class="field-nv">
+                                <label for="assessment-quizzes-weight"><?= e(__('admin.certificates.eligibility.quizzes_weight')) ?></label>
+                                <input type="number" id="assessment-quizzes-weight" name="quizzes_weight" min="0" max="100" step="1" inputmode="numeric" value="30" required data-policy-field>
+                            </div>
+                        </div>
+                        <p class="admin-create-hint"><?= e(__('admin.certificates.eligibility.weights_hint')) ?></p>
+
+                        <div class="admin-assessment-grid">
+                            <div class="field-nv">
+                                <label for="assessment-average-policy"><?= e(__('admin.certificates.eligibility.assignment_average_policy')) ?></label>
+                                <select id="assessment-average-policy" name="assignment_average_policy" data-policy-field>
+                                    <option value="graded_only"><?= e(__('admin.certificates.eligibility.average_graded_only')) ?></option>
+                                    <option value="zero_ungraded"><?= e(__('admin.certificates.eligibility.average_zero_ungraded')) ?></option>
+                                </select>
+                                <p class="admin-create-hint"><?= e(__('admin.certificates.eligibility.average_hint')) ?></p>
+                            </div>
+                            <div class="field-nv">
+                                <label for="assessment-resubmission-scoring"><?= e(__('admin.certificates.eligibility.resubmission_scoring')) ?></label>
+                                <select id="assessment-resubmission-scoring" name="resubmission_scoring" data-policy-field>
+                                    <option value="best"><?= e(__('admin.certificates.eligibility.scoring_best')) ?></option>
+                                    <option value="latest"><?= e(__('admin.certificates.eligibility.scoring_latest')) ?></option>
+                                </select>
+                                <p class="admin-create-hint"><?= e(__('admin.certificates.eligibility.scoring_hint')) ?></p>
+                            </div>
+                        </div>
+
+                        <div class="admin-assessment-grid">
+                            <div class="field-nv">
+                                <label for="assessment-min-progress"><?= e(__('admin.certificates.eligibility.min_progress')) ?></label>
+                                <input type="number" id="assessment-min-progress" name="min_progress" min="0" max="100" step="1" inputmode="numeric" value="60" required data-policy-field>
+                            </div>
+                            <div class="field-nv">
+                                <label for="assessment-min-assignment"><?= e(__('admin.certificates.eligibility.min_assignment_avg')) ?></label>
+                                <input type="number" id="assessment-min-assignment" name="min_assignment_avg" min="0" max="100" step="1" inputmode="numeric" value="60" required data-policy-field>
+                            </div>
+                            <div class="field-nv">
+                                <label for="assessment-min-quiz"><?= e(__('admin.certificates.eligibility.min_quiz_avg')) ?></label>
+                                <input type="number" id="assessment-min-quiz" name="min_quiz_avg" min="0" max="100" step="1" inputmode="numeric" value="60" required data-policy-field>
+                            </div>
+                            <div class="field-nv">
+                                <label for="assessment-min-final"><?= e(__('admin.certificates.eligibility.min_final_grade')) ?></label>
+                                <input type="number" id="assessment-min-final" name="min_final_grade" min="0" max="100" step="1" inputmode="numeric" value="0" required data-policy-field>
+                            </div>
+                        </div>
+
+                        <div class="admin-assessment-checks">
+                            <label class="admin-check">
+                                <input type="hidden" name="require_assignments" value="0">
+                                <input type="checkbox" name="require_assignments" value="1" checked data-policy-check>
+                                <span><?= e(__('admin.certificates.eligibility.require_assignments')) ?></span>
+                            </label>
+                            <label class="admin-check">
+                                <input type="hidden" name="require_quizzes" value="0">
+                                <input type="checkbox" name="require_quizzes" value="1" data-policy-check>
+                                <span><?= e(__('admin.certificates.eligibility.require_quizzes')) ?></span>
+                            </label>
+                        </div>
+
+                        <div class="admin-eligibility-actions">
+                            <button class="btn btn-nv" type="submit" <?= empty($assessmentSupported) ? 'disabled' : '' ?>>
+                                <?= e(__('admin.certificates.eligibility.save_course_policy')) ?>
+                            </button>
+                        </div>
+                    </form>
+                </div>
             </section>
         <?php endif; ?>
 

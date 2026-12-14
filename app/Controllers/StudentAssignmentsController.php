@@ -5,16 +5,16 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\Logger;
+use App\Core\Request;
 use App\Core\Response;
 use App\Services\Assignments;
 use App\Services\Auth;
+use App\Services\SubmissionMedia;
 use Throwable;
 
 /**
- * Student assignment list, attempts and private file download. Every action
- * checks an active enrollment inside Assignments; downloads also require the
- * file to belong to the signed-in student (admins with courses.view may grade
- * and download from the admin screen).
+ * Student assignment workspace, submission, private file download and course
+ * resource downloads. Every action is authorized inside Assignments.
  */
 final class StudentAssignmentsController extends Controller
 {
@@ -56,11 +56,17 @@ final class StudentAssignmentsController extends Controller
             return $this->redirect(url('login'));
         }
 
+        $assignmentId = $this->id($params, 'id');
+
         try {
             $result = Assignments::submit(
                 $actorId,
-                $this->id($params, 'id'),
-                self::uploadedFiles()
+                $assignmentId,
+                self::uploadedFiles(),
+                [
+                    'text_answer' => Request::post('text_answer', ''),
+                    'link_url'    => Request::post('link_url', ''),
+                ]
             );
         } catch (Throwable $exception) {
             Logger::error('student.assignments.submit_failed', ['message' => $exception->getMessage()]);
@@ -76,17 +82,51 @@ final class StudentAssignmentsController extends Controller
                 $key = in_array($code, [
                     'required', 'too_many', 'closed', 'too_many_attempts',
                     'resubmission_closed', 'too_large', 'invalid_type',
-                    'upload_failed', 'store_failed',
+                    'upload_failed', 'store_failed', 'not_allowed', 'invalid_link',
+                    'too_long', 'types_required', 'unavailable',
                 ], true) ? $code : 'upload_failed';
                 flash_set('error', 'student.assignments.flash.' . $key);
             } else {
                 flash_set('error', 'student.assignments.flash.not_found');
             }
 
-            return $this->redirect(url('student/assignments'));
+            return $this->redirect(url('student/assignments') . '#assignment-' . $assignmentId);
         }
 
         flash_set('success', 'student.assignments.flash.submitted');
+        return $this->redirect(url('student/assignments') . '#assignment-' . $assignmentId);
+    }
+
+    /** @param array<string, string> $params */
+    public function deleteSubmission(array $params): Response
+    {
+        $actorId = Auth::id();
+
+        if ($actorId === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $submissionId = $this->id($params, 'submissionId');
+
+        try {
+            $result = Assignments::deleteSubmission($actorId, $submissionId);
+        } catch (Throwable $exception) {
+            Logger::error('student.assignments.delete_submission_failed', ['message' => $exception->getMessage()]);
+            flash_set('error', 'student.assignments.flash.delete_failed');
+
+            return $this->redirect(url('student/assignments'));
+        }
+
+        if (($result['ok'] ?? false) !== true) {
+            $code = (string) (((array) ($result['errors'] ?? []))['submission'] ?? '');
+            $key = in_array($code, ['graded_locked', 'locked', 'not_latest'], true)
+                ? $code
+                : 'delete_failed';
+            flash_set('error', 'student.assignments.flash.' . $key);
+        } else {
+            flash_set('success', 'student.assignments.flash.deleted');
+        }
+
         return $this->redirect(url('student/assignments'));
     }
 
@@ -107,7 +147,37 @@ final class StudentAssignmentsController extends Controller
                 ->withHeader('X-Robots-Tag', 'noindex, nofollow');
         }
 
-        $name = \App\Services\SubmissionMedia::downloadName($asset['name']);
+        return $this->serve($asset);
+    }
+
+    /** @param array<string, string> $params */
+    public function resource(array $params): Response
+    {
+        $actorId = Auth::id();
+
+        if ($actorId === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $asset = Assignments::resourceForServing(
+            $actorId,
+            $this->id($params, 'assignmentId'),
+            $this->id($params, 'resourceId')
+        );
+
+        if ($asset === null) {
+            return Response::html('', 404)
+                ->withHeader('Cache-Control', 'no-store, private')
+                ->withHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
+
+        return $this->serve($asset);
+    }
+
+    /** @param array{path: string, mime: string, name: string} $asset */
+    private function serve(array $asset): Response
+    {
+        $name = SubmissionMedia::downloadName($asset['name']);
         $inline = in_array($asset['mime'], ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'], true);
 
         return Response::file($asset['path'], $asset['mime'])

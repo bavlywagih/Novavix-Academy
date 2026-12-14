@@ -4,8 +4,26 @@ declare(strict_types=1);
 
 /** @var string $active */
 /** @var array<int, array<string, mixed>> $items */
+/** @var array<int, array<string, mixed>> $assessments */
 
 $hasItems = $items !== [];
+$assessments = $assessments ?? [];
+$fmtPercent = static function ($value): string {
+    if ($value === null || $value === '') {
+        return '—';
+    }
+
+    return rtrim(rtrim(number_format((float) $value, 1, '.', ''), '0'), '.') . '%';
+};
+$checkLabels = [
+    'min_progress'       => __('student.certificates.assessment.checks.min_progress'),
+    'legacy_assignments' => __('student.certificates.assessment.checks.assignments'),
+    'require_assignments' => __('student.certificates.assessment.checks.require_assignments'),
+    'min_assignment_avg' => __('student.certificates.assessment.checks.min_assignment_avg'),
+    'require_quizzes'    => __('student.certificates.assessment.checks.quizzes'),
+    'min_quiz_avg'       => __('student.certificates.assessment.checks.min_quiz_avg'),
+    'min_final_grade'    => __('student.certificates.assessment.checks.min_final_grade'),
+];
 ?>
 <section class="section student-page student-certificates-page">
     <div class="nv-container">
@@ -23,6 +41,101 @@ $hasItems = $items !== [];
         </header>
 
         <?php require __DIR__ . '/_nav.php'; ?>
+
+        <?php if ($assessments !== []): ?>
+            <section class="student-assessment-section" aria-labelledby="student-assessment-title">
+                <div class="student-assessment-head">
+                    <h2 id="student-assessment-title" class="section-title"><?= e(__('student.certificates.assessment.title')) ?></h2>
+                    <p class="student-muted"><?= e(__('student.certificates.assessment.lead')) ?></p>
+                </div>
+                <div class="student-assessment-grid">
+                    <?php foreach ($assessments as $assessment): ?>
+                        <?php
+                        $metrics = (array) ($assessment['metrics'] ?? []);
+                        $checks = (array) ($assessment['checks'] ?? []);
+                        $met = (array) ($assessment['conditions_met'] ?? []);
+                        $remaining = (array) ($assessment['conditions_remaining'] ?? []);
+                        $eligible = ($assessment['eligible'] ?? false) === true;
+                        $exception = ($assessment['exception'] ?? false) === true;
+                        $policy = (array) ($assessment['policy'] ?? []);
+                        ?>
+                        <article class="student-assessment-card">
+                            <header class="student-assessment-card-head">
+                                <h3><?= e((string) ($assessment['course_title'] ?? '')) ?></h3>
+                                <span class="badge-nv <?= $eligible ? 'ok' : 'warn' ?>">
+                                    <?= e($eligible
+                                        ? __('student.certificates.assessment.eligible')
+                                        : __('student.certificates.assessment.not_eligible')) ?>
+                                </span>
+                            </header>
+
+                            <?php if ($exception): ?>
+                                <p class="student-assessment-exception"><?= e(__('student.certificates.assessment.exception_note')) ?></p>
+                            <?php endif; ?>
+
+                            <dl class="student-assessment-metrics">
+                                <div>
+                                    <dt><?= e(__('student.certificates.assessment.watch')) ?></dt>
+                                    <dd dir="ltr"><?= e($fmtPercent($metrics['progress_percent'] ?? 0)) ?></dd>
+                                </div>
+                                <div>
+                                    <dt><?= e(__('student.certificates.assessment.assignment_completion')) ?></dt>
+                                    <dd dir="ltr"><?= e($fmtPercent($metrics['assignment_completion_percent'] ?? 0)) ?></dd>
+                                </div>
+                                <div>
+                                    <dt><?= e(__('student.certificates.assessment.assignment_average')) ?></dt>
+                                    <dd dir="ltr"><?= e($fmtPercent($metrics['assignment_average_percent'] ?? null)) ?></dd>
+                                </div>
+                                <div>
+                                    <dt><?= e(__('student.certificates.assessment.quiz_average')) ?></dt>
+                                    <dd dir="ltr"><?= e($fmtPercent($metrics['quiz_average_percent'] ?? null)) ?></dd>
+                                </div>
+                                <div>
+                                    <dt><?= e(__('student.certificates.assessment.final_grade')) ?></dt>
+                                    <dd dir="ltr"><?= e($fmtPercent($metrics['final_grade_percent'] ?? null)) ?></dd>
+                                </div>
+                            </dl>
+
+                            <p class="student-muted student-assessment-weights">
+                                <?= e(__('student.certificates.assessment.weights', [
+                                    'lessons'     => (string) (int) ($policy['lessons_weight'] ?? 0),
+                                    'assignments' => (string) (int) ($policy['assignments_weight'] ?? 0),
+                                    'quizzes'     => (string) (int) ($policy['quizzes_weight'] ?? 0),
+                                ])) ?>
+                            </p>
+
+                            <?php if ($checks !== []): ?>
+                                <ul class="student-assessment-checks">
+                                    <?php foreach ($checks as $check): ?>
+                                        <?php if (($check['enforced'] ?? false) !== true) { continue; } ?>
+                                        <li class="<?= ($check['passed'] ?? false) === true ? 'is-met' : 'is-missing' ?>">
+                                            <span><?= ($check['passed'] ?? false) === true ? '✓' : '✕' ?></span>
+                                            <?= e((string) ($checkLabels[(string) ($check['key'] ?? '')] ?? ($check['key'] ?? ''))) ?>
+                                        </li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            <?php endif; ?>
+
+                            <p class="student-assessment-summary">
+                                <?= e(__('student.certificates.assessment.conditions_summary', [
+                                    'met'       => (string) count($met),
+                                    'remaining' => (string) count($remaining),
+                                ])) ?>
+                            </p>
+                            <?php if ($remaining !== []): ?>
+                                <p class="student-assessment-remaining">
+                                    <?= e(__('student.certificates.assessment.remaining')) ?>:
+                                    <?= e(implode('، ', array_map(
+                                        static fn (string $key): string => (string) ($checkLabels[$key] ?? $key),
+                                        $remaining
+                                    ))) ?>
+                                </p>
+                            <?php endif; ?>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+        <?php endif; ?>
 
         <?php if (!$hasItems): ?>
             <div class="student-empty student-certificates-empty">

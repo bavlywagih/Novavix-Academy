@@ -11,6 +11,7 @@ use App\Core\View;
 use App\Services\AdminCourseContent;
 use App\Services\AdminCourses;
 use App\Services\Announcements;
+use App\Services\Assignments;
 use App\Services\Auth;
 use App\Services\CourseCards;
 use App\Services\CourseCatalog;
@@ -19,6 +20,7 @@ use App\Services\OrderService;
 use App\Services\LearningRules;
 use App\Services\Questions;
 use App\Services\Reviews;
+use App\Services\Seo;
 use App\Services\StudentLearning;
 use App\Services\Study;
 use App\Services\YouTube;
@@ -222,6 +224,14 @@ final class CourseController extends Controller
         );
         $seo['image']      = $view['cover_url'];
         $seo['type']       = 'website';
+        $seo = Seo::applyCourse($seo, (int) $view['id']);
+        $seo['jsonld'] = [
+            Seo::breadcrumbSchema([
+                ['name' => Seo::brand(), 'url' => base_url() . '/' . locale()],
+                ['name' => (string) __('course_catalog.title'), 'url' => url('courses')],
+                ['name' => (string) $view['title'], 'url' => url('courses/' . (string) $view['slug'])],
+            ]),
+        ];
 
         return $this->publicResponse($this->view('courses.show', [
             'seo'        => $seo,
@@ -395,6 +405,42 @@ final class CourseController extends Controller
             ? StudentLearning::watchMap((int) $student['user_id'], (int) $view['id'])
             : [];
 
+        // Phase 25.7 — assignment block for this exact course only. The service
+        // enforces enrollment + published course visibility; errors here must
+        // never take the lesson player down.
+        $courseAssignments = [
+            'ok'               => true,
+            'supported'        => false,
+            'enrolled'         => false,
+            'items'            => [],
+            'incomplete_count' => 0,
+            'total_count'      => 0,
+        ];
+        if ((int) ($student['user_id'] ?? 0) > 0) {
+            try {
+                $courseAssignments = Assignments::forCourseStudent(
+                    (int) $student['user_id'],
+                    (int) $view['id']
+                );
+            } catch (Throwable $exception) {
+                Logger::error('courses.lesson_assignments_failed', [
+                    'user_id'   => (int) $student['user_id'],
+                    'course_id' => (int) $view['id'],
+                    'message'   => $exception->getMessage(),
+                ]);
+            }
+        }
+
+        $assignmentsManageUrl = '';
+        if (Auth::check()) {
+            $roleName = (string) (Auth::currentRoleName() ?? '');
+            if ($roleName === 'instructor') {
+                $assignmentsManageUrl = url('instructor/assignments') . '?course_id=' . (int) $view['id'];
+            } elseif (Auth::can('admin.access') && Auth::can('courses.manage')) {
+                $assignmentsManageUrl = url('admin/assignments') . '?course_id=' . (int) $view['id'];
+            }
+        }
+
         return $this->privateResponse($this->view('courses.player', [
             'seo'          => $seo,
             'course'       => $view,
@@ -407,6 +453,8 @@ final class CourseController extends Controller
             'next'         => $next,
             'curriculum'   => $this->curriculumView($sections, $view['slug'], $completedIds, $lessonId, $watchMap),
             'student'      => $student,
+            'courseAssignments' => $courseAssignments,
+            'assignmentsManageUrl' => $assignmentsManageUrl,
             'isBookmarked' => isset($student['user_id'])
                 ? Study::isBookmarked((int) $student['user_id'], $lessonId)
                 : false,
@@ -901,6 +949,12 @@ final class CourseController extends Controller
             (string) __('course_catalog.lead'),
             'index,follow'
         );
+        $seo['jsonld'] = [
+            Seo::breadcrumbSchema([
+                ['name' => Seo::brand(), 'url' => base_url() . '/' . locale()],
+                ['name' => (string) __('course_catalog.title'), 'url' => url('courses')],
+            ]),
+        ];
 
         return $this->publicResponse($this->view('courses.index', [
             'seo'        => $seo,

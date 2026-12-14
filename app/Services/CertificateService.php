@@ -457,10 +457,11 @@ final class CertificateService
         $rows = [];
 
         if ($total > 0) {
+            $snapshotSelect = AssessmentPolicy::supportsSnapshot() ? ', cert.eligibility_snapshot' : '';
             $rows = Database::fetchAll(
                 'SELECT cert.id, cert.user_id, cert.course_id, cert.certificate_number,
                         cert.verification_code, cert.status, cert.issued_at,
-                        cert.revoked_at, cert.revoked_by, cert.revocation_reason,
+                        cert.revoked_at, cert.revoked_by, cert.revocation_reason' . $snapshotSelect . ',
                         u.first_name, u.last_name, u.email,
                         c.slug AS course_slug, c.title_ar AS course_title_ar,
                         i.first_name AS instructor_first_name, i.last_name AS instructor_last_name,
@@ -502,10 +503,12 @@ final class CertificateService
             return self::failure('not_found');
         }
 
+        $snapshotSelect = AssessmentPolicy::supportsSnapshot() ? ', cert.eligibility_snapshot' : '';
+
         $row = Database::fetch(
             'SELECT cert.id, cert.user_id, cert.course_id, cert.certificate_number,
                     cert.verification_code, cert.status, cert.issued_at,
-                    cert.revoked_at, cert.revoked_by, cert.revocation_reason,
+                    cert.revoked_at, cert.revoked_by, cert.revocation_reason' . $snapshotSelect . ',
                     u.first_name, u.last_name, u.email,
                     c.slug AS course_slug, c.title_ar AS course_title_ar,
                     i.first_name AS instructor_first_name, i.last_name AS instructor_last_name,
@@ -776,74 +779,52 @@ final class CertificateService
             return ['ok' => true, 'already' => true, 'id' => (int) $existing['id']];
         }
 
-        $lessons = Database::fetch(
-            'SELECT COUNT(*) AS total,
-                    COALESCE(SUM(CASE WHEN p.id IS NOT NULL AND p.completed_at IS NOT NULL
-                                      THEN 1 ELSE 0 END), 0) AS done
-             FROM nv_course_lessons l
-             LEFT JOIN nv_lesson_progress p
-                    ON p.lesson_id = l.id AND p.user_id = ?
-             WHERE l.course_id = ? AND l.is_visible = 1',
-            [$userId, $courseId]
-        );
+        $assessment = AssessmentPolicy::assess($userId, $courseId);
 
-        $total = (int) ($lessons['total'] ?? 0);
-        $done  = (int) ($lessons['done'] ?? 0);
+        if (($assessment['ok'] ?? false) !== true) {
+            $reason = (string) ($assessment['reason'] ?? 'incomplete');
 
-        if ($total <= 0) {
+            return self::failure(in_array($reason, ['incomplete', 'assignments', 'quizzes', 'final_grade'], true)
+                ? $reason
+                : 'server');
+        }
+
+        if ((int) ($assessment['metrics']['lessons_total'] ?? 0) <= 0) {
             return self::failure('incomplete');
         }
 
-        $exception = Database::fetch(
-            'SELECT id FROM nv_certificate_exceptions
-             WHERE user_id = ? AND course_id = ?
-             LIMIT 1',
-            [$userId, $courseId]
-        );
+        if (($assessment['eligible'] ?? false) !== true) {
+            $reason = (string) ($assessment['reason'] ?? 'incomplete');
 
-        $policy = self::policy();
-        $percent = (int) floor(($done / $total) * 100);
-
-        if ($exception === null && $percent < $policy['progress_threshold']) {
-            return self::failure('incomplete');
+            return self::failure(in_array($reason, ['incomplete', 'assignments', 'quizzes', 'final_grade'], true)
+                ? $reason
+                : 'incomplete');
         }
 
-        if ($exception === null && $policy['assignment_threshold'] > 0) {
-            $assignments = Database::fetchAll(
-                'SELECT a.id, a.max_score, MAX(s.score) AS best_score
-                 FROM nv_assignments a
-                 LEFT JOIN nv_assignment_submissions s
-                        ON s.assignment_id = a.id AND s.user_id = ? AND s.score IS NOT NULL
-                 WHERE a.course_id = ? AND a.is_published = 1
-                 GROUP BY a.id, a.max_score',
-                [$userId, $courseId]
-            );
-
-            foreach ($assignments as $assignment) {
-                $maxScore = (float) $assignment['max_score'];
-                $best     = $assignment['best_score'];
-
-                if ($best === null || $maxScore <= 0) {
-                    return self::failure('assignments');
-                }
-
-                if (((float) $best / $maxScore) * 100 < $policy['assignment_threshold']) {
-                    return self::failure('assignments');
-                }
-            }
-        }
+        $snapshot = AssessmentPolicy::supportsSnapshot()
+            ? AssessmentPolicy::encodeSnapshot($assessment)
+            : null;
 
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $number = self::generateNumber();
             $code   = bin2hex(random_bytes(24));
 
             try {
-                Database::execute(
-                    'INSERT INTO nv_certificates
-                        (user_id, course_id, certificate_number, verification_code, status, issued_at)
-                     VALUES (?, ?, ?, ?, ?, NOW())',
-                    [$userId, $courseId, $number, $code, self::STATUS_VALID]
-                );
+                if (AssessmentPolicy::supportsSnapshot()) {
+                    Database::execute(
+                        'INSERT INTO nv_certificates
+                            (user_id, course_id, certificate_number, verification_code, status, issued_at, eligibility_snapshot)
+                         VALUES (?, ?, ?, ?, ?, NOW(), ?)',
+                        [$userId, $courseId, $number, $code, self::STATUS_VALID, $snapshot]
+                    );
+                } else {
+                    Database::execute(
+                        'INSERT INTO nv_certificates
+                            (user_id, course_id, certificate_number, verification_code, status, issued_at)
+                         VALUES (?, ?, ?, ?, ?, NOW())',
+                        [$userId, $courseId, $number, $code, self::STATUS_VALID]
+                    );
+                }
             } catch (PDOException $exception) {
                 if ((string) $exception->getCode() !== '23000') {
                     throw $exception;
@@ -889,8 +870,10 @@ final class CertificateService
      */
     private static function studentRows(int $userId, ?int $certificateId = null, ?string $code = null): array
     {
+        $snapshotSelect = AssessmentPolicy::supportsSnapshot() ? ', cert.eligibility_snapshot' : '';
+
         $sql = 'SELECT cert.id, cert.certificate_number, cert.verification_code,
-                       cert.status, cert.issued_at, cert.revoked_at,
+                       cert.status, cert.issued_at, cert.revoked_at' . $snapshotSelect . ',
                        u.first_name AS student_first_name, u.last_name AS student_last_name,
                        c.slug AS course_slug, c.title_ar AS course_title_ar,
                        i.first_name AS instructor_first_name, i.last_name AS instructor_last_name
@@ -972,6 +955,7 @@ final class CertificateService
             'course_url'        => url('courses/' . (string) $row['course_slug']),
             'instructor'        => self::fullName($row, 'instructor_first_name', 'instructor_last_name'),
             'verify_url'        => url('verify/' . (string) $row['verification_code']),
+            'eligibility_snapshot' => AssessmentPolicy::decodeSnapshot(isset($row['eligibility_snapshot']) ? (string) $row['eligibility_snapshot'] : null),
         ];
     }
 

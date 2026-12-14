@@ -145,6 +145,14 @@ $canViewAudit = (bool) ($canViewAudit ?? (
             </a>
         <?php endif; ?>
     <?php endif; ?>
+    <?php if ($canManageSettings): ?>
+        <a class="admin-subnav-link<?= $active === 'seo' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/seo')) ?>"
+           <?= $active === 'seo' ? 'aria-current="page"' : '' ?>>
+            <?= icon('target', 'admin-subnav-icon') ?>
+            <span><?= e(__('admin.nav.seo')) ?></span>
+        </a>
+    <?php endif; ?>
     <?php if ($canManageSettings && $ordersAvailable): ?>
         <a class="admin-subnav-link<?= $active === 'payment-methods' ? ' is-active' : '' ?>"
            href="<?= e(url('admin/payment-methods')) ?>"

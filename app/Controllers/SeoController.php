@@ -33,6 +33,7 @@ final class SeoController extends Controller
             'Disallow: /*/forgot-password',
             'Disallow: /*/reset-password',
             'Disallow: /*/checkout',
+            'Disallow: /*/verify/',
             'Disallow: /*/media/',
             'Sitemap: ' . base_url() . '/sitemap.xml',
         ];

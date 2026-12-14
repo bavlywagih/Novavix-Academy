@@ -11,14 +11,20 @@ declare(strict_types=1);
  */
 
 $seo        = $seo ?? [];
-$title      = (string) ($seo['title'] ?? __('meta.title'));
-$description = (string) ($seo['description'] ?? __('meta.description'));
+$title      = (string) ($seo['title'] ?? \App\Services\Seo::defaultTitle());
+$description = (string) ($seo['description'] ?? \App\Services\Seo::defaultDescription());
 $canonical  = (string) ($seo['canonical'] ?? page_url());
 $robots     = (string) ($seo['robots'] ?? 'index,follow');
 $bodyClass  = (string) ($bodyClass ?? '');
-$brandName  = (string) setting('brand.name', (string) config('app.name', 'Novavix Academy'));
+$brandName  = \App\Services\Seo::brand();
 $ogType     = (string) ($seo['type'] ?? 'website');
-$ogImage    = (string) ($seo['image'] ?? '');
+$ogImage    = \App\Services\Seo::normalizeImage((string) ($seo['image'] ?? \App\Services\Seo::defaultOgImage()));
+$jsonLd     = [];
+if (isset($seo['jsonld']) && is_array($seo['jsonld'])) {
+    $jsonLd = $seo['jsonld'];
+} elseif (isset($seo['jsonld']) && is_string($seo['jsonld']) && $seo['jsonld'] !== '') {
+    $jsonLd = [$seo['jsonld']];
+}
 $bootstrap  = 'assets/vendor/bootstrap/bootstrap.rtl.min.css';
 ?>
 <!doctype html>
@@ -41,6 +47,16 @@ $bootstrap  = 'assets/vendor/bootstrap/bootstrap.rtl.min.css';
         <meta property="og:image" content="<?= e($ogImage) ?>">
     <?php endif; ?>
     <meta name="twitter:card" content="<?= $ogImage !== '' ? 'summary_large_image' : 'summary' ?>">
+    <meta name="twitter:title" content="<?= e($title) ?>">
+    <meta name="twitter:description" content="<?= e($description) ?>">
+    <?php if ($ogImage !== ''): ?>
+        <meta name="twitter:image" content="<?= e($ogImage) ?>">
+    <?php endif; ?>
+    <?php foreach ($jsonLd as $schema): ?>
+        <?php if (is_array($schema) && $schema !== []): ?>
+    <script type="application/ld+json" nonce="<?= e(csp_nonce()) ?>"><?= json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+        <?php endif; ?>
+    <?php endforeach; ?>
 
     <meta name="theme-color" content="#060912">
     <meta name="color-scheme" content="dark light">
@@ -90,6 +106,11 @@ $bootstrap  = 'assets/vendor/bootstrap/bootstrap.rtl.min.css';
     <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-course-student') !== false): ?>
         <link rel="stylesheet" href="<?= e(asset('assets/css/course-students.css')) ?>">
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-assignments ') !== false
+        || strpos(' ' . $bodyClass . ' ', ' page-student-assignments ') !== false
+        || strpos(' ' . $bodyClass . ' ', ' page-course-player ') !== false): ?>
+        <link rel="stylesheet" href="<?= e(asset('assets/css/assignments.css')) ?>">
     <?php endif; ?>
     <!-- Loaded last on purpose: every rule in this file is a phone-ergonomics
          override (touch targets, minimum control heights) that has to beat the
@@ -184,6 +205,11 @@ $bootstrap  = 'assets/vendor/bootstrap/bootstrap.rtl.min.css';
     <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-course-player ') !== false): ?>
         <script src="<?= e(asset('assets/js/lesson-player.js')) ?>"></script>
+    <?php endif; ?>
+    <?php if (strpos(' ' . $bodyClass . ' ', ' page-admin-assignments ') !== false
+        || strpos(' ' . $bodyClass . ' ', ' page-student-assignments ') !== false
+        || strpos(' ' . $bodyClass . ' ', ' page-course-player ') !== false): ?>
+        <script src="<?= e(asset('assets/js/assignments.js')) ?>"></script>
     <?php endif; ?>
     <?php if (strpos(' ' . $bodyClass . ' ', ' page-code-lab ') !== false): ?>
         <script src="<?= e(asset('assets/vendor/codemirror/codemirror.min.js')) ?>"></script>        <script src="<?= e(asset('assets/vendor/codemirror/mode/xml/xml.min.js')) ?>"></script>

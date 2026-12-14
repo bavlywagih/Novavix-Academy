@@ -10,6 +10,7 @@ use App\Core\Response;
 use App\Services\Auth;
 use App\Services\CodeLab;
 use App\Services\CodeLabSql;
+use App\Services\CodeLabPhp;
 use App\Services\CodeLabSqlException;
 use App\Services\RateLimiter;
 use RuntimeException;
@@ -70,6 +71,7 @@ final class CodeLabController extends Controller
             'languages'  => self::languageStatuses(),
             'templates'  => array_keys(CodeLab::templates()),
             'sqlReady'   => CodeLabSql::isAvailable(),
+            'phpReady'   => CodeLabPhp::isAvailable(),
             'limits'     => [
                 'projects'      => CodeLab::MAX_PROJECTS,
                 'files'         => CodeLab::MAX_FILES,
@@ -451,6 +453,45 @@ final class CodeLabController extends Controller
         return $this->json(['ok' => true, 'data' => ['dropped' => $dropped, 'tables' => $tables]]);
     }
 
+    public function executePhp(array $params): Response
+    {
+        $user = $this->user();
+
+        if ($user === null) {
+            return $this->jsonError('guest', __('code_lab.errors.guest'), 401);
+        }
+
+        if (!CodeLabPhp::isAvailable()) {
+            return $this->jsonError('unavailable', __('code_lab.support.php_reason'), 503);
+        }
+
+        if (!$this->limit('code-lab-php', (int) $user['id'], 10, 30, 1)) {
+            return $this->jsonError('rate_limited', __('code_lab.errors.rate_limited'), 429);
+        }
+
+        $code = Request::post('code', '');
+
+        if (!is_string($code)) {
+            $code = '';
+        }
+
+        try {
+            $result = CodeLabPhp::execute($code);
+        } catch (RuntimeException $exception) {
+            $codeName = $exception->getMessage();
+
+            if (in_array($codeName, ['too_long', 'unavailable', 'server'], true)) {
+                return $this->jsonError($codeName, __('code_lab.errors.' . $codeName), self::STATUS_BY_ERROR[$codeName]);
+            }
+
+            Logger::error('code_lab.php_failed', ['user_id' => (int) $user['id']]);
+
+            return $this->jsonError('server', __('code_lab.errors.server'), 500);
+        }
+
+        return $this->json(['ok' => true, 'data' => ['result' => $result]]);
+    }
+
     /**
      * Bare preview shell. The student document is assembled in the browser and
      * passed through the URL fragment, so it never touches the server. The
@@ -565,10 +606,30 @@ final class CodeLabController extends Controller
         $languages = CodeLab::languages();
         $sqlReady  = CodeLabSql::isAvailable();
 
+        $phpReady = CodeLabPhp::isAvailable();
+
         foreach ($languages as $code => &$language) {
             $language['reason']      = '';
             $language['support_label'] = __('code_lab.support.run_supported');
             $language['reason_text']   = __('code_lab.support.preview_reason');
+
+            if ($code === 'php') {
+                if (!$phpReady) {
+                    $language['run']           = 'none';
+                    $language['support']       = 'edit';
+                    $language['reason']        = 'php_unavailable';
+                    $language['support_label'] = __('code_lab.support.editing_only');
+                    $language['reason_text']   = __('code_lab.support.php_reason');
+                } else {
+                    $language['run']           = 'php';
+                    $language['support']       = 'run';
+                    $language['reason']        = '';
+                    $language['support_label'] = __('code_lab.support.run_supported');
+                    $language['reason_text']   = __('code_lab.result.php_placeholder');
+                }
+
+                continue;
+            }
 
             if ($code === 'sql') {
                 if (!$sqlReady) {

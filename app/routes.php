@@ -106,6 +106,8 @@ $router->post('/student/workspace/bookmarks', 'GrowthController@toggleBookmark',
 $router->get('/student/assignments', 'StudentAssignmentsController@index', [$auth]);
 $router->post('/student/assignments/{id}/submit', 'StudentAssignmentsController@submit', [$auth, $csrf]);
 $router->get('/student/submissions/{fileId}', 'StudentAssignmentsController@file', [$auth]);
+$router->post('/student/assignments/submissions/{submissionId}/delete', 'StudentAssignmentsController@deleteSubmission', [$auth, $csrf]);
+$router->get('/assignments/{assignmentId}/resources/{resourceId}', 'StudentAssignmentsController@resource', [$auth]);
 
 // Phase 23 quizzes. Students only see published quizzes in published courses
 // where they have an active enrollment; every attempt is owned by the session
@@ -210,6 +212,36 @@ $router->post('/instructor/assignments/{id}/submissions/{submissionId}/grade', '
     $csrf,
 ]);
 
+$router->post('/instructor/assignments/{id}', 'InstructorAssignmentsController@update', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/assignments/{id}/submissions/{submissionId}/review', 'InstructorAssignmentsController@review', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/assignments/{id}/submissions/{submissionId}/resubmission', 'InstructorAssignmentsController@requestResubmission', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/assignments/{id}/resources/{resourceId}/delete', 'InstructorAssignmentsController@deleteResource', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/assignments/{id}/exemptions', 'InstructorAssignmentsController@addExemption', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/assignments/{id}/exemptions/{exemptionId}/delete', 'InstructorAssignmentsController@removeExemption', [
+    $auth,
+    new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
 // Phase 23 instructor quizzes. Ownership is enforced inside Quizzes; admins
 // keep access through their course permissions. Role gate also stops students.
 $router->get('/instructor/quizzes', 'InstructorQuizzesController@index', [
@@ -301,6 +333,7 @@ $router->get('/code-lab/sql/tables', 'CodeLabController@sqlTables', [$auth]);
 $router->get('/code-lab/sql/table/{name}', 'CodeLabController@sqlTable', [$auth]);
 $router->post('/code-lab/sql/execute', 'CodeLabController@sqlExecute', [$auth, $csrf]);
 $router->post('/code-lab/sql/reset', 'CodeLabController@sqlReset', [$auth, $csrf]);
+$router->post('/code-lab/php/execute', 'CodeLabController@executePhp', [$auth, $csrf]);
 
 // Admin area
 $router->get('/admin', 'AdminController@index', [
@@ -580,6 +613,48 @@ $router->post('/admin/assignments/{id}/submissions/{submissionId}/grade', 'Admin
     $csrf,
 ]);
 
+$router->post('/admin/assignments/{id}', 'AdminAssignmentsController@update', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->post('/admin/assignments/{id}/submissions/{submissionId}/review', 'AdminAssignmentsController@review', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->post('/admin/assignments/{id}/submissions/{submissionId}/resubmission', 'AdminAssignmentsController@requestResubmission', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->post('/admin/assignments/{id}/resources/{resourceId}/delete', 'AdminAssignmentsController@deleteResource', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->post('/admin/assignments/{id}/exemptions', 'AdminAssignmentsController@addExemption', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->post('/admin/assignments/{id}/exemptions/{exemptionId}/delete', 'AdminAssignmentsController@removeExemption', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
 // Phase 23 admin quizzes (migration 025). Same permission split as
 // assignments: reads need admin.access + courses.view, writes courses.manage.
 $router->get('/admin/quizzes', 'AdminQuizzesController@index', [
@@ -709,6 +784,20 @@ $router->post('/admin/certificates/exceptions', 'AdminCertificatesController@gra
     $csrf,
 ]);
 
+// Per-course assessment policy (Phase 25.8). Reads need courses.view, writes
+// need courses.manage and CSRF; validation and audit live in AssessmentPolicy.
+$router->get('/admin/certificates/course-policy', 'AdminCertificatesController@coursePolicyAction', [
+    new AdminApiGate(['admin.access', 'courses.view']),
+]);
+
+$router->post('/admin/certificates/course-policy', 'AdminCertificatesController@saveCoursePolicyAction', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+
 // Order review. Reads need admin.access + orders.review; approve/reject/cancel
 // repeat that permission at the transport layer, require CSRF and are
 // re-authorized under row locks in OrderService. Prices are never editable.
@@ -789,6 +878,31 @@ $router->get('/admin/purchase-requests', 'AdminPurchaseRequestsController@index'
 
 $router->post('/admin/purchase-requests/{id}/status', 'AdminPurchaseRequestsController@setStatus', [
     new AdminApiWriteGate(['admin.access', 'orders.review']),
+]);
+
+// Admin SEO controls (Phase 25.3): site-wide defaults and per-course
+// overrides stored in nv_settings. Writes require settings.manage + CSRF.
+$router->get('/admin/seo', 'AdminSeoController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('settings.manage'),
+]);
+
+$router->post('/admin/seo/site', 'AdminSeoController@saveSite', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('settings.manage'),
+    $csrf,
+]);
+
+$router->post('/admin/seo/course', 'AdminSeoController@saveCourse', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('settings.manage'),
+    $csrf,
 ]);
 
 // Manual payment methods. Only administrators with settings.manage may edit

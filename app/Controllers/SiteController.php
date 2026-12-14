@@ -11,6 +11,7 @@ use App\Services\CourseCatalog;
 use App\Services\InstructorProfile;
 use App\Services\PathCatalog;
 use App\Services\Reviews;
+use App\Services\Seo;
 use Throwable;
 
 final class SiteController extends Controller
@@ -62,10 +63,12 @@ final class SiteController extends Controller
 
         return $this->view('site.home', [
             'seo' => [
-                'title'       => __('meta.title', ['brand' => $brand]),
-                'description' => __('meta.description'),
+                'title'       => Seo::defaultTitle(),
+                'description' => Seo::defaultDescription(),
                 'canonical'   => page_url(),
                 'robots'      => 'index,follow',
+                'image'       => Seo::defaultOgImage(),
+                'jsonld'      => Seo::siteSchemas(),
             ],
             'categories'   => $categories,
             'stats'        => $stats,
