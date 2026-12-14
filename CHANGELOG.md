@@ -1,6 +1,58 @@
 # Changelog
 
-All notable changes to Novavix Academy. The project version is `0.5.0`.
+All notable changes to Novavix Academy. The project version is `0.6.0`.
+
+## [0.6.0] - 2026-12-14
+
+### Added
+
+- **Quizzes (Phase 23, migration `025_quizzes.sql`)**: instructor/admin quiz management with single-choice, multiple-choice and true/false questions, timed attempts, server-side grading, pass percentage, max attempts, answer hiding, attempt history and owner-scoped results dashboards; student quiz list/detail/start/attempt/result screens with privacy and enrollment gates.
+- **Code Lab completion**: duplicate project (unique `- نسخة` names, file copies, ownership enforced), SQL training reset (drops only caller `u{id}_` tables, never other students or academy tables), preview size switching (desktop/tablet/mobile persisted), `X-CSRF-Token` support for empty JSON writes, 44px touch targets on phone layouts.
+- **Phase 18–22 feature set** already staged in this release: coupons and commerce admin, coupon preview, purchase requests, certificates eligibility, measured lesson watch progress, instructor ratings, review replies, student goals/achievements/notifications, course student management, homepage redesign, hosting deployment guide, runtime CLI write guard.
+
+### Changed
+
+- Application version bumped `0.5.0` → `0.6.0`; version-dependent docs updated (`README.md`, `ARCHITECTURE.md`, `PROJECT_STATUS.md`, `docs/HOSTING_DEPLOYMENT.md`).
+- Code Lab mobile sidebar buttons/file rows now meet the 44px touch target minimum without breaking the 390px layout.
+- Homepage browser test now seeds and removes its own published review fixture so it no longer depends on leftover test rows.
+
+### Fixed
+
+- `Quizzes::finalizeAttempt()` now accepts answers keyed by question id (the shape submitted by `StudentQuizzesController`) as well as `q{id}` keys; the HTTP quiz journey caught the real end-to-end grading failure (0/10) and now passes 10/10.
+- Phase 18 commerce tests pass when run with the documented `NV_PAYMENTS_MOCK=1` env flag (no code defect; mock provider is intentionally disabled by default).
+
+### Database
+
+- Migration `025_quizzes.sql` applied to `novavix_academy_test` (batch 20) and to runtime `novavix_academy` (batch 19).
+- Runtime backup taken outside the web root at `C:/xampp/novavix_backups/novavix_academy_20261214_131146_pre025.sql` (57 tables, 258 rows) and restore-verified into a scratch database before applying. Only 5 new empty quiz tables were added; all 57 pre-existing table row counts unchanged (except `nv_schema_migrations`).
+
+### Tests
+
+- New: `tests/phase23-quizzes.php` (13), `tests/http-phase23-quizzes.php` (9), `tests/phase23-quizzes-ui.js` (64), `tests/phase23-code-lab-ui.js` (47), `tests/phase23-code-lab-fixture.php`, `tests/phase23-quizzes-fixture.php`, `tests/phase22-home-fixture.php`.
+- Extended: `tests/code-lab.php` (26), `tests/http-code-lab.php` (16). Full regression batch run on isolated `*_test` databases and local server; all recorded suites passed after fixes.
+
+## [Unreleased] — Phase 21 SP8 runtime-database guard (2026-12-12)
+
+### Added
+
+- `app/Core/RuntimeGuard.php`: command-line writes to a database whose name does not end in `_test` now require an explicit authorisation (`--yes`, `--force`, `--allow-runtime-write`, `NV_ALLOW_RUNTIME_WRITE=1`, a typed `yes` on a TTY, or `NV_RUNTIME_GUARD=0` to switch the guard off). Web requests are deliberately out of scope, and CLI reads are unaffected.
+- The guard is wired into the only write funnel in the application (`Database::execute()` and `Database::transaction()`) before the connection is opened, so an accidental CLI write fails instead of landing in production data.
+- `bin/migrate.php` prints the exact target (database, host, `app.env`, which config file is active) plus the applied and pending migration list, and gains the documented-but-missing `--status` report mode.
+- `tests/runtime-guard.php` (21 checks), including an opt-in prevention probe: `NV_GUARD_PROBE_LIVE=1 php tests/runtime-guard.php` runs an unattended `bin/migrate.php` against the live database and proves it exits non-zero with the live schema byte-identical before and after.
+
+### Changed
+
+- **Deployment commands.** `php bin/migrate.php` on the server now needs `--yes` (or an interactive `yes`); add `--status` first to see what is pending. `php bin/create-admin.php` confirms its target database before asking for anything.
+- `ARCHITECTURE.md` §17.6/§17.9 and `PROJECT_STATUS.md` §4.6 document the guard and show `NV_CONFIG_FILE=… php bin/migrate.php` for test-database runs.
+
+### Fixed
+
+- The primary button (`.btn-nv`) gradient's lighter stop moved from `#7c5cff` (4.35:1 white label, below WCAG AA) to `#6f4ff0` (5.18:1; hover 4.88:1). No other component changes.
+
+### Notes
+
+- Migration `024_review_replies.sql` is **applied to the live database** on 2026-12-12 (batch 18) after explicit approval and a verified pre-change dump (`novavix_academy_20261212_204353_pre024.sql`, 56 tables, restore-tested into a scratch database). Row counts of all 56 pre-existing tables were unchanged; the new table starts empty.
+- Migrations `019`–`023` were applied to the live database by an unguarded `bin/migrate.php` run during Phase 21 before this fix. The change is additive only (`nv_certificate_exceptions`, `nv_lesson_watch`, `nv_purchase_requests`, `nv_instructor_ratings`, `nv_lesson_progress.media_key`); see `PHASE21_REPORT.md` §3 for the measured impact and the rollback option.
 
 ## [Unreleased] — Phase 13 Code Lab (2026-12-09)
 

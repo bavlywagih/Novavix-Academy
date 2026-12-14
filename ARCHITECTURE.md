@@ -1,8 +1,8 @@
 # Novavix Academy — البنية المعمارية
 
-> **ملاحظة:** هذا المستند يصف البنية حتى المرحلة 3.1 (الإصدار 0.3.1). للوضع الحالي (الإصدار 0.5.0، بما يشمل التعلّم والشهادات والطلبات وبلوكات المحتوى) راجع `README.md` و`CHANGELOG.md`.
+> **ملاحظة:** هذا المستند يصف البنية حتى المرحلة 3.1 (الإصدار 0.3.1). للوضع الحالي (الإصدار 0.6.0، بما يشمل التعلّم والشهادات والطلبات والبلوكات وCode Lab والاختبارات والواجبات والاقتصاد والتقارير) راجع `README.md` و`CHANGELOG.md` و`docs/PROJECT_COMPLETION_ROADMAP.md`.
 >
-> **الوضع الحالي (2026-12-09):** 13 Migration مطبقة، و29 جدولاً (28 تطبيق + `nv_schema_migrations`). خريطة الجداول الفعلية في 8.3.0، وخريطة الـ39 جدولاً التالية تاريخية/مخططة وليست كلها منفّذة.
+> **الوضع الحالي (2026-12-14):** 25 Migration مطبقة على قاعدتي الاختبار والتشغيل، و61 جدول تطبيق + `nv_schema_migrations` (62 إجمالاً). خريطة الجداول الفعلية في 8.3.0، وخريطة الـ39 جدولاً التالية تاريخية/مخططة وليست كلها منفّذة.
 >
 > آخر تحديث أصلي: 2026-12-04 · الإصدار 0.3.1 · المرحلة 1 + Google OAuth (المرحلة 2) + إصلاح تسجيل الـquery + Phase 3 Step 1 (سجل النشاط)
 
@@ -189,7 +189,7 @@ HTTP Request
 - المثبّت ينفّذ المعلّق فقط، ويمكن إعادة التشغيل بأمان.
 - بذور البيانات (`database/seeds/*.php`) idempotent.
 
-### 8.3.0 خريطة الجداول الحالية (0.5.0 — 29 جدولاً)
+### 8.3.0 خريطة الجداول الحالية (0.6.0 — 61 جدول تطبيق + `nv_schema_migrations`)
 
 | المجموعة | الجداول |
 |---|---|
@@ -199,9 +199,15 @@ HTTP Request
 | التعلّم والشهادات | `nv_course_enrollments`, `nv_lesson_progress`, `nv_certificates` |
 | الطلبات والمدفوعات اليدوية | `nv_course_orders`, `nv_order_payments`, `nv_payment_methods`, `nv_payment_proofs`, `nv_order_events` |
 | بلوكات المحتوى | `nv_course_content_blocks`, `nv_course_block_images` |
+| Code Lab | `nv_lab_projects`, `nv_lab_files` |
+| المجتمع والتواصل | `nv_course_reviews`, `nv_review_reports`, `nv_review_replies`, `nv_course_announcements`, `nv_course_questions`, `nv_course_answers`, `nv_notifications`, `nv_instructor_profiles`, `nv_instructor_ratings` |
+| التعلّم والتحفيز | `nv_student_goals`, `nv_achievements`, `nv_user_achievements`, `nv_lesson_notes`, `nv_lesson_bookmarks`, `nv_lesson_watch`, `nv_certificate_exceptions` |
+| المهام والمكتبة | `nv_assignments`, `nv_assignment_submissions`, `nv_assignment_files`, `nv_media_library` |
+| الاختبارات | `nv_quizzes`, `nv_quiz_questions`, `nv_quiz_options`, `nv_quiz_attempts`, `nv_quiz_attempt_answers` |
+| التجارة والكوبونات | `nv_coupons`, `nv_coupon_courses`, `nv_coupon_categories`, `nv_coupon_redemptions`, `nv_payment_provider_events`, `nv_purchase_requests` |
 | بنية تحتية | `nv_schema_migrations` |
 
-المحتوى القديم في `nv_course_lessons.content` يظل مصدر العرض عندما لا توجد بلوكات. لا توجد جداول `nv_pages`, `nv_quizzes`, `nv_assignments`, `nv_reviews` أو `nv_backups` في التنفيذ الحالي؛ وجودها في الخريطة التاريخية التالية لا يعني أنها منفّذة.
+المحتوى القديم في `nv_course_lessons.content` يظل مصدر العرض عندما لا توجد بلوكات. اختبارات `nv_quizzes` والواجبات والتقييمات والكوبونات منفّذة الآن؛ لا توجد جداول `nv_pages` أو `nv_backups`، ووجود أي جدول في الخريطة التاريخية التالية لا يعني تنفيذه.
 
 ### 8.3 خريطة الجداول التاريخية المخططة (39 جدولاً)
 
@@ -429,8 +435,9 @@ POST /{locale}/login
 
 ### 17.6 أدوات CLI
 
-- `bin/migrate.php`: ينشئ `nv_schema_migrations` إن لزم، وينفّذ الملفات غير المسجلة بالترتيب، ويطبع النتيجة. آمن للتكرار.
-- `bin/create-admin.php`: تفاعلي فقط، يختار super_admin/admin، ويرفض البريد الموجود. يفحص TTY و`stty` (بما فيه `where stty` في Git Bash على Windows) ويحاول الإخفاء؛ إن تعذّر يطبع تحذيراً صريحاً قبل الإدخال المرئي ويقترح بديلاً آمناً. لا تُمرَّر كلمة المرور في argv ولا تُسجَّل.
+- `bin/migrate.php`: يطبّق ملفات `database/migrations/*.sql` غير المسجّلة في `nv_schema_migrations` بالترتيب، وهو آمن للتكرار. منذ Phase 21 **يطبع القاعدة المستهدفة أولاً** ويطلب تأكيدًا قبل أي كتابة إذا لم تكن اسمها ينتهي بـ`_test` (`--status` للعرض فقط، و`--yes` للنشر غير التفاعلي).
+- `bin/create-admin.php`: تفاعلي فقط، يختار super_admin/admin، ويرفض البريد الموجود. يفحص TTY و`stty` (بما فيه `where stty` في Git Bash على Windows) ويحاول الإخفاء؛ إن تعذّر يطبع تحذيراً صريحاً قبل الإدخال المرئي ويقترح بديلاً آمناً. لا تُمرَّر كلمة المرور في argv ولا تُسجَّل. يؤكد القاعدة المستهدفة قبل الإنشاء.
+- `app/Core/RuntimeGuard.php`: حارس الكتابة من الـCLI. `tests/bootstrap.php` كان يُجبر الاختبارات على قاعدة `*_test`، لكن أدوات الـCLI والنصوص المؤقتة تقرأ `config/config.php` الافتراضي أي **قاعدة الموقع الحي** — فنسيان `NV_CONFIG_FILE` كانت تكتب في الإنتاج بصمت (حدث فعلاً: Phase 18 batch 15 وPhase 21 batches 16–17). الحارس داخل `Database::execute/transaction` يرفض أي كتابة من `PHP_SAPI === 'cli'` على قاعدة لا تنتهي بـ`_test` إلا بـ`--yes`/`--force`/`--allow-runtime-write` أو `NV_ALLOW_RUNTIME_WRITE=1`، و`NV_RUNTIME_GUARD=0` لإيقاف الحارس صراحةً. **الطلبات الويب لا تتأثر إطلاقًا** (الموقع يكتب في قاعدته مع كل نقرة)، والقراءات من الـCLI لا تتأثر أيضًا. الاختبار: `tests/runtime-guard.php` (21 فحصًا)، وبه فحص «منع فعلي» اختياري بـ`NV_GUARD_PROBE_LIVE=1` يشغّل `bin/migrate.php` مقابل قاعدة التشغيل بدون TTY ثم يثبت أن مخطط التشغيل لم يتغيّر.
 - `bin/` مضاف لقائمة الحظر في `.htaccess` (403)، والملفان يرفضان العمل خارج CLI.
 
 ### 17.7 اختبارات المرحلة 1
@@ -450,7 +457,9 @@ POST /{locale}/login
 ### 17.9 تشغيل الاختبارات (حتى المرحلة 3 — Step 1)
 
 ```bash
-php bin/migrate.php        # يطبّق 003 و004 و005
+# حزم tests/ تُجبر قاعدة الاختبار بنفسها عبر tests/bootstrap.php؛ أداة المايغريشن لا تفعل،
+# لذا يجب تحديد إعداد الاختبار صراحةً وإلا استهدفت قاعدة الموقع الحي (سيُطلب تأكيد).
+NV_CONFIG_FILE="$PWD/config/config.test.php" php bin/migrate.php   # يطبّق 003 و004 و005 على قاعدة الاختبار
 php tests/run.php
 php tests/auth.php
 php tests/http-auth.php
