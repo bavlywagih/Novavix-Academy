@@ -153,6 +153,12 @@ function p19NoEnglishLinks(string $body, string $label): void
 
 function p19NoEnglishUi(string $body, string $label): void
 {
+    // JSON-LD uses schema.org property names (e.g. inLanguage), not visible UI.
+    $ui = (string) preg_replace(
+        '~<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>.*?</script>~is',
+        '',
+        $body
+    );
     $phrases = [
         'No results found',
         'Loading...',
@@ -167,7 +173,7 @@ function p19NoEnglishUi(string $body, string $label): void
     ];
 
     foreach ($phrases as $phrase) {
-        p19Expect(stripos($body, $phrase) === false, $label . ' contains English UI text "' . $phrase . '"');
+        p19Expect(stripos($ui, $phrase) === false, $label . ' contains English UI text "' . $phrase . '"');
     }
 }
 

@@ -219,14 +219,14 @@ try {
     });
 
     p22hCheck('CSV export is UTF-8, filtered and course-scoped', static function () use ($base, $instructorJar, $courseId) {
-        $export = p22hHttp($base, $instructorJar, 'GET', '/ar/instructor/courses/' . $courseId . '/students/export?class=all');
+        $export = p22hHttp($base, $instructorJar, 'GET', '/ar/instructor/courses/' . $courseId . '/students/export?format=csv&class=all');
         p22hExpect($export['status'] === 200, 'export ' . $export['status']);
         p22hExpect(str_contains($export['headers']['content-type'][0] ?? '', 'text/csv'), 'content type');
         p22hExpect(str_contains($export['headers']['cache-control'][0] ?? '', 'no-store'), 'cache');
         p22hExpect(str_starts_with($export['body'], "\xEF\xBB\xBF"), 'BOM missing');
         p22hExpect(str_contains($export['body'], 'طالب'), 'rows missing');
 
-        $completed = p22hHttp($base, $instructorJar, 'GET', '/ar/instructor/courses/' . $courseId . '/students/export?class=completed');
+        $completed = p22hHttp($base, $instructorJar, 'GET', '/ar/instructor/courses/' . $courseId . '/students/export?format=csv&class=completed');
         $lines = substr_count($completed['body'], "\r\n");
         p22hExpect($lines === 2, 'completed export lines ' . $lines);
         p22hExpect(str_contains($completed['body'], 'مكتمل') && !str_contains($completed['body'], 'غير نشط'), 'completed export content');

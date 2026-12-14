@@ -149,6 +149,8 @@ file_put_contents($stateFile, json_encode([
     'emails'        => $emails,
     'user_ids'      => $users,
     'course_id'     => $courseId,
+    'course_slug'   => 'p24ui-' . $suffix,
+    'lesson_id'     => $lessonId,
     'instructor_id' => $instructorId,
     'student_id'    => $studentId,
     'assignment_id' => $assignmentId,
