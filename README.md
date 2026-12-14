@@ -2,7 +2,7 @@
 
 An Arabic-first learning platform built with native PHP, MySQL and Bootstrap. It covers the full academy flow: public catalogue, free previews, paid enrollment, lesson progress, certificates and a permission-aware administration area.
 
-**Version:** `0.7.0`
+**Version:** `0.8.0`
 
 ## Features
 
@@ -17,6 +17,8 @@ An Arabic-first learning platform built with native PHP, MySQL and Bootstrap. It
 - Course content builder: sections, lessons, lesson files and content blocks (rich text, YouTube, uploaded video, single image, gallery).
 - Rich text editor (Trumbowyg) with server-side HTML sanitization.
 - Private media delivery with authorization checks, byte-range support and WebP/WebM conversion.
+- Phase 25 platform upgrade: full Arabic technical SEO (dynamic sitemap/robots, JSON-LD, per-course SEO controls), Code Lab editor/preview/SQL upgrades with a disabled-by-default external PHP runner adapter, real OOXML `.xlsx` exports with a unified RTL report design, assignment workspace and review flow, configurable per-course assessment policy (weights, assignment average, certificate eligibility breakdown), and responsive UI/state audits across guest/student/instructor/admin pages.
+- Assignments and quizzes inside the course player with due-date presets, submission files, review/feedback, resubmission, exemptions and optional assignments; certificate eligibility combines configurable assessment weights, progress and required items.
 
 ## Technology
 
@@ -54,7 +56,7 @@ No Composer, Node.js, npm or build tools are required at runtime. Node.js is use
 
 Migrations 010-013 add student learning, certificates, orders/payments and content blocks. Apply migrations on the runtime database only after a verified backup and explicit approval.
 
-The current schema is **13 migrations / 29 tables** (28 application tables plus `nv_schema_migrations`):
+The repository contains **29 additive migrations** (`001`–`029`). The isolated test database is at 29/29 (`029_assignment_optional_exempt`, 65 tables); the runtime database is intentionally kept at **26/26** (`026_assignment_policy`, 62 tables) — migrations `027`–`029` require separate explicit runtime approval and verified backup. Code checks schema presence before using newer columns/tables.
 
 - Core: `nv_settings`, `nv_users`, `nv_roles`, `nv_permissions`, `nv_role_permissions`, `nv_login_attempts`, `nv_password_resets`, `nv_rate_limits`, `nv_oauth_identities`, `nv_activity_log`.
 - Catalogue: `nv_courses`, `nv_course_categories`, `nv_course_category`, `nv_course_sections`, `nv_course_lessons`, `nv_course_lesson_files`.
@@ -62,17 +64,17 @@ The current schema is **13 migrations / 29 tables** (28 application tables plus 
 - Learning: `nv_course_enrollments`, `nv_lesson_progress`, `nv_certificates`.
 - Manual payments: `nv_course_orders`, `nv_order_payments`, `nv_payment_methods`, `nv_payment_proofs`, `nv_order_events`.
 - Content blocks: `nv_course_content_blocks`, `nv_course_block_images`.
+- Assessments and labs: assignment workspace/optional/exemption tables (`027`–`029`), `nv_course_assessment_policies`, quizzes (`nv_quizzes`, `nv_quiz_questions`, `nv_quiz_options`, `nv_quiz_attempts`, `nv_quiz_attempt_answers`), and Code Lab project/file tables (`nv_lab_projects`, `nv_lab_files`).
 
 Legacy lesson content stored in `nv_course_lessons.content` continues to render when no content blocks exist.
 
-Crawler endpoints are generated dynamically at `/robots.txt` and `/sitemap.xml`; the sitemap contains only published, publicly indexable pages and both locales.
+Crawler endpoints are generated dynamically at `/robots.txt` and `/sitemap.xml`; the sitemap contains only published, publicly indexable pages. Structured data is emitted as JSON-LD (Organization, WebSite, BreadcrumbList, Course, Article/Person only where real data exists), private pages are `noindex` via meta tag and `X-Robots-Tag`, and SEO defaults/per-course overrides are editable in the admin SEO screen.
 
 ## Languages
 
-- Arabic is the default locale and uses RTL.
-- English is available at `/en`.
-- UI strings live in `lang/ar.php` and `lang/en.php`.
-- Course and lesson content is stored per language (`title_ar` / `title_en`, `body_ar` / `body_en`).
+- Arabic is the only public locale and uses RTL.
+- Legacy `/en` URLs redirect to their Arabic equivalents; UI strings live in `lang/ar.php` (with legacy `lang/en.php` retained for internal compatibility).
+- Course and lesson content is stored with Arabic and historical English columns (`title_ar` / `title_en`, `body_ar` / `body_en`), but the public site renders Arabic only.
 
 ## Testing
 

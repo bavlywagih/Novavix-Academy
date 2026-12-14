@@ -1,6 +1,39 @@
 # Changelog
 
-All notable changes to Novavix Academy. The project version is `0.7.0`.
+All notable changes to Novavix Academy. The project version is `0.8.0`.
+
+## [0.8.0] - 2026-12-14
+
+### Added
+
+- **Technical SEO and metadata (Phase 25.3)**: `Seo` service and `AdminSeoController`; editable global defaults and per-course SEO overrides (title, description, canonical, robots, Open Graph image), noindex meta + `X-Robots-Tag` headers for private/admin/account pages, dynamic `/robots.txt` (including `/*/verify/` disallow) and `/sitemap.xml`, JSON-LD for Organization, WebSite/SearchAction, BreadcrumbList, Course and real Person/Article data without fake ratings/reviews, plus verify-flow and public catalog SEO improvements.
+- **Code Lab upgrades (Phase 25.4)**: local CodeMirror modes/addons for HTML/CSS/JS/PHP/SQL/Python/Markdown, search/addons/active-line/bracket closing, autosave and immediate save (`Ctrl+S`), run shortcut (`Ctrl+Enter`), undo/redo, mobile layout polish, SQL training isolation/reset, and an external PHP runner adapter (`CodeLabPhp`) that is disabled by default (`code_lab.php_runner_url/token = null`); with no sandbox configured PHP stays editing/save-only with an explicit Arabic unavailable message and the execute endpoint returns 503.
+- **Real Excel exports (Phase 25.5)**: `XlsxWriter` generates genuine OOXML `.xlsx` workbooks (zip + XML parts, no PhpSpreadsheet/Composer) with a unified RTL design: title, Novavix Academy, report/course, timestamp, filters, styled header, borders, zebra rows, status colors, wrapped widths, number/percent formats, frozen header, AutoFilter and print setup. Course student export includes name, email, phone when allowed, enrollment date/status, progress %, completed/total lessons, quiz scores, assignment status and final result; CSV fallback remains real `.csv`.
+- **Assignments workspace and course integration (Phase 25.6, migrations `027`, `029`)**: assignment resources, lesson-linked assignment block inside the course player, due-date presets/timezones, text/file/link submissions, late policy, attempts, resubmission, instructor/admin review with feedback and grades, student status summaries, optional assignments and per-student exemptions.
+- **Assessment policy and certificate eligibility (Phase 25.8, migrations `028`, `029`)**: per-course configurable weights (default 40/30/30, validated sum), assignment average policies (including ungraded handling), resubmission scoring (best/latest), optional/exempted handling, six certificate eligibility checks with snapshot stored on issuance, student breakdown view, and admin/instructor permission-aware visibility.
+- **Audit and verification**: `tests/phase25-security.php` tokenizer/route/secret audit, `tests/phase25-ui-audit.js` real browser audit across guest/student/instructor/admin pages at 360/390/430/768/1280 in light/dark, `tests/phase25-web-vitals.js` LCP/CLS/TTFB checks, `tests/phase25-code-lab-ui.js`, `tests/phase25-assessment-ui.js`, `tests/phase25-runtime-026-drill.php` guarded runtime migration drill.
+
+### Changed
+
+- Application version bumped `0.7.0` → `0.8.0`; docs/version assertions updated (`README.md`, `ARCHITECTURE.md`, `PROJECT_STATUS.md`, `CHANGELOG.md`, `docs/HOSTING_DEPLOYMENT.md`, `docs/PROJECT_COMPLETION_ROADMAP.md`, `tests/phase9-ui.js`).
+- `phase19-arabic-only.php` now ignores JSON-LD schema property names (e.g. `inLanguage`) while keeping strict visible-UI Arabic-only checks.
+- Assignment/course player, student assignments, admin assignments, certificates and course-students views/controllers/JS/CSS upgraded with responsive states and admin-driven copy; `lang/ar.php` extended for all new strings.
+
+### Database
+
+- New migrations `027_assignment_workspace.sql`, `028_assessment_policy.sql`, `029_assignment_optional_exempt.sql` applied to `novavix_academy_test` only (29/29, batch 23, 65 tables).
+- `026_assignment_policy.sql` applied to runtime `novavix_academy` with explicit approval after a verified backup/restore drill (`novavix_academy_20261214_152243_pre026.sql`), leaving runtime at 26/26 (batch 20, 62 tables). **027–029 are NOT applied to runtime** and await separate explicit approval; code checks schema presence before using them.
+
+### Tests
+
+- New Phase 25 suites passing on test DB/local server/browser: `phase25-seo.php` (9), `http-seo.php` (5), `phase25-code-lab-ui.js` (28), `phase25-ui-audit.js` (131), `phase25-web-vitals.js` (63), `phase25-security.php` (8), `phase25-xlsx-export.php` (7), `phase25-assessment-policy.php` (11), `phase25-assignment-exemptions.php` (5), `phase25-assignments.php` (17), `http-phase25-assessment.php` (6), `http-phase25-assignments.php` (9), `phase25-assessment-ui.js` (4).
+- Regression suites re-run and passing including `code-lab.php` (26), `code-lab-missing-schema.php` (19), `http-code-lab.php` (16), `code-lab-ui.js` (46), `phase23-code-lab-ui.js` (47), `phase24-ui.js` (43), `http-route-smoke.php` (5), `http-phase22-students.php` (9), `runtime-parity.php` (4), `phase19-arabic-only.php` (9), `phase9-ui.js` (63). See `PHASE25_REPORT.md` for full counts and gaps.
+
+### Notes
+
+- No Laravel, Composer, Node.js/npm or build step was added; Node.js is only the existing optional browser-test harness.
+- No `eval()`, `shell_exec`, `exec`, `proc_open` execution of student code; Code Lab PHP runner defaults to disabled.
+- No public deploy, DNS change, payment gateway change or real credential added.
 
 ## [0.7.0] - 2026-12-14
 

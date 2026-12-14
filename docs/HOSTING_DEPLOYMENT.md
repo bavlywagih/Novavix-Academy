@@ -162,7 +162,7 @@ and writes nothing (`bin/migrate.php:132-136`, `RuntimeGuard::authorizeInteracti
 
 | File | Tracked in Git? | Contents | Evidence |
 |---|---|---|---|
-| `config/config.php` | **yes** | Non-secret defaults only: `app.version = 0.7.0`, `app.env = local`, `app.debug = true`, `app.url = null`, `app.key = ''`, `db.user/pass` placeholders, empty `google.client_*`, empty `payments.fawry.*`, mail driver default `log` (no credentials) | `config/config.php:12-36,105-160` |
+| `config/config.php` | **yes** | Non-secret defaults only: `app.version = 0.8.0`, `app.env = local`, `app.debug = true`, `app.url = null`, `app.key = ''`, `db.user/pass` placeholders, empty `google.client_*`, empty `payments.fawry.*`, mail driver default `log` (no credentials) | `config/config.php:12-36,105-160` |
 | `config/config.local.php` | **no** — `.gitignore:6` | Server secrets written by the installer: `app.env`, `app.debug`, `app.url`, `app.key` (32 random bytes) and `db.*`; optionally `media.ffmpeg` | `install.php:327-356`, `.gitignore:5-6` |
 | `config/config.test.php` | yes | Requires `config.local.php`, then forces `app.env = testing`, a `*_test` database name and a loopback URL | `config/config.test.php:16-76` |
 | `config/config.dev.php` | not tracked, **not read by any code** | listed in `.gitignore:41` only | grep for `config.dev` returns nothing in `app/` |
@@ -394,7 +394,7 @@ scheduler, retained off-server.
 
 1. Freeze changes: put the site in maintenance (ask users not to buy/upload), note the
    time, and take both backups **from the old host** in the same window.
-2. Record the old `app.version` (`0.7.0`, `config/config.php:17`), the applied migration
+2. Record the old `app.version` (`0.8.0`, `config/config.php:17`), the applied migration
    count and the last migration name from `nv_schema_migrations` (compare with
    `bin/migrate.php --status`).
 3. Note the old `config.local.php` **keys** and transfer the file securely (it holds
@@ -501,7 +501,7 @@ Locale prefix is `/ar` (the site is Arabic-only: `config.php:38-43`, `index.php:
 **Boot & routing**
 
 - [ ] `GET /` → 302 to `/ar` (no trailing slash, one hop)
-- [ ] `GET /ar` → homepage; CSS/JS return 200 and are versioned (`assets/css/app.css?v=0.7.0-<mtime>`, `helpers.php:174-187`)
+- [ ] `GET /ar` → homepage; CSS/JS return 200 and are versioned (`assets/css/app.css?v=0.8.0-<mtime>`, `helpers.php:174-187`)
 - [ ] `GET /index.php` → 302 to `/`
 - [ ] `GET /ar/` → 301 to `/ar`
 - [ ] `GET /en/courses` → 301 to `/ar/courses`
@@ -824,7 +824,7 @@ Arabic only (`config.php:38-43`; `Lang::load()` hardcodes `lang/ar.php`,
 ## 16. Phase 24 production readiness and staging drill
 
 ### 16.1 Configuration and secrets
-- Non-secret defaults live in `config/config.php` (version `0.7.0`, `app.env=local`,
+- Non-secret defaults live in `config/config.php` (version `0.8.0`, `app.env=local`,
   `mail.driver=log`, empty mail credentials, placeholders only).
 - Real values belong only in the git-ignored `config/config.local.php` on the server:
   `app.env=production`, `app.debug=false`, `app.url`, `app.key`, `db.*`, optional `mail.*`
