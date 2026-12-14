@@ -169,13 +169,17 @@
 
 - `7f97166` — `feat: complete Phase 24 learning experience, assignment policy and admin audit`
 - `6952fd1` — `test: cover Phase 24 services, HTTP flows, browser UI, backup drill and scale`
-- Commit التوثيق الحالي — تحديث الإصدار والوثائق و`PHASE24_REPORT.md`.
+- `eb9b55c` — `docs: publish 0.7.0 changelog, production notes and Phase 24 report`
+- Commit تحديث حالة الدفع الحالي — توثيق نتيجة الـPush في التقرير والخارطة.
 
 ---
 
 ## 12. GitHub Push Status
 
-Push عادي (بدون Force) إلى `origin/main` بعد إنشاء commit التوثيق، ثم التحقق من تطابق HEAD المحلي والبعيد ونظافة شجرة العمل. لم يُجرَ أي Force Push أو حذف نسخ احتياطية أو `git reset --hard`/`git clean`.
+- تم تنفيذ Push عادي (بدون Force) إلى `origin/main`: `4f5dfe6..eb9b55c  main -> main`.
+- تم التحقق من تطابق HEAD المحلي والبعيد: `eb9b55c8eb08f18aa1c157697bb5f55dd72fde7a`.
+- شجرة العمل نظيفة، ولم يُجرَ أي Force Push أو حذف نسخ احتياطية أو `git reset --hard`/`git clean`.
+- ملاحظة: commit تحديث حالة الدفع (الوثائق فقط) يُدفع عاديًا بعده ويُتحقق من التطابق النهائي.
 
 ---
 

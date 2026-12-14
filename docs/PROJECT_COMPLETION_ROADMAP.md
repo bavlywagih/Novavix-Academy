@@ -9,7 +9,7 @@
 
 ## 1. حالة Git وقاعدة البيانات (مُتحقَّق منها فعليًا)
 
-- **Git (Phase 24):** Commits `7f97166` (التطبيق) و`6952fd1` (الاختبارات) وcommit التوثيق الحالي؛ Push عادي (بدون Force) إلى `origin/main` ثم التحقق من تطابق HEAD.
+- **Git (Phase 24):** Commits `7f97166` (التطبيق) و`6952fd1` (الاختبارات) و`eb9b55c` (التوثيق والتقرير) تم دفعها Push عادي (بدون Force) إلى `origin/main` والتحقق من تطابق HEAD المحلي/البعيد (`eb9b55c…`) ونظافة الشجرة.
 - **الإصدار:** `0.7.0` في `config/config.php`، ومحدَّث في `README.md` و`CHANGELOG.md` و`ARCHITECTURE.md` و`PROJECT_STATUS.md` و`docs/HOSTING_DEPLOYMENT.md` واختبار `tests/phase9-ui.js`.
 - **Migrations:** 26 ملفًا (001–026). التطبيق:
   - `novavix_academy_test`: 26/26 (حتى `026_assignment_policy` في batch 21).
