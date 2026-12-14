@@ -11,6 +11,8 @@ $tabs = [
     'workspace' => ['url' => url('student/workspace'), 'label' => 'phase14.instructor.nav_workspace'],
     'quizzes'   => ['url' => url('instructor/quizzes'), 'label' => 'quizzes.instructor.nav'],
     'assignments' => ['url' => url('instructor/assignments'), 'label' => 'phase24.instructor.assignments_nav'],
+    'attendance' => ['url' => url('instructor/attendance'), 'label' => 'attendance.nav'],
+
 ];
 ?>
 <nav class="student-tabs" aria-label="<?= e(__('phase14.instructor.nav_label')) ?>">

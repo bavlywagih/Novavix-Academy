@@ -212,6 +212,384 @@
         });
     }
 
+    /* ------------------------------------------- Assignment dialogs */
+    function openDialog(dlg) {
+        if (!dlg) {
+            return;
+        }
+        if (typeof dlg.showModal === 'function') {
+            if (!dlg.open) {
+                dlg.showModal();
+            }
+        } else {
+            dlg.setAttribute('open', '');
+            dlg.classList.add('is-fallback-open');
+        }
+        document.documentElement.classList.add('assign-dialog-open');
+    }
+
+    function closeDialog(dlg) {
+        if (!dlg) {
+            return;
+        }
+        if (typeof dlg.close === 'function' && dlg.open) {
+            dlg.close();
+        } else {
+            dlg.removeAttribute('open');
+        }
+        dlg.classList.remove('is-fallback-open');
+        if (!document.querySelector('dialog[open]')) {
+            document.documentElement.classList.remove('assign-dialog-open');
+        }
+    }
+
+    function bindDialogs() {
+        document.addEventListener('click', function (event) {
+            var opener = event.target.closest ? event.target.closest('[data-assignment-open]') : null;
+            if (opener) {
+                event.preventDefault();
+                var id = opener.getAttribute('data-assignment-open');
+                var dlg = document.querySelector('[data-assignment-dialog="' + id + '"]');
+                openDialog(dlg);
+                return;
+            }
+
+            var reviewOpen = event.target.closest ? event.target.closest('[data-assignment-review-open]') : null;
+            if (reviewOpen) {
+                event.preventDefault();
+                var sid = reviewOpen.getAttribute('data-assignment-review-open');
+                openDialog(document.querySelector('[data-assignment-review-dialog="' + sid + '"]'));
+                return;
+            }
+
+            if (event.target.closest && event.target.closest('[data-assignment-close]')) {
+                event.preventDefault();
+                closeDialog(event.target.closest('dialog'));
+                return;
+            }
+
+            if (event.target.closest && event.target.closest('[data-assignment-review-close]')) {
+                event.preventDefault();
+                closeDialog(event.target.closest('dialog'));
+                return;
+            }
+
+            if (event.target.closest && event.target.closest('[data-assignment-zip-toggle]')) {
+                event.preventDefault();
+                var zipId = event.target.closest('[data-assignment-zip-toggle]').getAttribute('data-assignment-zip-toggle');
+                var zipForm = document.querySelector('[data-assignment-zip-form="' + zipId + '"]');
+                if (zipForm) {
+                    zipForm.hidden = !zipForm.hidden;
+                    if (!zipForm.hidden) {
+                        var firstInput = zipForm.querySelector('input[type="file"]');
+                        if (firstInput) {
+                            firstInput.focus();
+                        }
+                    }
+                }
+                return;
+            }
+
+            // Click on the dialog backdrop closes it.
+            if (event.target && event.target.tagName === 'DIALOG' && event.target.open) {
+                closeDialog(event.target);
+            }
+        });
+
+        document.addEventListener('click', function (event) {
+            var addNote = event.target.closest ? event.target.closest('[data-note-add]') : null;
+            if (!addNote) {
+                return;
+            }
+            event.preventDefault();
+            var editor = addNote.closest('[data-note-editor]');
+            if (!editor) {
+                return;
+            }
+            var rows = editor.querySelector('[data-note-rows]');
+            var tpl = editor.querySelector('template[data-note-template]');
+            if (!rows || !tpl) {
+                return;
+            }
+            var node = tpl.content.firstElementChild.cloneNode(true);
+            enhanceNoteRow(node);
+            rows.appendChild(node);
+            var area = node.querySelector('textarea');
+            if (area) {
+                area.focus();
+            }
+        });
+
+        document.addEventListener('click', function (event) {
+            var removeNote = event.target.closest ? event.target.closest('[data-note-remove]') : null;
+            if (!removeNote) {
+                return;
+            }
+            event.preventDefault();
+            var row = removeNote.closest('[data-note-row]');
+            if (row) {
+                row.parentNode.removeChild(row);
+            }
+        });
+
+        // Open a dialog when linked directly via hash (#assignment-12).
+        var hash = window.location.hash || '';
+        var match = /^#assignment-(\d+)$/.exec(hash);
+        if (match) {
+            var dlg = document.querySelector('[data-assignment-dialog="' + match[1] + '"]');
+            if (dlg) {
+                openDialog(dlg);
+            }
+        }
+    }
+
+    function enhanceNoteRow(row) {
+        if (!row || row.querySelector('[data-note-remove]')) {
+            return;
+        }
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-ghost btn-sm assignment-note-remove';
+        btn.setAttribute('data-note-remove', '');
+        btn.setAttribute('aria-label', document.documentElement.lang === 'en' ? 'Remove note' : 'حذف الملاحظة');
+        btn.textContent = '×';
+        row.appendChild(btn);
+    }
+
+    /* ----------------------------------------------- Task builder UI */
+    function initTaskBuilder(builder) {
+        var form = builder.closest('form');
+        var hidden = builder.querySelector('[data-tasks-json]');
+        var rowsWrap = builder.querySelector('[data-task-rows]');
+        var tpl = builder.querySelector('template[data-task-template]');
+        var addBtn = builder.querySelector('[data-task-add]');
+        var sumEl = builder.querySelector('[data-task-sum]');
+        var errorEl = builder.querySelector('[data-task-error]');
+        if (!form || !hidden || !rowsWrap || !tpl) {
+            return;
+        }
+
+        var sumLabel = builder.getAttribute('data-sum-label') || ':sum / :max';
+        var sumExceeds = builder.getAttribute('data-sum-exceeds') || '';
+        var taskLabel = builder.getAttribute('data-task-label') || '#:number';
+
+        function maxScore() {
+            var input = form.querySelector('[name="max_score"]');
+            var value = input ? parseFloat(String(input.value || '').replace(',', '.')) : 100;
+            return isNaN(value) || value <= 0 ? 100 : value;
+        }
+
+        function createRow(data) {
+            var node = tpl.content.firstElementChild.cloneNode(true);
+            data = data || {};
+            var idInput = node.querySelector('[data-task-id]');
+            if (idInput) {
+                idInput.value = data.id ? String(data.id) : '';
+            }
+            ['title_ar', 'max_score', 'description_ar', 'required_files', 'notes_ar'].forEach(function (field) {
+                var el = node.querySelector('[data-task-field="' + field + '"]');
+                if (!el) {
+                    return;
+                }
+                var value = data[field];
+                if (value === null || typeof value === 'undefined') {
+                    value = '';
+                }
+                el.value = String(value);
+            });
+            return node;
+        }
+
+        function readRows() {
+            var out = [];
+            rowsWrap.querySelectorAll('[data-task-row]').forEach(function (row) {
+                var idEl = row.querySelector('[data-task-id]');
+                var item = {};
+                if (idEl && idEl.value) {
+                    item.id = parseInt(idEl.value, 10) || 0;
+                }
+                ['title_ar', 'max_score', 'description_ar', 'required_files', 'notes_ar'].forEach(function (field) {
+                    var el = row.querySelector('[data-task-field="' + field + '"]');
+                    item[field] = el ? String(el.value || '') : '';
+                });
+                out.push(item);
+            });
+            return out;
+        }
+
+        function renumber() {
+            rowsWrap.querySelectorAll('[data-task-row]').forEach(function (row, index) {
+                var title = row.querySelector('[data-task-row-title]');
+                if (title) {
+                    title.textContent = taskLabel.replace(':number', String(index + 1));
+                }
+            });
+        }
+
+        function validate(rows) {
+            var max = maxScore();
+            var sum = 0;
+            var hasInvalid = false;
+            var message = '';
+            rows.forEach(function (row, index) {
+                var title = String(row.title_ar || '').trim();
+                if (title === '') {
+                    hasInvalid = true;
+                    message = (builder.getAttribute('data-title-required') || 'عنوان المهمة مطلوب.');
+                    message = message.replace(':number', String(index + 1));
+                }
+                var raw = String(row.max_score || '').trim();
+                if (raw !== '') {
+                    if (!/^\d{1,5}(?:\.\d{1,2})?$/.test(raw)) {
+                        hasInvalid = true;
+                        if (!message) { message = (builder.getAttribute('data-score-invalid') || 'درجة المهمة غير صالحة.'); }
+                    } else {
+                        var value = parseFloat(raw);
+                        if (value > max) {
+                            hasInvalid = true;
+                            if (!message) { message = (builder.getAttribute('data-score-max') || 'درجة المهمة أكبر من الدرجة القصوى.'); }
+                        } else {
+                            sum += value;
+                        }
+                    }
+                }
+            });
+            if (sum > max + 0.0001) {
+                hasInvalid = true;
+                message = sumExceeds.replace(':sum', String(sum)).replace(':max', String(max));
+            }
+            if (errorEl) {
+                errorEl.hidden = !hasInvalid || !message;
+                errorEl.textContent = message || '';
+            }
+            if (sumEl) {
+                sumEl.textContent = sumLabel.replace(':sum', String(sum)).replace(':max', String(max));
+                sumEl.classList.toggle('is-error', sum > max + 0.0001);
+            }
+            return !hasInvalid;
+        }
+
+        function sync(showErrors) {
+            var rows = readRows();
+            hidden.value = JSON.stringify(rows);
+            renumber();
+            return validate(rows);
+        }
+
+        var initial = [];
+        try {
+            initial = JSON.parse(hidden.value || '[]');
+        } catch (e) {
+            initial = [];
+        }
+        if (!Array.isArray(initial)) {
+            initial = [];
+        }
+        initial.forEach(function (item) {
+            rowsWrap.appendChild(createRow(item));
+        });
+        renumber();
+        validate(readRows());
+
+        builder.addEventListener('nv-sync-tasks', function () { sync(true); });
+
+        if (addBtn) {
+            addBtn.addEventListener('click', function (event) {
+                event.preventDefault();
+                var row = createRow({});
+                rowsWrap.appendChild(row);
+                sync(true);
+                var titleInput = row.querySelector('[data-task-field="title_ar"]');
+                if (titleInput) {
+                    titleInput.focus();
+                }
+            });
+        }
+
+        rowsWrap.addEventListener('click', function (event) {
+            var moveBtn = event.target.closest ? event.target.closest('[data-task-move]') : null;
+            var removeBtn = event.target.closest ? event.target.closest('[data-task-remove]') : null;
+            var row = event.target.closest ? event.target.closest('[data-task-row]') : null;
+            if (!row) {
+                return;
+            }
+            if (moveBtn) {
+                event.preventDefault();
+                var dir = moveBtn.getAttribute('data-task-move');
+                if (dir === 'up' && row.previousElementSibling) {
+                    rowsWrap.insertBefore(row, row.previousElementSibling);
+                } else if (dir === 'down' && row.nextElementSibling) {
+                    rowsWrap.insertBefore(row.nextElementSibling, row);
+                }
+                renumber();
+                sync(true);
+            }
+            if (removeBtn) {
+                event.preventDefault();
+                rowsWrap.removeChild(row);
+                sync(true);
+            }
+        });
+
+        rowsWrap.addEventListener('input', function () { sync(false); });
+        rowsWrap.addEventListener('change', function () { sync(false); });
+        var maxInput = form.querySelector('[name="max_score"]');
+        if (maxInput) {
+            maxInput.addEventListener('input', function () { sync(false); });
+        }
+
+        form.addEventListener('submit', function (event) {
+            var ok = sync(true);
+            if (!ok && event.isTrusted !== false) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                var firstInvalid = rowsWrap.querySelector('[data-task-field="title_ar"]');
+                if (firstInvalid) {
+                    firstInvalid.focus();
+                }
+            }
+        }, true);
+    }
+
+    /* ------------------------------------------- Rich text editor */
+    function initRichEditors() {
+        if (!window.jQuery || !window.jQuery.fn || typeof window.jQuery.fn.trumbowyg !== 'function') {
+            return;
+        }
+        var $ = window.jQuery;
+        $('[data-assignment-rte]').each(function () {
+            var $el = $(this);
+            if ($el.data('tbw-init') || $el.parent().hasClass('trumbowyg-textarea')) {
+                return;
+            }
+            try {
+                $el.trumbowyg({
+                    lang: 'ar',
+                    btns: [
+                        ['viewHTML'],
+                        ['formatting'],
+                        ['bold', 'italic', 'underline', 'strike'],
+                        ['unorderedList', 'orderedList'],
+                        ['link'],
+                        ['preformatted'],
+                        ['removeformat']
+                    ],
+                    placeholder: $el.attr('data-rte-placeholder') || '',
+                    resetCss: false,
+                    autogrow: true,
+                    hideButtonTexts: true
+                });
+                $el.data('tbw-init', true);
+                $el.on('tbwchange tbwblur', function () {
+                    // Trumbowyg keeps the original textarea in sync; trigger form sync.
+                    $el.trigger('change');
+                });
+            } catch (e) {
+                // Leave the plain textarea usable if the editor fails to init.
+            }
+        });
+    }
+
     /* ------------------------------------------------------- Bind all */
     function init() {
         document.querySelectorAll('[data-assign-form]').forEach(function (form) {
@@ -229,8 +607,21 @@
                 courseSelect.addEventListener('change', function () { filterLessons(form); });
                 filterLessons(form);
             }
+            var maxInput = form.querySelector('[name="max_score"]');
+            if (maxInput) {
+                maxInput.addEventListener('input', function () {
+                    var builder = form.querySelector('[data-task-builder]');
+                    if (builder) {
+                        builder.dispatchEvent(new Event('nv-sync-tasks'));
+                    }
+                });
+            }
         });
         document.querySelectorAll('[data-assign-student-form]').forEach(bindFileInput);
+        document.querySelectorAll('[data-task-builder]').forEach(initTaskBuilder);
+        document.querySelectorAll('[data-note-row]').forEach(enhanceNoteRow);
+        bindDialogs();
+        initRichEditors();
     }
 
     if (document.readyState === 'loading') {

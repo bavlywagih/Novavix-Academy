@@ -24,6 +24,8 @@ final class SubmissionMedia
         'image/png'       => 'png',
         'image/webp'      => 'webp',
         'application/zip' => 'zip',
+        'application/x-zip-compressed' => 'zip',
+        'application/x-zip' => 'zip',
         'application/msword' => 'doc',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
         'application/vnd.ms-excel' => 'xls',
@@ -100,6 +102,17 @@ final class SubmissionMedia
         }
 
         $mime = self::detectMime($source);
+        $declared = is_scalar($file['name'] ?? null) ? strtolower(pathinfo((string) $file['name'], PATHINFO_EXTENSION)) : '';
+
+        // Some Windows finfo builds report ZIP files as octet-stream; accept a
+        // ZIP only when the extension and the local file header both agree.
+        if ($declared === 'zip' && ($mime === null || !isset(self::TYPES[$mime]) || self::TYPES[$mime] !== 'zip')) {
+            $head = @file_get_contents($source, false, null, 0, 4);
+
+            if (is_string($head) && str_starts_with($head, "PK\x03\x04")) {
+                $mime = 'application/zip';
+            }
+        }
 
         if ($mime === null || !isset(self::TYPES[$mime])) {
             return self::failure('invalid_type');

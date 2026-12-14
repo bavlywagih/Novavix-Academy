@@ -217,6 +217,79 @@ class AdminAssignmentsController extends Controller
     }
 
     /** @param array<string, string> $params */
+    public function correction(array $params): Response
+    {
+        $actorId = Auth::id();
+        $assignmentId = $this->id($params, 'id');
+
+        if ($actorId === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $input = [
+            'score'         => Request::post('score', ''),
+            'feedback'      => (string) Request::post('feedback', ''),
+            'deductions'    => (string) Request::post('deductions', ''),
+            'mistakes'      => (string) Request::post('mistakes', ''),
+            'solutions'     => (string) Request::post('solutions', ''),
+            'tips'          => (string) Request::post('tips', ''),
+            'task_scores'   => is_array($_POST['task_scores'] ?? null) ? $_POST['task_scores'] : [],
+            'task_feedback' => is_array($_POST['task_feedback'] ?? null) ? $_POST['task_feedback'] : [],
+            'notes'         => [],
+        ];
+
+        $noteBodies = is_array($_POST['note_body'] ?? null) ? $_POST['note_body'] : [];
+        $noteTasks = is_array($_POST['note_task'] ?? null) ? $_POST['note_task'] : [];
+
+        foreach ($noteBodies as $index => $body) {
+            $input['notes'][] = [
+                'body'    => is_scalar($body) ? (string) $body : '',
+                'task_id' => is_scalar($noteTasks[$index] ?? null) ? (string) $noteTasks[$index] : '',
+            ];
+        }
+
+        // Optional dynamic notes[body][] / notes[task_id][] shape.
+        $groupedNotes = $_POST['notes'] ?? null;
+
+        if (is_array($groupedNotes)) {
+            $bodies = is_array($groupedNotes['body'] ?? null) ? $groupedNotes['body'] : [];
+            $tasks = is_array($groupedNotes['task_id'] ?? null) ? $groupedNotes['task_id'] : [];
+
+            foreach ($bodies as $index => $body) {
+                $input['notes'][] = [
+                    'body'    => is_scalar($body) ? (string) $body : '',
+                    'task_id' => is_scalar($tasks[$index] ?? null) ? (string) $tasks[$index] : '',
+                ];
+            }
+        }
+
+        try {
+            $result = Assignments::saveCorrection($actorId, $this->id($params, 'submissionId'), $input);
+        } catch (Throwable $exception) {
+            Logger::error('admin.assignments.correction_failed', ['message' => $exception->getMessage()]);
+            flash_set('error', 'admin.assignments.flash.correction_failed');
+
+            return $this->redirect(url($this->basePath() . '/' . $assignmentId));
+        }
+
+        if (($result['ok'] ?? false) !== true) {
+            if (($result['reason'] ?? '') === 'validation') {
+                $messages = $this->messages((array) ($result['errors'] ?? []));
+                flash_set('error', 'admin.assignments.flash.correction_invalid', ['message' => reset($messages) ?: '']);
+            } elseif (($result['reason'] ?? '') === 'not_found') {
+                flash_set('error', 'admin.assignments.flash.correction_failed');
+            } else {
+                flash_set('error', 'admin.assignments.flash.correction_failed');
+            }
+
+            return $this->redirect(url($this->basePath() . '/' . $assignmentId));
+        }
+
+        flash_set('success', 'admin.assignments.flash.correction_sent');
+        return $this->redirect(url($this->basePath() . '/' . $assignmentId));
+    }
+
+    /** @param array<string, string> $params */
     public function addExemption(array $params): Response
     {
         $actorId = Auth::id();
@@ -392,6 +465,7 @@ class AdminAssignmentsController extends Controller
             'supportsPolicy' => Assignments::supportsPolicy(),
             'supportsOptional' => Assignments::supportsOptional(),
             'supportsWorkspace' => Assignments::supportsWorkspace(),
+            'supportsPhase27' => Assignments::supportsPhase27(),
             'globalMaxFileMb' => max(1, (int) config('uploads.max_submission_mb', 20)),
             'area'       => $this->area(),
             'base'       => $this->basePath(),
@@ -442,6 +516,7 @@ class AdminAssignmentsController extends Controller
             'supportsOptional' => (bool) ($result['optionalSupported'] ?? Assignments::supportsOptional()),
             'supportsExemptions' => (bool) ($result['exemptionsSupported'] ?? Assignments::supportsExemptions()),
             'supportsWorkspace' => (bool) ($result['workspace'] ?? Assignments::supportsWorkspace()),
+            'supportsPhase27' => Assignments::supportsPhase27(),
             'globalMaxFileMb' => max(1, (int) config('uploads.max_submission_mb', 20)),
             'area'        => $this->area(),
             'base'        => $this->basePath(),
@@ -469,6 +544,7 @@ class AdminAssignmentsController extends Controller
         $optional = [
             'description_ar', 'lesson_id', 'deadline_preset', 'due_date', 'due_time',
             'max_attempts', 'late_policy', 'allow_text', 'allow_files', 'allow_links',
+            'publish_at', 'publish_date', 'publish_time', 'allow_zip', 'allow_code_lab', 'tasks_json',
         ];
 
         foreach ($optional as $key) {
@@ -490,6 +566,7 @@ class AdminAssignmentsController extends Controller
             'max_file_mb', 'allow_resubmission', 'max_score', 'due_at', 'is_published',
             'lesson_id', 'deadline_preset', 'due_date', 'due_time', 'max_attempts',
             'late_policy', 'allow_text', 'allow_files', 'allow_links', 'is_optional',
+            'publish_at', 'publish_date', 'publish_time', 'allow_zip', 'allow_code_lab', 'tasks_json',
         ] as $key) {
             if (array_key_exists($key, $_POST)) {
                 $old[$key] = $_POST[$key];

@@ -233,6 +233,14 @@ final class Assignments
 
                 $id = Database::lastInsertId();
 
+                if (self::supportsPhase27()) {
+                    Database::execute(
+                        'UPDATE nv_assignments SET publish_at = ?, allow_zip = ?, allow_code_lab = ? WHERE id = ?',
+                        [$values['publish_at'], $values['allow_zip'], $values['allow_code_lab'], $id]
+                    );
+                    AssignmentPhase27::saveTasks($id, (array) ($values['tasks'] ?? []));
+                }
+
                 $resourceResult = self::attachResources($id, $actorUserId, $resourceFiles, $storedResources);
 
                 if (($resourceResult['ok'] ?? false) !== true) {
@@ -340,6 +348,17 @@ final class Assignments
 
                 if ($affected < 0) {
                     throw new RuntimeException('Assignment update failed.');
+                }
+
+                if (self::supportsPhase27()) {
+                    Database::execute(
+                        'UPDATE nv_assignments SET publish_at = ?, allow_zip = ?, allow_code_lab = ? WHERE id = ?',
+                        [$values['publish_at'], $values['allow_zip'], $values['allow_code_lab'], $assignmentId]
+                    );
+
+                    if (($values['tasks_provided'] ?? false) === true) {
+                        AssignmentPhase27::saveTasks($assignmentId, (array) ($values['tasks'] ?? []));
+                    }
                 }
 
                 $resourceResult = self::attachResources($assignmentId, $actorUserId, $resourceFiles, $storedResources);
@@ -755,9 +774,11 @@ final class Assignments
 
         $row = Database::fetch(
             'SELECT a.*, c.title_ar AS course_title_ar,
-                    c.slug AS course_slug, c.status AS course_status
+                    c.slug AS course_slug, c.status AS course_status,
+                    l.title_ar AS lesson_title_ar
              FROM nv_assignments a
              INNER JOIN nv_courses c ON c.id = a.course_id
+             LEFT JOIN nv_course_lessons l ON l.id = a.lesson_id
              WHERE a.id = ?',
             [$assignmentId]
         );
@@ -790,6 +811,27 @@ final class Assignments
             $attempts[$index]['link_url'] = $workspace ? (string) ($attempt['link_url'] ?? '') : '';
             $attempts[$index]['is_late'] = $workspace ? (int) ($attempt['is_late'] ?? 0) : 0;
             $attempts[$index]['workflow_status'] = self::workflowStatusFromAttempt($attempt, $workspace);
+            $attempts[$index]['snapshot_files'] = self::snapshotFilesFor((int) ($attempt['snapshot_id'] ?? 0));
+            $attempts[$index]['submission_tasks'] = self::submissionTasksFor((int) $attempt['id']);
+            $attempts[$index]['feedback_entries'] = self::feedbackForSubmission((int) $attempt['id'], false);
+            $attempts[$index]['history'] = self::historyForSubmission((int) $attempt['id']);
+            $zipEntries = [];
+
+            if (!empty($attempt['zip_entries_json'])) {
+                $decodedZip = json_decode((string) $attempt['zip_entries_json'], true);
+                $zipEntries = is_array($decodedZip) ? $decodedZip : [];
+            }
+
+            $attempts[$index]['zip_entries'] = $zipEntries;
+            $attempts[$index]['source'] = self::supportsPhase27() ? (string) ($attempt['source'] ?? 'upload') : 'upload';
+            $attempts[$index]['correction_sent_at'] = null;
+
+            foreach ($attempts[$index]['feedback_entries'] as $entry) {
+                if (!empty($entry['is_visible']) && !empty($entry['sent_at'])) {
+                    $attempts[$index]['correction_sent_at'] = (string) $entry['sent_at'];
+                    break;
+                }
+            }
         }
 
         return [
@@ -1107,6 +1149,15 @@ final class Assignments
                 throw new RuntimeException('Assignment grading affected an unexpected row count.');
             }
 
+            if (self::supportsPhase27()) {
+                Database::execute(
+                    'INSERT INTO nv_assignment_grade_history
+                        (submission_id, actor_id, action, score, feedback)
+                     VALUES (?, ?, ?, ?, ?)',
+                    [$submissionId, $actorUserId, 'grade', $score, $feedback === '' ? null : $feedback]
+                );
+            }
+
             AdminAudit::record(
                 $actorUserId,
                 AdminAudit::ASSIGNMENT_UPDATE,
@@ -1196,6 +1247,7 @@ final class Assignments
                      ON e.course_id = a.course_id AND e.user_id = ? AND e.status IN ("active", "completed")
                  WHERE a.is_published = 1 AND c.status = ?
                    AND (a.due_at IS NULL OR a.due_at >= NOW())
+                   ' . (self::supportsPhase27() ? 'AND (a.publish_at IS NULL OR a.publish_at <= NOW())' : '') . '
                    AND NOT EXISTS (
                        SELECT 1 FROM nv_assignment_submissions s
                        WHERE s.assignment_id = a.id AND s.user_id = ?
@@ -1260,16 +1312,20 @@ final class Assignments
             return ['ok' => true, 'items' => [], 'supported' => false];
         }
 
+        $publishFilter = self::supportsPhase27()
+            ? ' AND (a.publish_at IS NULL OR a.publish_at <= NOW())'
+            : '';
         $rows = Database::fetchAll(
             'SELECT a.*, c.title_ar AS course_title_ar,
-                    c.slug AS course_slug
+                    c.slug AS course_slug, l.title_ar AS lesson_title_ar
              FROM nv_assignments a
              INNER JOIN nv_courses c ON c.id = a.course_id
+             LEFT JOIN nv_course_lessons l ON l.id = a.lesson_id
              INNER JOIN nv_course_enrollments e
-                 ON e.course_id = a.course_id AND e.user_id = ? AND e.status = ?
-             WHERE a.is_published = 1 AND c.status = ?
+                 ON e.course_id = a.course_id AND e.user_id = ? AND e.status IN (?, ?)
+             WHERE a.is_published = 1' . $publishFilter . ' AND c.status = ?
              ORDER BY (a.due_at IS NULL) ASC, a.due_at ASC, a.id DESC',
-            [$userId, 'active', 'published']
+            [$userId, 'active', 'completed', 'published']
         );
 
         return [
@@ -1324,11 +1380,16 @@ final class Assignments
                 return $empty;
             }
 
+            $publishFilter = self::supportsPhase27()
+                ? ' AND (a.publish_at IS NULL OR a.publish_at <= NOW())'
+                : '';
             $rows = Database::fetchAll(
-                'SELECT a.*, c.title_ar AS course_title_ar, c.slug AS course_slug
+                'SELECT a.*, c.title_ar AS course_title_ar, c.slug AS course_slug,
+                        l.title_ar AS lesson_title_ar
                  FROM nv_assignments a
                  INNER JOIN nv_courses c ON c.id = a.course_id
-                 WHERE a.course_id = ? AND a.is_published = 1 AND c.status = ?
+                 LEFT JOIN nv_course_lessons l ON l.id = a.lesson_id
+                 WHERE a.course_id = ? AND a.is_published = 1' . $publishFilter . ' AND c.status = ?
                  ORDER BY (a.due_at IS NULL) ASC, a.due_at ASC, a.id ASC',
                 [$courseId, 'published']
             );
@@ -1368,7 +1429,18 @@ final class Assignments
         foreach ($rows as $row) {
             $assignmentId = (int) $row['id'];
 
-            if ($workspace) {
+            $phase27 = self::supportsPhase27();
+
+            if ($workspace && $phase27) {
+                $attempts = Database::fetchAll(
+                    'SELECT id, attempt_no, status, score, feedback, submitted_at, graded_at,
+                            text_answer, link_url, is_late, snapshot_id, source, zip_entries_json
+                     FROM nv_assignment_submissions
+                     WHERE assignment_id = ? AND user_id = ?
+                     ORDER BY attempt_no ASC',
+                    [$assignmentId, $userId]
+                );
+            } elseif ($workspace) {
                 $attempts = Database::fetchAll(
                     'SELECT id, attempt_no, status, score, feedback, submitted_at, graded_at,
                             text_answer, link_url, is_late
@@ -1396,6 +1468,27 @@ final class Assignments
                 $attempts[$index]['link_url'] = $workspace ? (string) ($attempt['link_url'] ?? '') : '';
                 $attempts[$index]['is_late'] = $workspace ? (int) ($attempt['is_late'] ?? 0) : 0;
                 $attempts[$index]['workflow_status'] = self::workflowStatusFromAttempt($attempt, $workspace);
+
+                if ($phase27) {
+                    $attempts[$index]['source'] = (string) ($attempt['source'] ?? 'upload');
+                    $attempts[$index]['snapshot_files'] = self::snapshotFilesFor((int) ($attempt['snapshot_id'] ?? 0), false);
+                    $attempts[$index]['correction_entries'] = self::feedbackForSubmission((int) $attempt['id'], true);
+                    $attempts[$index]['correction_sent_at'] = null;
+                    $attempts[$index]['submission_tasks'] = self::submissionTasksFor((int) $attempt['id']);
+                    $attempts[$index]['zip_entries'] = [];
+
+                    if (!empty($attempt['zip_entries_json'])) {
+                        $decodedZip = json_decode((string) $attempt['zip_entries_json'], true);
+                        $attempts[$index]['zip_entries'] = is_array($decodedZip) ? $decodedZip : [];
+                    }
+
+                    foreach ($attempts[$index]['correction_entries'] as $entry) {
+                        if (!empty($entry['sent_at'])) {
+                            $attempts[$index]['correction_sent_at'] = (string) $entry['sent_at'];
+                            break;
+                        }
+                    }
+                }
 
                 if ($attempt['score'] !== null
                     && ($best === null || (float) $attempt['score'] > $best)
@@ -1436,6 +1529,27 @@ final class Assignments
                 && $lastStatus !== 'graded'
                 && ($policy['allow_resubmission'] || $lastStatus === 'resubmission_requested');
             $assignment['attachments'] = $workspace ? self::resourcesForAssignment($assignmentId) : [];
+            $taskList = $phase27 ? AssignmentPhase27::tasksForAssignment($assignmentId) : [];
+            $assignment['tasks'] = $taskList;
+            $assignment['tasks_count'] = count($taskList);
+            $assignment['correction'] = null;
+
+            if ($phase27) {
+                foreach (array_reverse($attempts) as $attemptForCorrection) {
+                    if (($attemptForCorrection['correction_entries'] ?? []) !== []) {
+                        $assignment['correction'] = [
+                            'attempt_no'       => (int) $attemptForCorrection['attempt_no'],
+                            'submission_id'    => (int) $attemptForCorrection['id'],
+                            'score'            => $attemptForCorrection['score'],
+                            'sent_at'          => $attemptForCorrection['correction_sent_at'],
+                            'entries'          => $attemptForCorrection['correction_entries'],
+                            'submission_tasks' => $attemptForCorrection['submission_tasks'],
+                        ];
+                        break;
+                    }
+                }
+            }
+
             $items[] = $assignment;
         }
 
@@ -1468,6 +1582,8 @@ final class Assignments
         if (!$workspace && $files === []) {
             return self::validation(['files' => 'required']);
         }
+
+        $phase27 = self::supportsPhase27();
 
         if ($files !== [] && count($files) > self::MAX_FILES) {
             return self::validation(['files' => 'too_many']);
@@ -1503,6 +1619,7 @@ final class Assignments
                 $text,
                 $link,
                 $workspace,
+                $phase27,
                 &$stored,
                 &$cleanupPaths
             ): array {
@@ -1520,8 +1637,8 @@ final class Assignments
 
                 $enrolled = (int) Database::scalar(
                     'SELECT COUNT(*) FROM nv_course_enrollments
-                     WHERE user_id = ? AND course_id = ? AND status = ?',
-                    [$userId, (int) $assignment['course_id'], 'active']
+                     WHERE user_id = ? AND course_id = ? AND status IN (?, ?)',
+                    [$userId, (int) $assignment['course_id'], 'active', 'completed']
                 ) === 1;
 
                 if (!$enrolled) {
@@ -1530,6 +1647,7 @@ final class Assignments
 
                 if ((int) $assignment['is_published'] !== 1
                     || (string) $assignment['course_status'] !== 'published'
+                    || ($phase27 && !empty($assignment['publish_at']) && strtotime((string) $assignment['publish_at']) > time())
                 ) {
                     return self::failure('not_found');
                 }
@@ -1548,6 +1666,39 @@ final class Assignments
                     }
                     if ($text === '' && $link === '' && $files === []) {
                         return self::validation(['files' => 'required']);
+                    }
+                }
+
+                $zipEntries = null;
+
+                if ($phase27 && $files !== []) {
+                    $zipPolicyAllowed = (bool) ($policy['allow_zip'] ?? true);
+                    $allowedZipTypes = (array) ($policy['allowed_types'] ?? []);
+
+                    foreach ($files as $incoming) {
+                        $incomingName = is_scalar($incoming['name'] ?? null) ? (string) $incoming['name'] : '';
+
+                        if (strtolower(pathinfo($incomingName, PATHINFO_EXTENSION)) !== 'zip') {
+                            continue;
+                        }
+
+                        if (!$zipPolicyAllowed) {
+                            return self::validation(['files' => 'zip_not_allowed']);
+                        }
+
+                        if ($allowedZipTypes !== [] && !in_array('zip', $allowedZipTypes, true)) {
+                            return self::validation(['files' => 'invalid_type']);
+                        }
+
+                        $checkedZip = AssignmentPhase27::validateZipFile($incoming);
+
+                        if (($checkedZip['ok'] ?? false) !== true) {
+                            return self::validation(['files' => (string) ($checkedZip['error'] ?? 'invalid_zip')]);
+                        }
+
+                        if ($zipEntries === null) {
+                            $zipEntries = (array) ($checkedZip['entries'] ?? []);
+                        }
                     }
                 }
 
@@ -1570,21 +1721,23 @@ final class Assignments
                     [$assignmentId, $userId]
                 );
 
-                if ($attempts >= $policy['max_attempts']) {
-                    return self::validation(['files' => 'too_many_attempts']);
-                }
-
-                if ($attempts >= 1 && !$policy['allow_resubmission']) {
+                $lastStatus = null;
+                if ($attempts >= 1) {
                     $lastStatus = Database::fetch(
                         'SELECT status FROM nv_assignment_submissions
                          WHERE assignment_id = ? AND user_id = ?
                          ORDER BY attempt_no DESC, id DESC LIMIT 1',
                         [$assignmentId, $userId]
                     );
+                }
+                $resubmissionRequested = $lastStatus !== null && (string) $lastStatus['status'] === 'resubmission_requested';
 
-                    if ($lastStatus === null || (string) $lastStatus['status'] !== 'resubmission_requested') {
-                        return self::validation(['files' => 'resubmission_closed']);
-                    }
+                if ($attempts >= $policy['max_attempts'] && !$resubmissionRequested) {
+                    return self::validation(['files' => 'too_many_attempts']);
+                }
+
+                if ($attempts >= 1 && !$policy['allow_resubmission'] && !$resubmissionRequested) {
+                    return self::validation(['files' => 'resubmission_closed']);
                 }
 
                 $storePolicy = [
@@ -1656,6 +1809,22 @@ final class Assignments
                             $file['size_bytes'],
                         ]
                     );
+                }
+
+                if ($phase27) {
+                    Database::execute(
+                        "UPDATE nv_assignment_submissions
+                         SET source = 'upload', zip_entries_json = ?
+                         WHERE id = ?",
+                        [
+                            $zipEntries === null
+                                ? null
+                                : (json_encode($zipEntries, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: null),
+                            $submissionId,
+                        ]
+                    );
+
+                    self::createSubmissionTaskRows($submissionId, $assignmentId);
                 }
 
                 return ['ok' => true, 'changed' => true, 'id' => $submissionId];
@@ -2085,6 +2254,284 @@ final class Assignments
         ];
     }
 
+    public static function supportsPhase27(): bool
+    {
+        return AssignmentPhase27::supports();
+    }
+
+    /** @param array<string, mixed> $row */
+    public static function formatAssignmentRow(array $row): array
+    {
+        return self::assignmentOutput($row);
+    }
+
+    /** @param array<string, mixed> $row */
+    public static function policyForRow(array $row): array
+    {
+        return self::rowPolicy($row);
+    }
+
+    /** @param array<string, mixed> $ctx */
+    public static function contextCanWriteCourse(array $ctx, int $courseId): bool
+    {
+        return self::canWriteCourse($ctx, $courseId);
+    }
+
+    /** @param mixed $value */
+    public static function normalizeScoreInput($value, float $max): float|false
+    {
+        return self::normalizeScore($value, $max);
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public static function taskRowsForAssignmentId(int $assignmentId): array
+    {
+        if (!self::supportsPhase27()) {
+            return [];
+        }
+
+        return Database::fetchAll(
+            'SELECT id, title_ar, description_ar, required_files, notes_ar, max_score, sort_order
+             FROM nv_assignment_tasks WHERE assignment_id = ? ORDER BY sort_order, id',
+            [$assignmentId]
+        );
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public static function snapshotFilesFor(int $snapshotId, bool $withContent = true): array
+    {
+        if ($snapshotId <= 0 || !self::supportsPhase27()) {
+            return [];
+        }
+
+        $json = Database::scalar('SELECT files_json FROM nv_assignment_snapshots WHERE id = ?', [$snapshotId]);
+
+        if (!is_string($json) || $json === '') {
+            return [];
+        }
+
+        $decoded = json_decode($json, true);
+
+        if (!is_array($decoded)) {
+            return [];
+        }
+
+        if (!$withContent) {
+            return array_map(static function ($file): array {
+                if (!is_array($file)) {
+                    return [];
+                }
+                unset($file['content']);
+                return $file;
+            }, $decoded);
+        }
+
+        return $decoded;
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public static function submissionTasksFor(int $submissionId): array
+    {
+        if ($submissionId <= 0 || !self::supportsPhase27()) {
+            return [];
+        }
+
+        $rows = Database::fetchAll(
+            'SELECT st.id, st.submission_id, st.task_id, st.task_title, st.max_score, st.score,
+                    st.feedback, st.files_json, st.status,
+                    t.sort_order, t.description_ar, t.required_files, t.notes_ar
+             FROM nv_assignment_submission_tasks st
+             LEFT JOIN nv_assignment_tasks t ON t.id = st.task_id
+             WHERE st.submission_id = ?
+             ORDER BY COALESCE(t.sort_order, 999999) ASC, st.id ASC',
+            [$submissionId]
+        );
+
+        return array_map(static function (array $row): array {
+            $files = [];
+
+            if (!empty($row['files_json'])) {
+                $decoded = json_decode((string) $row['files_json'], true);
+                $files = is_array($decoded) ? $decoded : [];
+            }
+
+            return [
+                'id'               => (int) $row['id'],
+                'task_id'          => $row['task_id'] === null ? null : (int) $row['task_id'],
+                'task_title'       => (string) $row['task_title'],
+                'description_ar'   => (string) ($row['description_ar'] ?? ''),
+                'description_html' => AssignmentPhase27::renderRich((string) ($row['description_ar'] ?? '')),
+                'required_files'   => (string) ($row['required_files'] ?? ''),
+                'notes_html'       => AssignmentPhase27::renderRich((string) ($row['notes_ar'] ?? '')),
+                'max_score'        => $row['max_score'] === null ? null : (float) $row['max_score'],
+                'score'            => $row['score'] === null ? null : (float) $row['score'],
+                'feedback'         => (string) ($row['feedback'] ?? ''),
+                'files'            => $files,
+                'status'           => (string) ($row['status'] ?? 'pending'),
+            ];
+        }, $rows);
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public static function feedbackForSubmission(int $submissionId, bool $visibleOnly = false): array
+    {
+        if ($submissionId <= 0 || !self::supportsPhase27()) {
+            return [];
+        }
+
+        $where = $visibleOnly ? ' AND f.is_visible = 1 AND f.sent_at IS NOT NULL' : '';
+        $rows = Database::fetchAll(
+            'SELECT f.id, f.submission_id, f.kind, f.task_id, f.body, f.is_visible, f.sent_at,
+                    f.created_at, t.title_ar AS task_title
+             FROM nv_assignment_feedback f
+             LEFT JOIN nv_assignment_tasks t ON t.id = f.task_id
+             WHERE f.submission_id = ?' . $where . '
+             ORDER BY f.id ASC',
+            [$submissionId]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id'         => (int) $row['id'],
+            'kind'       => (string) $row['kind'],
+            'task_id'    => $row['task_id'] === null ? null : (int) $row['task_id'],
+            'task_title' => (string) ($row['task_title'] ?? ''),
+            'body'       => (string) $row['body'],
+            'is_visible' => (int) $row['is_visible'],
+            'sent_at'    => $row['sent_at'] === null ? null : (string) $row['sent_at'],
+            'created_at' => (string) ($row['created_at'] ?? ''),
+        ], $rows);
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public static function historyForSubmission(int $submissionId): array
+    {
+        if ($submissionId <= 0 || !self::supportsPhase27()) {
+            return [];
+        }
+
+        $rows = Database::fetchAll(
+            'SELECT h.id, h.action, h.score, h.task_scores_json, h.feedback, h.created_at,
+                    u.first_name, u.last_name
+             FROM nv_assignment_grade_history h
+             LEFT JOIN nv_users u ON u.id = h.actor_id
+             WHERE h.submission_id = ?
+             ORDER BY h.id DESC',
+            [$submissionId]
+        );
+
+        return array_map(static function (array $row): array {
+            $tasks = [];
+
+            if (!empty($row['task_scores_json'])) {
+                $decoded = json_decode((string) $row['task_scores_json'], true);
+                $tasks = is_array($decoded) ? $decoded : [];
+            }
+
+            return [
+                'id'         => (int) $row['id'],
+                'action'     => (string) $row['action'],
+                'score'      => $row['score'] === null ? null : (float) $row['score'],
+                'tasks'      => $tasks,
+                'feedback'   => (string) ($row['feedback'] ?? ''),
+                'created_at' => (string) ($row['created_at'] ?? ''),
+                'actor_name' => trim((string) ($row['first_name'] ?? '') . ' ' . (string) ($row['last_name'] ?? '')),
+            ];
+        }, $rows);
+    }
+
+    public static function createSubmissionTaskRows(int $submissionId, int $assignmentId): void
+    {
+        if (!self::supportsPhase27() || $submissionId <= 0) {
+            return;
+        }
+
+        $tasks = Database::fetchAll(
+            'SELECT id, title_ar, max_score FROM nv_assignment_tasks
+             WHERE assignment_id = ? ORDER BY sort_order, id',
+            [$assignmentId]
+        );
+
+        if ($tasks === []) {
+            $row = Database::fetch('SELECT title_ar, max_score FROM nv_assignments WHERE id = ?', [$assignmentId]);
+
+            if ($row === null) {
+                return;
+            }
+
+            Database::execute(
+                'INSERT INTO nv_assignment_submission_tasks
+                    (submission_id, task_id, task_title, max_score, status)
+                 VALUES (?, NULL, ?, ?, ?)',
+                [$submissionId, (string) $row['title_ar'], $row['max_score'], 'pending']
+            );
+
+            return;
+        }
+
+        foreach ($tasks as $task) {
+            Database::execute(
+                'INSERT INTO nv_assignment_submission_tasks
+                    (submission_id, task_id, task_title, max_score, status)
+                 VALUES (?, ?, ?, ?, ?)',
+                [$submissionId, (int) $task['id'], (string) $task['title_ar'], $task['max_score'], 'pending']
+            );
+        }
+    }
+
+    /**
+     * Send correction details + grades to the student (all-or-nothing).
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public static function saveCorrection(int $actorUserId, int $submissionId, array $input): array
+    {
+        self::assertNoActiveTransaction();
+
+        if ($actorUserId <= 0) {
+            return self::failure('forbidden');
+        }
+
+        if (!self::available() || !self::supportsPhase27()) {
+            return self::failure('unavailable');
+        }
+
+        $result = AssignmentPhase27::saveReview(
+            $actorUserId,
+            $submissionId,
+            $input,
+            static function () use ($actorUserId): array {
+                return ['ctx' => self::readContext($actorUserId)];
+            }
+        );
+
+        if (($result['ok'] ?? false) === true) {
+            try {
+                $scoreText = rtrim(rtrim(number_format((float) $result['score'], 2, '.', ''), '0'), '.');
+                $maxText = rtrim(rtrim(number_format((float) $result['max_score'], 2, '.', ''), '0'), '.');
+                Notifications::notify(
+                    (int) $result['user_id'],
+                    'grade',
+                    'student.notifications.correction_title',
+                    ['assignment' => (string) $result['title_ar']],
+                    'student.notifications.correction_body',
+                    [
+                        'assignment' => (string) $result['title_ar'],
+                        'course'     => (string) $result['course_ar'],
+                        'score'      => $scoreText,
+                        'max'        => $maxText,
+                    ],
+                    url('student/assignments') . '#assignment-' . (int) $result['assignment_id'],
+                    'assignment.correction.' . $submissionId . '.' . md5($scoreText . '|' . (string) $result['feedback'])
+                );
+            } catch (Throwable $exception) {
+                // Notification failures never roll back a saved correction.
+            }
+        }
+
+        return $result;
+    }
+
     public static function available(): bool
     {
         try {
@@ -2267,6 +2714,7 @@ final class Assignments
             'course_slug'      => (string) ($row['course_slug'] ?? ''),
             'course_status'    => (string) ($row['course_status'] ?? ''),
             'lesson_id'        => $policy['lesson_id'],
+            'lesson_title_ar'  => (string) ($row['lesson_title_ar'] ?? ''),
             'title_ar'         => (string) ($row['title_ar'] ?? ''),
             'description_ar'   => (string) ($row['description_ar'] ?? ''),
             'instructions_ar'  => (string) ($row['instructions_ar'] ?? ''),
@@ -2279,6 +2727,11 @@ final class Assignments
             'allow_files'      => $policy['allow_files'],
             'allow_links'      => $policy['allow_links'],
             'is_optional'      => (int) ($row['is_optional'] ?? 0),
+            'allow_zip'        => $policy['allow_zip'],
+            'allow_code_lab'   => $policy['allow_code_lab'],
+            'publish_at'       => ($row['publish_at'] ?? null) === null ? null : (string) $row['publish_at'],
+            'instructions_html' => AssignmentPhase27::renderRich((string) ($row['instructions_ar'] ?? '')),
+            'tasks'            => self::supportsPhase27() ? AssignmentPhase27::tasksForAssignment($id) : [],
             'timezone'         => self::TIMEZONE,
             'max_score'        => (float) ($row['max_score'] ?? 0),
             'due_at'           => $due,
@@ -2337,6 +2790,10 @@ final class Assignments
         $allowLinks = array_key_exists('allow_links', $row)
             && $row['allow_links'] !== null
             && (int) $row['allow_links'] === 1;
+        $allowZip = !array_key_exists('allow_zip', $row) || $row['allow_zip'] === null
+            || (int) $row['allow_zip'] === 1;
+        $allowCodeLab = !array_key_exists('allow_code_lab', $row) || $row['allow_code_lab'] === null
+            || (int) $row['allow_code_lab'] === 1;
 
         return [
             'allowed_types'      => $types,
@@ -2348,6 +2805,8 @@ final class Assignments
             'allow_text'         => $allowText,
             'allow_files'        => $allowFiles,
             'allow_links'        => $allowLinks,
+            'allow_zip'          => $allowZip,
+            'allow_code_lab'     => $allowCodeLab,
         ];
     }
     /**
@@ -2411,9 +2870,14 @@ final class Assignments
         $courseId = (int) ($input['course_id'] ?? 0);
         $titleAr = trim((string) ($input['title_ar'] ?? ''));
         $descriptionAr = trim((string) ($input['description_ar'] ?? ''));
-        $instructionsAr = trim((string) ($input['instructions_ar'] ?? ''));
+        $instructionsRaw = trim((string) ($input['instructions_ar'] ?? ''));
         $maxScore = self::normalizeScore($input['max_score'] ?? '100', 1000.0);
         $due = self::normalizeDeadline($input, $errors);
+        $phase27 = self::supportsPhase27();
+        $publishAt = $phase27 ? self::normalizePublishAt($input, $errors) : null;
+        $allowZip = array_key_exists('allow_zip', $input) ? (self::truthy($input['allow_zip']) ? 1 : 0) : 1;
+        $allowCodeLab = array_key_exists('allow_code_lab', $input) ? (self::truthy($input['allow_code_lab']) ? 1 : 0) : 1;
+        $instructionsAr = $phase27 ? AssignmentPhase27::sanitizeRich($instructionsRaw) : $instructionsRaw;
         $types = self::parseAllowedTypes($input['allowed_types'] ?? []);
         $globalMaxMb = max(1, (int) config('uploads.max_submission_mb', 20));
         $maxFileMb = null;
@@ -2488,6 +2952,18 @@ final class Assignments
         $allowLinks = array_key_exists('allow_links', $input) ? (self::truthy($input['allow_links']) ? 1 : 0) : 0;
         $isOptional = array_key_exists('is_optional', $input) ? (self::truthy($input['is_optional']) ? 1 : 0) : 0;
 
+        $tasks = [];
+        $tasksProvided = array_key_exists('tasks_json', $input) || array_key_exists('tasks', $input);
+
+        if ($phase27) {
+            $taskErrors = [];
+            $tasks = AssignmentPhase27::normalizeTasks($input, $maxScore === false ? 1000.0 : (float) $maxScore, $taskErrors);
+
+            foreach ($taskErrors as $field => $code) {
+                $errors[$field] = $code;
+            }
+        }
+
         if ($workspace && ($allowText + $allowFiles + $allowLinks) === 0) {
             $errors['allow_files'] = 'types_required';
         }
@@ -2506,7 +2982,7 @@ final class Assignments
             $errors['description_ar'] = 'too_long';
         }
 
-        if (mb_strlen($instructionsAr) > self::MAX_INSTRUCTIONS) {
+        if (mb_strlen($instructionsRaw) > self::MAX_INSTRUCTIONS || mb_strlen($instructionsAr) > self::MAX_INSTRUCTIONS) {
             $errors['instructions_ar'] = 'too_long';
         }
 
@@ -2542,8 +3018,53 @@ final class Assignments
                 'max_score'       => $maxScore,
                 'due_at'          => $due,
                 'is_published'    => self::truthy($input['is_published'] ?? true) ? 1 : 0,
+                'publish_at'      => $publishAt,
+                'allow_zip'       => $allowZip,
+                'allow_code_lab'  => $allowCodeLab,
+                'tasks'           => $tasks,
+                'tasks_provided'  => $tasksProvided,
             ],
         ];
+    }
+
+    /**
+     * Parses an optional publish date/time (academy timezone). Empty = publish
+     * immediately (NULL). Supports publish_at ISO or publish_date + publish_time.
+     *
+     * @param array<string, mixed> $input
+     * @param array<string, string> $errors
+     */
+    private static function normalizePublishAt(array $input, array &$errors): ?string
+    {
+        $raw = '';
+
+        if (isset($input['publish_at']) && is_scalar($input['publish_at'])) {
+            $raw = trim((string) $input['publish_at']);
+        }
+
+        if ($raw === '' && isset($input['publish_date']) && is_scalar($input['publish_date'])) {
+            $datePart = trim((string) $input['publish_date']);
+            $timePart = isset($input['publish_time']) && is_scalar($input['publish_time'])
+                ? trim((string) $input['publish_time'])
+                : '';
+
+            if ($datePart !== '') {
+                $raw = $datePart . ' ' . ($timePart !== '' ? $timePart : '00:00');
+            }
+        }
+
+        if ($raw === '') {
+            return null;
+        }
+
+        $parsed = self::normalizeDue($raw);
+
+        if ($parsed === false) {
+            $errors['publish_at'] = 'invalid_publish';
+            return null;
+        }
+
+        return $parsed;
     }
 
     /**
@@ -2693,6 +3214,11 @@ final class Assignments
     }
 
     /** @param mixed $value */
+    public static function truthyValue($value): bool
+    {
+        return self::truthy($value);
+    }
+
     private static function truthy($value): bool
     {
         if (is_bool($value)) {

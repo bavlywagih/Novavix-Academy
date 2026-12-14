@@ -337,6 +337,10 @@ $baseUrl = url('admin/learning-paths');
                                                        href="<?= e(url('admin/learning-paths/' . (int) $path['id'] . '/courses')) ?>">
                                                         <?= e(__('admin.paths.actions.courses')) ?>
                                                     </a>
+                                                    <a class="btn btn-ghost admin-course-action"
+                                                       href="<?= e(url('admin/learning-paths/' . (int) $path['id'] . '/stages')) ?>">
+                                                        <?= e(__('admin.paths.actions.stages')) ?>
+                                                    </a>
                                                     <button class="btn btn-ghost admin-course-action"
                                                             type="button" data-action="edit"
                                                             data-path-id="<?= (int) $path['id'] ?>">
@@ -401,6 +405,9 @@ $baseUrl = url('admin/learning-paths');
                             <div class="admin-course-actions">
                                 <a class="btn btn-ghost admin-course-action" data-action="courses" href="#">
                                     <?= e(__('admin.paths.actions.courses')) ?>
+                                </a>
+                                <a class="btn btn-ghost admin-course-action" data-action="stages" href="#">
+                                    <?= e(__('admin.paths.actions.stages')) ?>
                                 </a>
                                 <button class="btn btn-ghost admin-course-action" type="button" data-action="edit">
                                     <?= e(__('admin.paths.actions.edit')) ?>

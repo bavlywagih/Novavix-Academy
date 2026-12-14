@@ -9,6 +9,7 @@ declare(strict_types=1);
 /** @var array<int, array<string, mixed>> $instructors */
 /** @var array<int, array<string, mixed>> $reviews */
 /** @var bool $hasCourses */
+/** @var array<string, mixed> $nvTheme */
 
 $categories  = is_array($categories ?? null) ? $categories : [];
 $stats       = is_array($stats ?? null) ? $stats : [];
@@ -17,6 +18,11 @@ $paths       = is_array($paths ?? null) ? $paths : [];
 $instructors = is_array($instructors ?? null) ? $instructors : [];
 $reviews     = is_array($reviews ?? null) ? $reviews : [];
 $hasCourses  = (bool) ($hasCourses ?? false);
+// Content views are rendered before the layout defines $nvTheme, so resolve the
+// active theme here when the controller did not pass one explicitly.
+$nvTheme     = is_array($nvTheme ?? null) ? $nvTheme : \App\Services\ThemeManager::current();
+$nvThemeKey  = (string) ($nvTheme['key'] ?? 'base');
+$nvIsFestive = $nvThemeKey === 'newyear2027';
 
 $railMeta = [
     'featured' => ['eyebrow' => 'home.rails.featured.eyebrow', 'title' => 'home.rails.featured.title', 'lead' => 'home.rails.featured.lead'],
@@ -73,9 +79,12 @@ $stars = static function (int $rating): string {
 <section class="home-hero" aria-labelledby="home-hero-title">
     <div class="home-hero-bg" aria-hidden="true"></div>
 
-    <div class="nv-container home-hero-inner<?= $spotlight === null ? ' home-hero-solo' : '' ?>">
+    <div class="nv-container home-hero-inner home-hero-solo">
         <div class="home-hero-copy">
             <span class="eyebrow"><?= e(__('home.education.eyebrow')) ?></span>
+            <?php if ($nvIsFestive): ?>
+                <span class="ny-hero-badge"><?= e(__('theme2027.hero_badge')) ?></span>
+            <?php endif; ?>
 
             <h1 id="home-hero-title" class="home-hero-title">
                 <?= e(__('home.education.title_1')) ?>
@@ -122,14 +131,83 @@ $stars = static function (int $rating): string {
                 </ul>
             <?php endif; ?>
         </div>
+    </div>
+</section>
 
-        <?php if ($spotlight !== null): ?>
-            <aside class="home-spotlight" aria-labelledby="home-spotlight-title">
+<section class="home-stats-section" aria-label="<?= e(__('home.stats.label')) ?>">
+    <div class="nv-container home-stats">
+        <?php foreach ($statMeta as $stat): ?>
+            <div class="home-stat">
+                <span class="home-stat-icon"><?= icon($stat['icon']) ?></span>
+                <strong class="home-stat-value"><?= e(number_format((int) ($stats[$stat['key']] ?? 0))) ?></strong>
+                <span class="home-stat-label"><?= e(__($stat['label'])) ?></span>
+            </div>
+        <?php endforeach; ?>
+    </div>
+</section>
+
+<section class="section home-categories" id="home-categories" aria-labelledby="home-categories-title">
+    <div class="nv-container">
+        <header class="section-head">
+            <span class="eyebrow"><?= e(__('home.categories.eyebrow')) ?></span>
+            <h2 id="home-categories-title" class="section-title"><?= e(__('home.categories.title')) ?></h2>
+            <p class="section-lead"><?= e(__('home.categories.lead')) ?></p>
+        </header>
+
+        <?php if ($categories === []): ?>
+            <p class="section-lead"><?= e(__('home.categories.empty')) ?></p>
+        <?php else: ?>
+            <div class="home-category-grid">
+                <?php foreach ($categories as $category): ?>
+                    <a class="home-category-card" href="<?= e(url('courses') . '?category=' . rawurlencode($category['slug'])) ?>">
+                        <span class="home-category-icon"><?= icon($category['icon']) ?></span>
+                        <span class="home-category-body">
+                            <strong><?= e($category['title']) ?></strong>
+                            <small><?= e(__('home.categories.count', ['count' => (int) $category['courses_count']])) ?></small>
+                        </span>
+                        <?= icon('chevron-left', 'home-category-arrow') ?>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </div>
+</section>
+
+<?php if ($paths !== []): ?>
+    <section class="section home-paths" id="home-paths" aria-labelledby="home-paths-title">
+        <div class="nv-container">
+            <header class="section-head home-rail-head">
+                <div>
+                    <span class="eyebrow"><?= e(__('home.paths.eyebrow')) ?></span>
+                    <h2 id="home-paths-title" class="section-title"><?= e(__('home.paths.title')) ?></h2>
+                    <p class="section-lead"><?= e(__('home.paths.lead')) ?></p>
+                </div>
+                <a class="home-rail-more" href="<?= e(url('paths')) ?>">
+                    <span><?= e(__('home.paths.all')) ?></span>
+                    <?= icon('arrow-left', 'btn-icon') ?>
+                </a>
+            </header>
+
+            <div class="paths-grid home-paths-grid">
+                <?php foreach ($paths as $item): ?>
+                    <?= \App\Core\View::render('paths._card', ['item' => $item]) ?>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </section>
+<?php endif; ?>
+
+<?php $renderRail('featured', $rails['featured'] ?? []); ?>
+
+<?php if ($spotlight !== null): ?>
+    <section class="section home-spotlight-section" aria-label="<?= e(__('home.spotlight.label')) ?>">
+        <div class="nv-container">
+            <aside class="home-spotlight home-spotlight-standalone" aria-labelledby="home-spotlight-title">
                 <span class="eyebrow"><?= e(__('home.spotlight.label')) ?></span>
                 <a class="home-spotlight-cover" href="<?= e((string) $spotlight['url']) ?>" tabindex="-1" aria-hidden="true">
                     <?php if ((string) $spotlight['cover_url'] !== ''): ?>
                         <img src="<?= e((string) $spotlight['cover_url']) ?>" alt="" width="480" height="270"
-                             loading="eager" decoding="async">
+                             loading="lazy" decoding="async">
                     <?php else: ?>
                         <span class="home-spotlight-cover-empty"><?= icon('layers') ?></span>
                     <?php endif; ?>
@@ -162,48 +240,49 @@ $stars = static function (int $rating): string {
                     </div>
                 </div>
             </aside>
-        <?php endif; ?>
-    </div>
-</section>
+        </div>
+    </section>
+<?php endif; ?>
 
-<section class="home-stats-section" aria-label="<?= e(__('home.stats.label')) ?>">
-    <div class="nv-container home-stats">
-        <?php foreach ($statMeta as $stat): ?>
-            <div class="home-stat">
-                <span class="home-stat-icon"><?= icon($stat['icon']) ?></span>
-                <strong class="home-stat-value"><?= e(number_format((int) ($stats[$stat['key']] ?? 0))) ?></strong>
-                <span class="home-stat-label"><?= e(__($stat['label'])) ?></span>
+<?php
+foreach ($rails as $mode => $items) {
+    if ($mode === 'featured') {
+        continue;
+    }
+
+    $renderRail($mode, $items);
+}
+?>
+
+<?php if (!$hasCourses): ?>
+    <section class="section home-empty" aria-labelledby="home-empty-title">
+        <div class="nv-container">
+            <div class="catalog-empty">
+                <h2 id="home-empty-title"><?= e(__('home.empty.title')) ?></h2>
+                <p><?= e(__('home.empty.lead')) ?></p>
+                <a class="btn btn-nv" href="<?= e(url('courses')) ?>"><?= e(__('home.education.browse')) ?></a>
             </div>
-        <?php endforeach; ?>
-    </div>
-</section>
+        </div>
+    </section>
+<?php endif; ?>
 
-<?php $renderRail('featured', $rails['featured'] ?? []); ?>
-
-<section class="section home-categories" id="home-categories" aria-labelledby="home-categories-title">
+<section class="section home-features" id="home-features" aria-labelledby="home-features-title">
     <div class="nv-container">
         <header class="section-head">
-            <span class="eyebrow"><?= e(__('home.categories.eyebrow')) ?></span>
-            <h2 id="home-categories-title" class="section-title"><?= e(__('home.categories.title')) ?></h2>
-            <p class="section-lead"><?= e(__('home.categories.lead')) ?></p>
+            <span class="eyebrow"><?= e(__('home.features.eyebrow')) ?></span>
+            <h2 id="home-features-title" class="section-title"><?= e(__('home.features.title')) ?></h2>
+            <p class="section-lead"><?= e(__('home.features.lead')) ?></p>
         </header>
 
-        <?php if ($categories === []): ?>
-            <p class="section-lead"><?= e(__('home.categories.empty')) ?></p>
-        <?php else: ?>
-            <div class="home-category-grid">
-                <?php foreach ($categories as $category): ?>
-                    <a class="home-category-card" href="<?= e(url('courses') . '?category=' . rawurlencode($category['slug'])) ?>">
-                        <span class="home-category-icon"><?= icon($category['icon']) ?></span>
-                        <span class="home-category-body">
-                            <strong><?= e($category['title']) ?></strong>
-                            <small><?= e(__('home.categories.count', ['count' => (int) $category['courses_count']])) ?></small>
-                        </span>
-                        <?= icon('chevron-left', 'home-category-arrow') ?>
-                    </a>
-                <?php endforeach; ?>
-            </div>
-        <?php endif; ?>
+        <div class="home-feature-grid">
+            <?php foreach (lang_array('home.features.items') as $feature): ?>
+                <article class="home-feature-card">
+                    <span class="home-feature-icon"><?= icon((string) ($feature['icon'] ?? 'spark')) ?></span>
+                    <h3><?= e((string) ($feature['title'] ?? '')) ?></h3>
+                    <p><?= e((string) ($feature['text'] ?? '')) ?></p>
+                </article>
+            <?php endforeach; ?>
+        </div>
     </div>
 </section>
 
@@ -234,72 +313,6 @@ $stars = static function (int $rating): string {
         </div>
     </div>
 </section>
-
-<section class="section home-features" id="home-features" aria-labelledby="home-features-title">
-    <div class="nv-container">
-        <header class="section-head">
-            <span class="eyebrow"><?= e(__('home.features.eyebrow')) ?></span>
-            <h2 id="home-features-title" class="section-title"><?= e(__('home.features.title')) ?></h2>
-            <p class="section-lead"><?= e(__('home.features.lead')) ?></p>
-        </header>
-
-        <div class="home-feature-grid">
-            <?php foreach (lang_array('home.features.items') as $feature): ?>
-                <article class="home-feature-card">
-                    <span class="home-feature-icon"><?= icon((string) ($feature['icon'] ?? 'spark')) ?></span>
-                    <h3><?= e((string) ($feature['title'] ?? '')) ?></h3>
-                    <p><?= e((string) ($feature['text'] ?? '')) ?></p>
-                </article>
-            <?php endforeach; ?>
-        </div>
-    </div>
-</section>
-
-<?php if (!$hasCourses): ?>
-    <section class="section home-empty" aria-labelledby="home-empty-title">
-        <div class="nv-container">
-            <div class="catalog-empty">
-                <h2 id="home-empty-title"><?= e(__('home.empty.title')) ?></h2>
-                <p><?= e(__('home.empty.lead')) ?></p>
-                <a class="btn btn-nv" href="<?= e(url('courses')) ?>"><?= e(__('home.education.browse')) ?></a>
-            </div>
-        </div>
-    </section>
-<?php endif; ?>
-
-<?php if ($paths !== []): ?>
-    <section class="section home-paths" id="home-paths" aria-labelledby="home-paths-title">
-        <div class="nv-container">
-            <header class="section-head home-rail-head">
-                <div>
-                    <span class="eyebrow"><?= e(__('home.paths.eyebrow')) ?></span>
-                    <h2 id="home-paths-title" class="section-title"><?= e(__('home.paths.title')) ?></h2>
-                    <p class="section-lead"><?= e(__('home.paths.lead')) ?></p>
-                </div>
-                <a class="home-rail-more" href="<?= e(url('paths')) ?>">
-                    <span><?= e(__('home.paths.all')) ?></span>
-                    <?= icon('arrow-left', 'btn-icon') ?>
-                </a>
-            </header>
-
-            <div class="paths-grid home-paths-grid">
-                <?php foreach ($paths as $item): ?>
-                    <?= \App\Core\View::render('paths._card', ['item' => $item]) ?>
-                <?php endforeach; ?>
-            </div>
-        </div>
-    </section>
-<?php endif; ?>
-
-<?php
-foreach ($rails as $mode => $items) {
-    if ($mode === 'featured') {
-        continue;
-    }
-
-    $renderRail($mode, $items);
-}
-?>
 
 <?php if ($instructors !== []): ?>
     <section class="section home-instructors" id="home-instructors" aria-labelledby="home-instructors-title">

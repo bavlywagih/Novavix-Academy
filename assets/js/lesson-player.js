@@ -34,6 +34,7 @@
     var busy = false;
     var lastSaved = -1;
     var lastSavedAt = 0;
+    var lastPlaybackAt = 0;
     var lastKnown = 0;
     var seekGuardUntil = 0;
     var seekTarget = null;
@@ -392,6 +393,7 @@
             return;
         }
 
+        var now = Date.now();
         var value = Math.floor(seconds);
 
         if (lessonDuration > 0 && value > lessonDuration) {
@@ -403,11 +405,12 @@
         }
 
         var adapter = getActiveAdapter();
-        var watching = !!(adapter && typeof adapter.isPlaying === 'function' && adapter.isPlaying());
+        var recentlyPlaying = lastPlaybackAt > 0 && now - lastPlaybackAt <= 3000;
+        var watching = !!((adapter && typeof adapter.isPlaying === 'function' && adapter.isPlaying())
+            || recentlyPlaying);
         var mediaDuration = adapter && typeof adapter.getDuration === 'function'
             ? adapter.getDuration()
             : 0;
-        var now = Date.now();
         var watched = 0;
 
         if (watching && seekTarget !== null) {
@@ -1315,6 +1318,7 @@
 
         video.addEventListener('play', function () {
             setActiveAdapter(adapter);
+            lastPlaybackAt = Date.now();
             hideMediaError();
             showLoading(false);
             hideEndPanel();
@@ -1348,6 +1352,11 @@
         });
 
         video.addEventListener('playing', function () {
+            lastPlaybackAt = Date.now();
+            if (lastSavedAt === 0) {
+                lastSaved = Math.floor(video.currentTime || 0);
+                lastSavedAt = Date.now();
+            }
             showLoading(false);
         });
 
@@ -1356,6 +1365,7 @@
                 return;
             }
 
+            lastPlaybackAt = Date.now();
             lastKnown = video.currentTime;
 
             if (Date.now() - lastLocalAt >= 4000) {
@@ -1798,8 +1808,13 @@
                 if (info.playerState === 1) {
                     if (!playing) {
                         startIntro();
+                        if (lastSavedAt === 0) {
+                            lastSaved = Math.floor(currentTime);
+                            lastSavedAt = Date.now();
+                        }
                     }
 
+                    lastPlaybackAt = Date.now();
                     playing = true;
                     endedHandled = false;
                     markReady();
@@ -2685,6 +2700,11 @@
             legacyStored = 0;
 
             if (info.playerState === 1) {
+                if (!legacyPlaying && lastSavedAt === 0) {
+                    lastSaved = Math.floor(legacyCurrent);
+                    lastSavedAt = Date.now();
+                }
+                lastPlaybackAt = Date.now();
                 legacyPlaying = true;
                 legacyEndedHandled = false;
                 hideEndPanel();

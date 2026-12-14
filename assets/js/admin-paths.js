@@ -232,6 +232,7 @@
         var status = row.querySelector('[data-field="status"]');
         var edit = row.querySelector('[data-action="edit"]');
         var coursesLink = row.querySelector('[data-action="courses"]');
+        var stagesLink = row.querySelector('[data-action="stages"]');
         var toggle = row.querySelector('[data-action="toggle-status"]');
 
         if (title) {
@@ -289,6 +290,10 @@
 
         if (coursesLink) {
             coursesLink.setAttribute('href', contentBase + '/' + String(item.id) + '/courses');
+        }
+
+        if (stagesLink) {
+            stagesLink.setAttribute('href', contentBase + '/' + String(item.id) + '/stages');
         }
 
         if (toggle) {

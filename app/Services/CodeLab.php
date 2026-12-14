@@ -109,6 +109,38 @@ final class CodeLab
         }
     }
 
+    private static ?bool $assignmentColumn = null;
+
+    /**
+     * Phase 27 adds nv_lab_projects.assignment_id. Detect it so this service
+     * keeps working on a database where migration 030 has not been applied.
+     */
+    public static function hasAssignmentColumn(): bool
+    {
+        if (self::$assignmentColumn === null) {
+            try {
+                self::$assignmentColumn = Schema::hasColumn('nv_lab_projects', 'assignment_id');
+            } catch (Throwable $exception) {
+                self::$assignmentColumn = false;
+            }
+        }
+
+        return self::$assignmentColumn;
+    }
+
+    private static function assignmentColumnSafe(): string
+    {
+        if (self::$assignmentColumn === null) {
+            try {
+                self::$assignmentColumn = Schema::hasColumn('nv_lab_projects', 'assignment_id');
+            } catch (Throwable $exception) {
+                self::$assignmentColumn = false;
+            }
+        }
+
+        return self::$assignmentColumn ? 'assignment_id' : 'NULL AS assignment_id';
+    }
+
     /**
      * @return array<int, array<string, mixed>>
      */
@@ -118,11 +150,13 @@ final class CodeLab
             return [];
         }
 
+        $assignmentFilter = self::hasAssignmentColumn() ? ' AND assignment_id IS NULL' : '';
+
         try {
             $projects = Database::fetchAll(
-                'SELECT id, name, language, created_at, updated_at
+                'SELECT id, name, language, ' . self::assignmentColumnSafe() . ', created_at, updated_at
                  FROM nv_lab_projects
-                 WHERE user_id = ?
+                 WHERE user_id = ?' . $assignmentFilter . '
                  ORDER BY updated_at DESC, id DESC',
                 [$userId]
             );
@@ -135,7 +169,7 @@ final class CodeLab
                 'SELECT f.id, f.project_id, f.path, f.language, f.size_bytes, f.updated_at
                  FROM nv_lab_files f
                  JOIN nv_lab_projects p ON p.id = f.project_id
-                 WHERE p.user_id = ?
+                 WHERE p.user_id = ?' . ($assignmentFilter !== '' ? ' AND p.assignment_id IS NULL' : '') . '
                  ORDER BY f.project_id, f.path',
                 [$userId]
             );
@@ -178,7 +212,7 @@ final class CodeLab
 
         try {
             $project = Database::fetch(
-                'SELECT id, name, language, created_at, updated_at
+                'SELECT id, name, language, ' . self::assignmentColumnSafe() . ', created_at, updated_at
                  FROM nv_lab_projects
                  WHERE id = ? AND user_id = ?',
                 [$projectId, $userId]
@@ -234,7 +268,8 @@ final class CodeLab
             $template = 'blank';
         }
 
-        $count = (int) Database::scalar('SELECT COUNT(*) FROM nv_lab_projects WHERE user_id = ?', [$userId]);
+        $assignmentFilter = self::hasAssignmentColumn() ? ' AND assignment_id IS NULL' : '';
+        $count = (int) Database::scalar('SELECT COUNT(*) FROM nv_lab_projects WHERE user_id = ?' . $assignmentFilter, [$userId]);
         if ($count >= self::MAX_PROJECTS) {
             throw new RuntimeException('project_limit');
         }
@@ -423,6 +458,16 @@ final class CodeLab
     {
         if (!self::isInstalled()) {
             throw new RuntimeException('unavailable');
+        }
+
+        if (self::hasAssignmentColumn()) {
+            $linked = Database::scalar(
+                'SELECT assignment_id FROM nv_lab_projects WHERE id = ? AND user_id = ?',
+                [$projectId, $userId]
+            );
+            if ($linked !== null) {
+                throw new RuntimeException('assignment_project');
+            }
         }
 
         $deleted = Database::execute(
@@ -615,14 +660,15 @@ final class CodeLab
         ];
 
         try {
-            $projects = (int) Database::scalar('SELECT COUNT(*) FROM nv_lab_projects WHERE user_id = ?', [$userId]);
+            $assignmentFilter = self::hasAssignmentColumn() ? ' AND assignment_id IS NULL' : '';
+            $projects = (int) Database::scalar('SELECT COUNT(*) FROM nv_lab_projects WHERE user_id = ?' . $assignmentFilter, [$userId]);
             $files = (int) Database::scalar(
-                'SELECT COUNT(*) FROM nv_lab_files f JOIN nv_lab_projects p ON p.id = f.project_id WHERE p.user_id = ?',
+                'SELECT COUNT(*) FROM nv_lab_files f JOIN nv_lab_projects p ON p.id = f.project_id WHERE p.user_id = ?' . ($assignmentFilter !== '' ? ' AND p.assignment_id IS NULL' : ''),
                 [$userId]
             );
 
             $lastProject = Database::fetch(
-                'SELECT id, name, updated_at FROM nv_lab_projects WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1',
+                'SELECT id, name, updated_at FROM nv_lab_projects WHERE user_id = ?' . $assignmentFilter . ' ORDER BY updated_at DESC, id DESC LIMIT 1',
                 [$userId]
             );
 
@@ -630,7 +676,7 @@ final class CodeLab
                 'SELECT f.id, f.path, f.project_id, f.updated_at
                  FROM nv_lab_files f
                  JOIN nv_lab_projects p ON p.id = f.project_id
-                 WHERE p.user_id = ?
+                 WHERE p.user_id = ?' . ($assignmentFilter !== '' ? ' AND p.assignment_id IS NULL' : '') . '
                  ORDER BY f.updated_at DESC, f.id DESC LIMIT 1',
                 [$userId]
             );

@@ -26,6 +26,24 @@ final class AdminCourseContent
 
     private const CONTENT_TYPES = ['text', 'video', 'link'];
 
+    private const ATTENDANCE_MODES = ['none', 'manual'];
+
+    private static ?bool $attendanceColumn = null;
+
+    /** Phase 27: nv_course_lessons.attendance_mode may not exist before migration 030. */
+    public static function supportsAttendance(): bool
+    {
+        if (self::$attendanceColumn === null) {
+            try {
+                self::$attendanceColumn = Schema::hasColumn('nv_course_lessons', 'attendance_mode');
+            } catch (Throwable $exception) {
+                self::$attendanceColumn = false;
+            }
+        }
+
+        return self::$attendanceColumn;
+    }
+
     /** @return array<string, mixed> */
     public static function tree(int $actorUserId, int $courseId): array
     {
@@ -334,27 +352,41 @@ final class AdminCourseContent
                 [$sectionId]
             );
 
-            $affected = Database::execute(
-                'INSERT INTO nv_course_lessons
+            $attendance = self::supportsAttendance();
+
+            $sql = $attendance
+                ? 'INSERT INTO nv_course_lessons
+                    (course_id, section_id, title_ar, description_ar,
+                     content, content_type, duration_seconds, attendance_mode,
+                     sort_order, is_free, is_visible, created_by, updated_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                : 'INSERT INTO nv_course_lessons
                     (course_id, section_id, title_ar, description_ar,
                      content, content_type, duration_seconds,
                      sort_order, is_free, is_visible, created_by, updated_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [
-                    $courseId,
-                    $sectionId,
-                    $values['title_ar'],
-                    $values['description_ar'],
-                    $values['content'],
-                    $values['content_type'],
-                    $values['duration_seconds'],
-                    $order,
-                    $values['is_free'] ? 1 : 0,
-                    $values['is_visible'] ? 1 : 0,
-                    $actorUserId,
-                    $actorUserId,
-                ]
-            );
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+
+            $params = [
+                $courseId,
+                $sectionId,
+                $values['title_ar'],
+                $values['description_ar'],
+                $values['content'],
+                $values['content_type'],
+                $values['duration_seconds'],
+            ];
+
+            if ($attendance) {
+                $params[] = $values['attendance_mode'];
+            }
+
+            $params[] = $order;
+            $params[] = $values['is_free'] ? 1 : 0;
+            $params[] = $values['is_visible'] ? 1 : 0;
+            $params[] = $actorUserId;
+            $params[] = $actorUserId;
+
+            $affected = Database::execute($sql, $params);
 
             if ($affected !== 1) {
                 throw new RuntimeException('Lesson creation affected an unexpected row count.');
@@ -430,29 +462,60 @@ final class AdminCourseContent
                 $changed = true;
             }
 
+            $attendance = self::supportsAttendance();
+
+            if ($attendance
+                && (string) ($current['attendance_mode'] ?? 'none') !== (string) $values['attendance_mode']
+            ) {
+                $changed = true;
+            }
+
             if (!$changed) {
                 return ['ok' => true, 'changed' => false, 'id' => $lessonId];
             }
 
-            $affected = Database::execute(
-                'UPDATE nv_course_lessons
-                 SET title_ar = ?, description_ar = ?,
-                     content = ?, content_type = ?, duration_seconds = ?, is_free = ?,
-                     is_visible = ?, updated_by = ?
-                 WHERE id = ? AND course_id = ?',
-                [
-                    $values['title_ar'],
-                    $values['description_ar'],
-                    $values['content'],
-                    $values['content_type'],
-                    $values['duration_seconds'],
-                    $values['is_free'] ? 1 : 0,
-                    $values['is_visible'] ? 1 : 0,
-                    $actorUserId,
-                    $lessonId,
-                    $courseId,
-                ]
-            );
+            if ($attendance) {
+                $affected = Database::execute(
+                    'UPDATE nv_course_lessons
+                     SET title_ar = ?, description_ar = ?,
+                         content = ?, content_type = ?, duration_seconds = ?, attendance_mode = ?,
+                         is_free = ?, is_visible = ?, updated_by = ?
+                     WHERE id = ? AND course_id = ?',
+                    [
+                        $values['title_ar'],
+                        $values['description_ar'],
+                        $values['content'],
+                        $values['content_type'],
+                        $values['duration_seconds'],
+                        $values['attendance_mode'],
+                        $values['is_free'] ? 1 : 0,
+                        $values['is_visible'] ? 1 : 0,
+                        $actorUserId,
+                        $lessonId,
+                        $courseId,
+                    ]
+                );
+            } else {
+                $affected = Database::execute(
+                    'UPDATE nv_course_lessons
+                     SET title_ar = ?, description_ar = ?,
+                         content = ?, content_type = ?, duration_seconds = ?, is_free = ?,
+                         is_visible = ?, updated_by = ?
+                     WHERE id = ? AND course_id = ?',
+                    [
+                        $values['title_ar'],
+                        $values['description_ar'],
+                        $values['content'],
+                        $values['content_type'],
+                        $values['duration_seconds'],
+                        $values['is_free'] ? 1 : 0,
+                        $values['is_visible'] ? 1 : 0,
+                        $actorUserId,
+                        $lessonId,
+                        $courseId,
+                    ]
+                );
+            }
 
             if ($affected !== 1) {
                 throw new RuntimeException('Lesson update affected an unexpected row count.');
@@ -1126,8 +1189,9 @@ final class AdminCourseContent
 
         $lessons = Database::fetchAll(
             'SELECT id, section_id, title_ar, description_ar,
-                    content, content_type, duration_seconds,
-                    sort_order, is_free, is_visible
+                    content, content_type, duration_seconds,'
+            . (self::supportsAttendance() ? ' attendance_mode,' : '')
+            . ' sort_order, is_free, is_visible
              FROM nv_course_lessons
              WHERE course_id = ?
              ORDER BY sort_order ASC, id ASC',
@@ -1161,6 +1225,7 @@ final class AdminCourseContent
                 'content'          => $lesson['content'] === null ? '' : (string) $lesson['content'],
                 'content_type'     => (string) $lesson['content_type'],
                 'duration_seconds' => $lesson['duration_seconds'] === null ? null : (int) $lesson['duration_seconds'],
+                'attendance_mode'  => (string) ($lesson['attendance_mode'] ?? 'none'),
                 'is_free'          => (int) $lesson['is_free'] === 1,
                 'is_visible'       => (int) $lesson['is_visible'] === 1,
                 'files'            => $filesByLesson[$lessonId] ?? [],
@@ -1262,6 +1327,15 @@ final class AdminCourseContent
         $content = self::scalar($input['content'] ?? '');
         $type = strtolower(self::scalar($input['content_type'] ?? 'text'));
         $duration = self::normalizeDuration($input['duration_seconds'] ?? '');
+        $attendanceMode = strtolower(self::scalar($input['attendance_mode'] ?? 'none'));
+
+        if ($attendanceMode === '') {
+            $attendanceMode = 'none';
+        }
+
+        if (!in_array($attendanceMode, self::ATTENDANCE_MODES, true)) {
+            $errors['attendance_mode'] = 'invalid_option';
+        }
 
         if ($titleAr === '') {
             $errors['title_ar'] = 'required';
@@ -1312,6 +1386,7 @@ final class AdminCourseContent
                 'content'          => $content === '' ? null : $content,
                 'content_type'     => $type,
                 'duration_seconds' => $duration,
+                'attendance_mode'  => $attendanceMode,
                 'is_free'          => self::truthy($input['is_free'] ?? false),
                 'is_visible'       => self::truthy($input['is_visible'] ?? true),
             ],

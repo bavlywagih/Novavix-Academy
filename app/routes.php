@@ -101,6 +101,9 @@ $router->post('/student/workspace/notes', 'GrowthController@addNote', [$auth, $c
 $router->post('/student/workspace/notes/{id}/delete', 'GrowthController@deleteNote', [$auth, $csrf]);
 $router->post('/student/workspace/bookmarks', 'GrowthController@toggleBookmark', [$auth, $csrf]);
 
+// Phase 27 manual lesson attendance.
+$router->get('/student/attendance', 'AttendanceController@student', [$auth]);
+
 // Phase 16C assignments. Students must have an active enrollment; the service
 // re-checks it for every read, submission and private file download.
 $router->get('/student/assignments', 'StudentAssignmentsController@index', [$auth]);
@@ -154,6 +157,25 @@ $router->post('/instructors/{id}/rating', 'InstructorController@rate', [$auth, $
 $router->get('/instructor', 'InstructorController@dashboard', [
     $auth,
     new Role(['instructor', 'admin', 'super_admin']),
+]);
+// Phase 27 manual lesson attendance (staff roster, reports, CSV export).
+$router->get('/instructor/attendance', 'AttendanceController@index', [
+    $auth, new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->get('/attendance', 'AttendanceController@index', [
+    $auth, new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->get('/admin/attendance', 'AttendanceController@index', [
+    $auth, new Role(['admin', 'super_admin']),
+]);
+$router->get('/attendance/lesson/{id}', 'AttendanceController@roster', [
+    $auth, new Role(['instructor', 'admin', 'super_admin']),
+]);
+$router->post('/attendance/lesson/{id}/save', 'AttendanceController@save', [
+    $auth, new Role(['instructor', 'admin', 'super_admin']), $csrf,
+]);
+$router->get('/attendance/export', 'AttendanceController@export', [
+    $auth, new Role(['instructor', 'admin', 'super_admin']),
 ]);
 $router->get('/instructor/profile', 'InstructorController@profile', [
     $auth,
@@ -215,6 +237,12 @@ $router->post('/instructor/assignments/{id}/submissions/{submissionId}/grade', '
 $router->post('/instructor/assignments/{id}', 'InstructorAssignmentsController@update', [
     $auth,
     new Role(['instructor', 'admin', 'super_admin']),
+    $csrf,
+]);
+$router->post('/instructor/assignments/{id}/submissions/{submissionId}/correction', 'InstructorAssignmentsController@correction', [
+    $auth,
+    new Role(['super_admin', 'admin', 'instructor']),
+    new Permission('courses.manage'),
     $csrf,
 ]);
 $router->post('/instructor/assignments/{id}/submissions/{submissionId}/review', 'InstructorAssignmentsController@review', [
@@ -322,6 +350,9 @@ $router->get('/code-lab', 'CodeLabController@index', [$auth]);
 $router->get('/code-lab/preview', 'CodeLabController@preview', [$auth]);
 $router->get('/code-lab/data', 'CodeLabController@data', [$auth]);
 $router->get('/code-lab/projects/{id}', 'CodeLabController@project', [$auth]);
+$router->get('/code-lab/projects/{id}/export', 'CodeLabController@exportProject', [$auth]);
+$router->get('/code-lab/assignment/{id}', 'CodeLabController@assignment', [$auth]);
+$router->post('/code-lab/assignment/{id}/submit', 'CodeLabController@submitAssignment', [$auth, $csrf]);
 $router->post('/code-lab/projects', 'CodeLabController@createProject', [$auth, $csrf]);
 $router->post('/code-lab/projects/{id}/rename', 'CodeLabController@renameProject', [$auth, $csrf]);
 $router->post('/code-lab/projects/{id}/duplicate', 'CodeLabController@duplicateProject', [$auth, $csrf]);
@@ -614,6 +645,13 @@ $router->post('/admin/assignments/{id}/submissions/{submissionId}/grade', 'Admin
 ]);
 
 $router->post('/admin/assignments/{id}', 'AdminAssignmentsController@update', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+$router->post('/admin/assignments/{id}/submissions/{submissionId}/correction', 'AdminAssignmentsController@correction', [
     $auth,
     new Role(['super_admin', 'admin']),
     new Permission('admin.access'),
@@ -986,6 +1024,89 @@ $router->post('/admin/learning-paths/{id}/courses/order', 'AdminLearningPathsCon
 
 $router->post('/admin/learning-paths/{id}/courses/{courseId}/remove', 'AdminLearningPathsController@removeCourseAction', [
     new AdminApiWriteGate(['admin.access', 'courses.manage']),
+]);
+
+// Phase 27 — learning path stages (stations) editor. Reads need courses.view,
+// every write needs courses.manage plus a CSRF token.
+$router->get('/admin/learning-paths/{id}/stages', 'AdminPathStagesController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.view'),
+]);
+
+$router->post('/admin/learning-paths/{id}/stages', 'AdminPathStagesController@save', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+
+$router->post('/admin/learning-paths/{id}/stages/{stageId}/delete', 'AdminPathStagesController@delete', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+
+$router->post('/admin/learning-paths/{id}/stages/{stageId}/move', 'AdminPathStagesController@move', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('courses.manage'),
+    $csrf,
+]);
+
+// Phase 27 — external PHP runner settings. The shared secret token is never
+// stored or displayed here; it only lives in server-side config.
+$router->get('/admin/php-runner', 'AdminPhpRunnerController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('settings.manage'),
+]);
+
+$router->post('/admin/php-runner', 'AdminPhpRunnerController@save', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('settings.manage'),
+    $csrf,
+]);
+
+// Phase 27 — site theme manager (base + extensible themes with scheduling).
+// Preview is a per-admin session flag resolved server-side in ThemeManager.
+$router->get('/admin/themes', 'AdminThemeController@index', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('settings.manage'),
+]);
+
+$router->post('/admin/themes/save', 'AdminThemeController@save', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('settings.manage'),
+    $csrf,
+]);
+
+$router->post('/admin/themes/activate', 'AdminThemeController@activate', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('settings.manage'),
+    $csrf,
+]);
+
+$router->post('/admin/themes/deactivate', 'AdminThemeController@deactivate', [
+    $auth,
+    new Role(['super_admin', 'admin']),
+    new Permission('admin.access'),
+    new Permission('settings.manage'),
+    $csrf,
 ]);
 
 // Phase 14 growth monitoring. Read pages use admin.access; moderation writes

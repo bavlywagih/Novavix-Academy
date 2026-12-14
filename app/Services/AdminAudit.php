@@ -201,6 +201,8 @@ final class AdminAudit
         'under_review',
         'request_resubmission',
         'delete_resource',
+        'submit_code_lab',
+        'send_correction',
     ];
 
     /** @var array<int, string> */

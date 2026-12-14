@@ -1,6 +1,19 @@
 # Changelog
 
-All notable changes to Novavix Academy. The project version is `0.8.0`.
+All notable changes to Novavix Academy. The project version is `0.9.0`.
+
+## [0.9.0] - 2026-12-14
+
+### Added
+
+- **Phase 27 — Advanced learning experience**: assignments cards/modal/tasks/ZIP submission/snapshots and instructor correction workflow with task-linked notes and correction history; Code Lab assignment mode, live preview fixes, mobile symbol toolbar and project ZIP export; external isolated PHP runner adapter/settings (execution stays UNAVAILABLE/NOT PASS without a tested sandbox); manual lesson attendance roster, student log and staff reports; invoice PNG export; staged learning paths with timeline and progress; admin theme manager (base + `newyear2027` festive theme, Cairo scheduling, previews) and homepage section reorder.
+- Migration `030_phase27.sql` applied to `novavix_academy_test` only. Runtime `novavix_academy` remains untouched at 26 migrations and awaits separate approval.
+- Verification: `tests/phase27.php` service checks and `tests/phase27-e2e.js` real-browser E2E (65 pass / 0 failed / 1 honest NOT PASS for unavailable PHP sandbox execution, 33 screenshots).
+
+### Changed
+
+- Application version bumped `0.8.0` → `0.9.0`; version assertion in `tests/phase9-ui.js` updated.
+- Phase 27 new surfaces now use the real `--nv-*` theme tokens and `[data-bs-theme="dark"]` selectors so attendance, learning path, theme manager and PHP runner cards are readable in dark and light themes.
 
 ## [0.8.0] - 2026-12-14
 

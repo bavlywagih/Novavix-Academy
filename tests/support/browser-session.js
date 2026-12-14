@@ -327,6 +327,7 @@ class Session {
     this.loadWaiters = [];
     this.errors = [];
     this.badResponses = [];
+    this.requestUrls = new Map();
 
     socket.addEventListener('message', (event) => {
       const message = JSON.parse(event.data);
@@ -360,6 +361,17 @@ class Session {
         this.errors.push('console: ' + message.params.args.map((arg) => arg.value || arg.description || '').join(' '));
       }
 
+      if (message.method === 'Network.requestWillBeSent') {
+        const req = message.params.request || {};
+        if (message.params.requestId) {
+          this.requestUrls.set(message.params.requestId, String(req.url || ''));
+        }
+      }
+
+      if (message.method === 'Network.loadingFinished') {
+        this.requestUrls.delete(message.params.requestId);
+      }
+
       if (message.method === 'Network.responseReceived') {
         const response = message.params.response || {};
         const url = String(response.url || '');
@@ -373,7 +385,10 @@ class Session {
         if (message.params.canceled === true || message.params.type === 'XHR') {
           return;
         }
-        this.badResponses.push('failed ' + String(message.params.errorText || 'load failed'));
+        const failedUrl = this.requestUrls.get(message.params.requestId) || '';
+        const failedType = String(message.params.type || '');
+        this.badResponses.push('failed ' + String(message.params.errorText || 'load failed')
+          + (failedType ? ' [' + failedType + ']' : '') + (failedUrl ? ' ' + failedUrl.replace(this.base, '') : ''));
       }
     });
   }
@@ -549,6 +564,7 @@ class Session {
       throw new Error('no clickable box for ' + selector);
     }
 
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
     for (const type of ['mousePressed', 'mouseReleased']) {
       await this.send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
     }

@@ -93,6 +93,12 @@ $canViewAudit = (bool) ($canViewAudit ?? (
             <?= icon('bot', 'admin-subnav-icon') ?>
             <span><?= e(__('phase14.admin.nav_questions')) ?></span>
         </a>
+        <a class="admin-subnav-link<?= $active === 'attendance' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/attendance')) ?>"
+           <?= $active === 'attendance' ? 'aria-current="page"' : '' ?>>
+            <?= icon('check', 'admin-subnav-icon') ?>
+            <span><?= e(__('attendance.nav')) ?></span>
+        </a>
         <?php if (\App\Services\InstructorRatings::available()): ?>
             <a class="admin-subnav-link<?= $active === 'instructor-ratings' ? ' is-active' : '' ?>"
                href="<?= e(url('admin/instructor-ratings')) ?>"
@@ -146,11 +152,23 @@ $canViewAudit = (bool) ($canViewAudit ?? (
         <?php endif; ?>
     <?php endif; ?>
     <?php if ($canManageSettings): ?>
+        <a class="admin-subnav-link<?= $active === 'themes' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/themes')) ?>"
+           <?= $active === 'themes' ? 'aria-current="page"' : '' ?>>
+            <?= icon('spark', 'admin-subnav-icon') ?>
+            <span><?= e(__('admin.nav.themes')) ?></span>
+        </a>
         <a class="admin-subnav-link<?= $active === 'seo' ? ' is-active' : '' ?>"
            href="<?= e(url('admin/seo')) ?>"
            <?= $active === 'seo' ? 'aria-current="page"' : '' ?>>
             <?= icon('target', 'admin-subnav-icon') ?>
             <span><?= e(__('admin.nav.seo')) ?></span>
+        </a>
+        <a class="admin-subnav-link<?= $active === 'php-runner' ? ' is-active' : '' ?>"
+           href="<?= e(url('admin/php-runner')) ?>"
+           <?= $active === 'php-runner' ? 'aria-current="page"' : '' ?>>
+            <?= icon('terminal', 'admin-subnav-icon') ?>
+            <span><?= e(__('admin.nav.php_runner')) ?></span>
         </a>
     <?php endif; ?>
     <?php if ($canManageSettings && $ordersAvailable): ?>

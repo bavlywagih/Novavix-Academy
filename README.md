@@ -2,7 +2,7 @@
 
 An Arabic-first learning platform built with native PHP, MySQL and Bootstrap. It covers the full academy flow: public catalogue, free previews, paid enrollment, lesson progress, certificates and a permission-aware administration area.
 
-**Version:** `0.8.0`
+**Version:** `0.9.0`
 
 ## Features
 

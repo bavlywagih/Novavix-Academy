@@ -1,0 +1,220 @@
+/* Phase 27 — New Year 2027 festive theme (gold + sky, light & elegant).
+   Every rule is scoped to html[data-nv-theme="newyear2027"] so the base
+   theme is untouched. User toggle sets data-nv-ny="off" to disable visuals
+   without disabling the base site. Reduced-motion users get a static theme. */
+
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) {
+  --ny-gold: #d4af37;
+  --ny-gold-soft: rgba(212, 175, 55, .22);
+  --ny-gold-border: rgba(212, 175, 55, .45);
+  --ny-sky: #7dd3fc;
+  --ny-sky-soft: rgba(125, 211, 252, .18);
+}
+
+/* Preview / live indicator bar for administrators only */
+.nv-theme-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  background: #1f2937;
+  color: #f9fafb;
+  font-size: .85rem;
+  text-align: center;
+}
+.nv-theme-preview-bar a {
+  color: #fde68a;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+/* Navbar festive toggle */
+.ny-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+html[data-nv-theme="newyear2027"] .ny-toggle {
+  color: var(--ny-gold);
+  border-color: var(--ny-gold-border);
+  background: rgba(212, 175, 55, .10);
+}
+html[data-nv-theme="newyear2027"][data-nv-ny="off"] .ny-toggle {
+  opacity: .65;
+}
+
+/* Logo 2027 badge beside the brand lockup */
+.nv-brand-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ny-logo-badge {
+  display: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+  direction: ltr;
+  color: #4a3400;
+  background: linear-gradient(135deg, #fff3c4 0%, #e9c869 45%, #c79a2a 100%);
+  border: 1px solid rgba(199, 154, 42, .7);
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, .16), 0 0 14px rgba(212, 175, 55, .55);
+  animation: ny-badge-glow 4.5s ease-in-out infinite alternate;
+  white-space: nowrap;
+}
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .ny-logo-badge {
+  display: inline-flex;
+  align-items: center;
+}
+@keyframes ny-badge-glow {
+  from { box-shadow: 0 0 0 3px rgba(212, 175, 55, .12), 0 0 10px rgba(212, 175, 55, .40); }
+  to   { box-shadow: 0 0 0 4px rgba(212, 175, 55, .22), 0 0 20px rgba(212, 175, 55, .70); }
+}
+
+/* Header + footer festive accents */
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .site-header {
+  border-bottom: 1px solid var(--ny-gold-border);
+  box-shadow: 0 6px 24px rgba(212, 175, 55, .10);
+}
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .site-footer {
+  border-top: 1px solid var(--ny-gold-border);
+}
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .brand-word {
+  color: inherit;
+}
+
+/* Hero glow + exact celebratory badge */
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .home-hero {
+  position: relative;
+  isolation: isolate;
+}
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .home-hero-bg {
+  background:
+    radial-gradient(820px 420px at 80% 10%, rgba(212, 175, 55, .26), transparent 62%),
+    radial-gradient(680px 360px at 12% 88%, rgba(125, 211, 252, .22), transparent 66%),
+    radial-gradient(500px 280px at 50% 0%, rgba(255, 240, 190, .14), transparent 70%);
+}
+.ny-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: .9rem;
+  font-weight: 800;
+  line-height: 1.6;
+  color: #4a3400;
+  background: linear-gradient(135deg, #fff7d6 0%, #f3d97b 55%, #d9b44a 100%);
+  border: 1px solid rgba(199, 154, 42, .65);
+  box-shadow: 0 6px 20px rgba(212, 175, 55, .28);
+  max-width: 100%;
+}
+html[data-nv-theme="newyear2027"][data-nv-ny="off"] .ny-hero-badge,
+html:not([data-nv-theme="newyear2027"]) .ny-hero-badge {
+  display: none;
+}
+html[data-nv-ny="off"] .ny-particles {
+  display: none !important;
+}
+
+/* Buttons + cards subtle gold treatment */
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .btn-nv {
+  box-shadow: 0 6px 18px rgba(212, 175, 55, .22);
+}
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .home-feature-card,
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .home-category-card,
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .home-cta-panel,
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .path-card,
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .home-spotlight {
+  border-color: var(--ny-gold-border);
+}
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .home-cta-panel {
+  background-image:
+    radial-gradient(500px 220px at 85% 0%, rgba(212, 175, 55, .18), transparent 70%),
+    radial-gradient(420px 200px at 10% 100%, rgba(125, 211, 252, .16), transparent 70%);
+}
+
+/* Subtle gold hover glow on course cards */
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .course-card {
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .course-card:hover,
+html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .course-card:focus-within {
+  border-color: rgba(212, 175, 55, .7);
+  box-shadow: 0 0 0 1px rgba(212, 175, 55, .35), 0 10px 24px rgba(212, 175, 55, .18);
+}
+
+/* Light particles + code symbols (DOM/CSS only — no canvas, no sound) */
+.ny-particles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.home-hero .nv-container {
+  position: relative;
+  z-index: 1;
+}
+.ny-particles span {
+  position: absolute;
+  display: block;
+  opacity: .55;
+  will-change: transform, opacity;
+  animation: ny-drift linear infinite alternate;
+  user-select: none;
+}
+.ny-particles .ny-particle {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff6cf 0%, #e5c158 55%, rgba(212, 175, 55, 0) 75%);
+  box-shadow: 0 0 8px rgba(255, 226, 130, .65);
+}
+.ny-particles .ny-particle.is-sky {
+  background: radial-gradient(circle, #e0f2fe 0%, #7dd3fc 55%, rgba(125, 211, 252, 0) 75%);
+  box-shadow: 0 0 8px rgba(125, 211, 252, .55);
+}
+.ny-particles .ny-symbol {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 800;
+  color: var(--ny-gold);
+  text-shadow: 0 0 12px rgba(212, 175, 55, .45);
+  opacity: .34;
+}
+.ny-particles .ny-symbol.is-sky {
+  color: var(--ny-sky);
+  text-shadow: 0 0 12px rgba(125, 211, 252, .45);
+}
+@keyframes ny-drift {
+  from { transform: translate3d(0, 14px, 0) rotate(0deg); opacity: .22; }
+  to   { transform: translate3d(10px, -26px, 0) rotate(8deg); opacity: .62; }
+}
+
+/* Mobile / low-power reductions */
+@media (max-width: 767px) {
+  .ny-particles .ny-particle:nth-child(n+9) { display: none; }
+  .ny-particles .ny-symbol:nth-child(even) { display: none; }
+  .ny-hero-badge { font-size: .8rem; padding: 6px 12px; }
+  .ny-logo-badge { font-size: .66rem; padding: 1px 7px; }
+}
+@media (max-width: 575px) {
+  .ny-particles .ny-particle:nth-child(n+7) { display: none; }
+  html[data-nv-theme="newyear2027"]:not([data-nv-ny="off"]) .home-hero-bg {
+    background:
+      radial-gradient(420px 260px at 80% 8%, rgba(212, 175, 55, .22), transparent 62%),
+      radial-gradient(360px 220px at 15% 90%, rgba(125, 211, 252, .18), transparent 66%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-nv-theme="newyear2027"] .ny-particles { display: none !important; }
+  .ny-logo-badge { animation: none; }
+  html[data-nv-theme="newyear2027"] .course-card,
+  html[data-nv-theme="newyear2027"] .btn-nv { transition: none; }
+}

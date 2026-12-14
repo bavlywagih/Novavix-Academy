@@ -951,7 +951,6 @@
         }
 
         document.title = str(user.title) || originalTitle;
-        syncLangLinks(positiveInt(user.id, 0));
     }
 
     function clearDetailFields() {

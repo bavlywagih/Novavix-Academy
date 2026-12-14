@@ -301,6 +301,14 @@ $labels = [
                                         <span><?= e(__('admin.course_content.lesson.is_visible')) ?></span>
                                     </label>
                                 </div>
+                                <div class="field-nv">
+                                    <label for="builder-attendance-mode"><?= e(__('admin.course_content.lesson.attendance_mode')) ?></label>
+                                    <select id="builder-attendance-mode" name="attendance_mode" data-lesson-field="attendance_mode">
+                                        <option value="none"><?= e(__('admin.course_content.lesson.attendance_none')) ?></option>
+                                        <option value="manual"><?= e(__('admin.course_content.lesson.attendance_manual')) ?></option>
+                                    </select>
+                                    <p class="field-error" data-error-for="attendance_mode" hidden></p>
+                                </div>
                                 <div class="alert-nv" data-lesson-feedback role="alert" hidden></div>
                                 <input type="hidden" name="content" value="" data-lesson-field="content">
                                 <input type="hidden" name="content_type" value="text" data-lesson-field="content_type">
@@ -411,6 +419,13 @@ $labels = [
                                 <span><?= e(__('admin.course_content.lesson.is_visible')) ?></span>
                             </label>
                         </div>
+                    </div>
+                    <div class="field-nv">
+                        <label for="new-lesson-attendance"><?= e(__('admin.course_content.lesson.attendance_mode')) ?></label>
+                        <select id="new-lesson-attendance" name="attendance_mode">
+                            <option value="none"><?= e(__('admin.course_content.lesson.attendance_none')) ?></option>
+                            <option value="manual"><?= e(__('admin.course_content.lesson.attendance_manual')) ?></option>
+                        </select>
                     </div>
                     <input type="hidden" name="content" value="">
                     <input type="hidden" name="content_type" value="text">

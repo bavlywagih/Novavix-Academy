@@ -28,15 +28,59 @@ final class CodeLabPhp
     public const MAX_OUTPUT_BYTES = 20000;
     public const TIMEOUT_SECONDS = 8;
 
+    /** @return array<string, mixed> */
+    public static function config(): array
+    {
+        $enabled = false;
+        try {
+            $enabled = (bool) setting('php_runner.enabled', false);
+        } catch (\Throwable $exception) {
+            $enabled = false;
+        }
+
+        $endpoint = '';
+        try {
+            $endpoint = trim((string) setting('php_runner.endpoint', ''));
+        } catch (\Throwable $exception) {
+            $endpoint = '';
+        }
+
+        if ($endpoint === '') {
+            $endpoint = (string) (self::configValue('code_lab.php_runner_url') ?? '');
+        }
+
+        $timeout = self::clampInt(self::settingSafe('php_runner.timeout_seconds', self::TIMEOUT_SECONDS), 1, 30, self::TIMEOUT_SECONDS);
+        $memory = self::clampInt(self::settingSafe('php_runner.memory_mb', 64), 16, 512, 64);
+        $output = self::clampInt(self::settingSafe('php_runner.output_bytes', self::MAX_OUTPUT_BYTES), 512, 100000, self::MAX_OUTPUT_BYTES);
+        $version = trim((string) self::settingSafe('php_runner.php_version', '8.0'));
+
+        if (preg_match('/^\d+\.\d+$/', $version) !== 1) {
+            $version = '8.0';
+        }
+
+        return [
+            'enabled'        => $enabled,
+            'endpoint'       => self::sanitizeUrl($endpoint),
+            'timeout'        => $timeout,
+            'memory_mb'      => $memory,
+            'output_bytes'   => $output,
+            'php_version'    => $version,
+            'has_token'      => self::runnerToken() !== '',
+        ];
+    }
+
     /**
      * @return array{available: bool, reason: string}
      */
     public static function status(): array
     {
-        $url = self::runnerUrl();
-        $token = self::runnerToken();
+        $config = self::config();
 
-        if ($url === null || $token === '') {
+        if (!$config['enabled']) {
+            return ['available' => false, 'reason' => 'disabled'];
+        }
+
+        if ($config['endpoint'] === null || !$config['has_token']) {
             return ['available' => false, 'reason' => 'not_configured'];
         }
 
@@ -61,6 +105,8 @@ final class CodeLabPhp
             throw new \RuntimeException('unavailable');
         }
 
+        $config = self::config();
+
         if (strlen($code) > self::MAX_CODE_BYTES) {
             throw new \RuntimeException('too_long');
         }
@@ -72,11 +118,12 @@ final class CodeLabPhp
         $payload = json_encode([
             'language' => 'php',
             'code'     => $code,
+            'php_version' => $config['php_version'],
             'limits'   => [
-                'timeout_seconds' => self::TIMEOUT_SECONDS,
-                'memory_mb'       => 64,
-                'output_bytes'    => self::MAX_OUTPUT_BYTES,
-                'network'         => false,
+                'timeout_seconds' => $config['timeout'],
+                'memory_mb'       => $config['memory_mb'],
+                'output_bytes'    => $config['output_bytes'],
+                'network'          => false,
             ],
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
@@ -87,20 +134,20 @@ final class CodeLabPhp
                     . "Accept: application/json\r\n"
                     . 'Authorization: Bearer ' . self::runnerToken() . "\r\n",
                 'content'         => (string) $payload,
-                'timeout'         => self::TIMEOUT_SECONDS + 2,
+                'timeout'         => (int) $config['timeout'] + 2,
                 'ignore_errors'   => true,
                 'follow_location' => 0,
             ],
         ]);
 
-        $raw = @file_get_contents((string) self::runnerUrl(), false, $context);
+        $raw = @file_get_contents((string) $config['endpoint'], false, $context);
 
         if ($raw === false || $raw === '') {
             Logger::warning('code_lab.php_runner_unreachable');
             throw new \RuntimeException('unavailable');
         }
 
-        $decoded = json_decode(substr($raw, 0, self::MAX_OUTPUT_BYTES * 4), true);
+        $decoded = json_decode(substr($raw, 0, (int) $config['output_bytes'] * 8), true);
 
         if (!is_array($decoded)) {
             Logger::warning('code_lab.php_runner_bad_response');
@@ -112,35 +159,34 @@ final class CodeLabPhp
         $exit = isset($decoded['exit_code']) && is_numeric($decoded['exit_code']) ? (int) $decoded['exit_code'] : 0;
 
         return [
-            'output' => self::cleanOutput($output),
-            'stderr' => self::cleanOutput($stderr),
+            'output' => self::cleanOutput($output, (int) $config['output_bytes']),
+            'stderr' => self::cleanOutput($stderr, (int) $config['output_bytes']),
             'exit'   => $exit,
         ];
     }
 
-    private static function cleanOutput(string $value): string
+    private static function cleanOutput(string $value, int $limit): string
     {
         // Never echo filesystem paths into the browser.
         $value = str_replace(["\r\n", "\r"], "\n", $value);
         $value = (string) preg_replace('/[A-Za-z]:\\\\[^\s"\'<>]+/', '[path]', $value);
         $value = (string) preg_replace('#/(?:var|home|srv|etc|usr|opt)/[^\s"\'<>]+#', '[path]', $value);
 
-        if (strlen($value) > self::MAX_OUTPUT_BYTES) {
-            $value = substr($value, 0, self::MAX_OUTPUT_BYTES) . "\n…";
+        if (strlen($value) > $limit) {
+            $value = substr($value, 0, $limit) . "\n…";
         }
 
         return $value;
     }
 
-    private static function runnerUrl(): ?string
+    private static function sanitizeUrl(string $value): ?string
     {
-        $value = config('code_lab.php_runner_url', null);
+        $value = trim($value);
 
-        if (!is_string($value) || trim($value) === '') {
+        if ($value === '') {
             return null;
         }
 
-        $value = trim($value);
         $parts = parse_url($value);
 
         if ($parts === false || !isset($parts['scheme'], $parts['host'])) {
@@ -156,8 +202,39 @@ final class CodeLabPhp
 
     private static function runnerToken(): string
     {
-        $token = config('code_lab.php_runner_token', '');
+        $token = self::configValue('code_lab.php_runner_token');
 
         return is_string($token) ? trim($token) : '';
+    }
+
+    /** @return mixed */
+    private static function configValue(string $key)
+    {
+        try {
+            return config($key, null);
+        } catch (\Throwable $exception) {
+            return null;
+        }
+    }
+
+    /** @return mixed */
+    private static function settingSafe(string $key, $default)
+    {
+        try {
+            return setting($key, $default);
+        } catch (\Throwable $exception) {
+            return $default;
+        }
+    }
+
+    private static function clampInt($value, int $min, int $max, int $fallback): int
+    {
+        if (!is_numeric($value)) {
+            return $fallback;
+        }
+
+        $int = (int) $value;
+
+        return $int < $min ? $min : ($int > $max ? $max : $int);
     }
 }

@@ -371,6 +371,7 @@
             setField(lessonForm, '[data-lesson-field="duration_seconds"]', lesson.duration_seconds !== null ? lesson.duration_seconds : '');
             setField(lessonForm, '[data-lesson-field="is_free"]', lesson.is_free);
             setField(lessonForm, '[data-lesson-field="is_visible"]', lesson.is_visible);
+            setField(lessonForm, '[data-lesson-field="attendance_mode"]', lesson.attendance_mode || 'none');
             setField(lessonForm, '[data-lesson-field="content"]', lesson.content || '');
             setField(lessonForm, '[data-lesson-field="content_type"]', lesson.content_type || 'text');
             clearErrors(lessonForm);

@@ -13,6 +13,7 @@ $tabs = [
     'achievements' => ['url' => url('student/achievements'), 'icon' => 'award', 'label' => 'phase14.achievements.title'],
     'courses'   => ['url' => url('student/courses'), 'icon' => 'layers', 'label' => 'student.nav.courses'],
     'assignments' => ['url' => url('student/assignments'), 'icon' => 'receipt', 'label' => 'student.nav.assignments'],
+    'attendance' => ['url' => url('student/attendance'), 'icon' => 'check', 'label' => 'student.nav.attendance'],
     'quizzes'   => ['url' => url('student/quizzes'), 'icon' => 'target', 'label' => 'quizzes.student.nav'],
     'certificates' => ['url' => url('student/certificates'), 'icon' => 'award', 'label' => 'student.nav.certificates'],
     'orders'    => ['url' => url('student/orders'), 'icon' => 'credit-card', 'label' => 'student.nav.orders'],

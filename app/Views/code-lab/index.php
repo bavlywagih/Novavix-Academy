@@ -15,6 +15,23 @@ declare(strict_types=1);
  * @var array<string, mixed> $summary
  */
 
+$assignmentContext = $assignmentContext ?? null;
+$isAssignmentMode = is_array($assignmentContext);
+$assignmentItem = $isAssignmentMode ? ($assignmentContext['assignment'] ?? []) : [];
+$assignmentTasks = $isAssignmentMode ? ($assignmentContext['tasks'] ?? []) : [];
+$assignmentTaskStates = [];
+
+if ($isAssignmentMode) {
+    foreach (($assignmentContext['task_states'] ?? []) as $taskState) {
+        $assignmentTaskStates[(int) ($taskState['id'] ?? 0)] = $taskState;
+    }
+}
+$assignmentProject = $isAssignmentMode ? ($assignmentContext['project'] ?? []) : [];
+$assignmentTaskPrefix = '';
+if ($isAssignmentMode && $assignmentTasks !== []) {
+    $assignmentTaskPrefix = 'task-' . (int) $assignmentTasks[0]['id'] . '/';
+}
+
 $sqlReason = $sqlReady ? (string) __('code_lab.support.preview_reason') : (string) __('code_lab.support.sql_reason');
 $templateLabels = [];
 foreach ($templates as $key) {
@@ -75,16 +92,40 @@ $i18n = [
     'sql_reset'             => __('code_lab.sidebar.sql_reset'),
     'confirm_sql_title'     => __('code_lab.dialogs.reset_sql_title'),
     'confirm_sql_text'      => __('code_lab.dialogs.reset_sql_confirm'),
+    'reset_preview'         => __('code_lab.toolbar.reset_preview'),
+    'export_project'        => __('code_lab.toolbar.export_zip'),
+    'export_empty'          => __('code_lab.export.empty'),
+    'task_prefix'           => __('code_lab.assignment.task_prefix'),
+    'submit_confirm_title'  => __('code_lab.assignment.submit_confirm_title'),
+    'submit_confirm_text'   => __('code_lab.assignment.submit_confirm_text'),
+    'submit'                => __('code_lab.assignment.submit'),
+    'submitting'            => __('code_lab.assignment.submitting'),
+    'submit_confirm_button' => __('code_lab.assignment.submit_confirm_button'),
+    'task_complete'         => __('code_lab.assignment.status_complete'),
+    'task_incomplete'       => __('code_lab.assignment.status_incomplete'),
+    'mobile_tools'          => __('code_lab.mobile_tools.label'),
+    'save'                  => __('code_lab.toolbar.save'),
+    'undo'                  => __('code_lab.mobile_tools.undo'),
+    'redo'                  => __('code_lab.mobile_tools.redo'),
+    'indent'                => __('code_lab.mobile_tools.indent'),
+    'tab'                   => __('code_lab.mobile_tools.tab'),
+    'preview_error'         => __('code_lab.result.error_prefix'),
+    'task_required_label'   => __('student.assignments.task_required_files'),
+    'submit_incomplete'     => __('code_lab.assignment.submit_incomplete'),
+    'submit_no_files'       => __('code_lab.assignment.errors.files_required'),
+    'submit_closed'         => __('code_lab.assignment.submit_closed'),
 ];
 ?>
-<section class="section code-lab-page" data-code-lab
+<section class="section code-lab-page<?= $isAssignmentMode ? ' is-assignment-mode' : '' ?>" data-code-lab
          data-endpoint="<?= e(url('code-lab')) ?>"
          data-languages="<?= e(json_encode($languages, JSON_UNESCAPED_UNICODE)) ?>"
          data-templates="<?= e(json_encode($templateLabels, JSON_UNESCAPED_UNICODE)) ?>"
          data-i18n="<?= e(json_encode($i18n, JSON_UNESCAPED_UNICODE)) ?>"
          data-installed="<?= $installed ? '1' : '0' ?>"
          data-sql-ready="<?= $sqlReady ? '1' : '0' ?>"
-         data-php-ready="<?= !empty($phpReady) ? '1' : '0' ?>">
+         data-php-ready="<?= !empty($phpReady) ? '1' : '0' ?>"
+         data-assignment-mode="<?= $isAssignmentMode ? '1' : '0' ?>"
+         data-assignment-id="<?= $isAssignmentMode ? (int) ($assignmentItem['id'] ?? 0) : 0 ?>">
     <div class="nv-container code-lab-container">
         <header class="code-lab-head">
             <div class="code-lab-head-copy">
@@ -123,6 +164,108 @@ $i18n = [
                 </button>
             </div>
             <aside class="code-lab-sidebar" aria-label="<?= e(__('code_lab.sidebar.label')) ?>">
+                <?php if ($isAssignmentMode): ?>
+                    <?php
+                    $assignmentStatus = (string) ($assignmentItem['workflow_status'] ?? 'not_started');
+                    $canSubmitAssignment = (bool) ($assignmentItem['can_submit'] ?? false);
+                    $assignmentScore = $assignmentItem['max_score'] ?? 0;
+                    $assignmentDue = !empty($assignmentItem['due_at']) ? (string) $assignmentItem['due_at'] : '';
+                    $assignmentInstructions = (string) ($assignmentItem['instructions_html'] ?? '');
+                    $assignmentDescription = (string) ($assignmentItem['description_ar'] ?? '');
+                    $assignmentAttachments = is_array($assignmentItem['attachments'] ?? null) ? $assignmentItem['attachments'] : [];
+                    ?>
+                    <div class="code-lab-assignment" data-lab-assignment>
+                        <div class="code-lab-assignment-head">
+                            <a class="code-lab-assignment-back" href="<?= e(url('student/assignments')) ?>">
+                                <?= icon('arrow-left') ?>
+                                <span><?= e(__('code_lab.assignment.back')) ?></span>
+                            </a>
+                            <span class="code-lab-assignment-badge is-<?= e($assignmentStatus) ?>">
+                                <?= e(__('student.assignments.statuses.' . $assignmentStatus)) ?>
+                            </span>
+                        </div>
+                        <h2 class="code-lab-assignment-title"><?= e((string) ($assignmentItem['title_ar'] ?? '')) ?></h2>
+                        <dl class="code-lab-assignment-meta">
+                            <div>
+                                <dt><?= e(__('student.assignments.course_label')) ?></dt>
+                                <dd><?= e((string) ($assignmentItem['course_title_ar'] ?? '')) ?></dd>
+                            </div>
+                            <div>
+                                <dt><?= e(__('student.assignments.lesson_label')) ?></dt>
+                                <dd><?= e((string) ($assignmentItem['lesson_title_ar'] ?? '') ?: (string) __('student.assignments.no_lesson')) ?></dd>
+                            </div>
+                            <?php if ($assignmentDue !== ''): ?>
+                                <div>
+                                    <dt><?= e(__('code_lab.assignment.deadline')) ?></dt>
+                                    <dd dir="ltr"><?= e(date('d/m/Y H:i', (int) strtotime($assignmentDue))) ?></dd>
+                                </div>
+                            <?php endif; ?>
+                            <div>
+                                <dt><?= e(__('code_lab.assignment.max_score')) ?></dt>
+                                <dd><?= e(rtrim(rtrim(number_format((float) $assignmentScore, 2, '.', ''), '0'), '.')) ?></dd>
+                            </div>
+                        </dl>
+                        <?php if ($assignmentInstructions !== ''): ?>
+                            <details class="code-lab-assignment-details" open>
+                                <summary><?= e(__('student.assignments.instructions')) ?></summary>
+                                <div class="assignment-rich"><?= $assignmentInstructions ?></div>
+                            </details>
+                        <?php endif; ?>
+                        <?php if ($assignmentDescription !== ''): ?>
+                            <details class="code-lab-assignment-details">
+                                <summary><?= e(__('student.assignments.required_description')) ?></summary>
+                                <p><?= nl2br(e($assignmentDescription)) ?></p>
+                            </details>
+                        <?php endif; ?>
+                        <?php if ($assignmentAttachments !== []): ?>
+                            <div class="code-lab-assignment-files">
+                                <h3><?= e(__('code_lab.assignment.supporting_files')) ?></h3>
+                                <ul>
+                                    <?php foreach ($assignmentAttachments as $attachment): ?>
+                                        <li>
+                                            <a href="<?= e((string) ($attachment['url'] ?? '#')) ?>" target="_blank" rel="noopener">
+                                                <?= e((string) ($attachment['name'] ?? '')) ?>
+                                            </a>
+                                        </li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            </div>
+                        <?php endif; ?>
+                        <?php if ($assignmentTasks !== []): ?>
+                            <div class="code-lab-assignment-tasks">
+                                <h3><?= e(__('student.assignments.tasks_title')) ?> (<?= count($assignmentTasks) ?>)</h3>
+                                <ol class="code-lab-task-list">
+                                    <?php foreach ($assignmentTasks as $taskIndex => $task): ?>
+                                        <?php $taskState = $assignmentTaskStates[(int) $task['id']] ?? ['complete' => false]; ?>
+                                        <li>
+                                            <button type="button" class="code-lab-task-btn<?= $taskIndex === 0 ? ' is-active' : '' ?>"
+                                                    data-action="select-task" data-task-id="<?= (int) $task['id'] ?>">
+                                                <span class="code-lab-task-num"><?= $taskIndex + 1 ?></span>
+                                                <span class="code-lab-task-name"><?= e((string) $task['title_ar']) ?></span>
+                                                <span class="code-lab-task-state<?= !empty($taskState['complete']) ? ' is-complete' : '' ?>"
+                                                      data-task-state="<?= (int) $task['id'] ?>">
+                                                    <?= e(!empty($taskState['complete']) ? __('code_lab.assignment.status_complete') : __('code_lab.assignment.status_incomplete')) ?>
+                                                </span>
+                                            </button>
+                                        </li>
+                                    <?php endforeach; ?>
+                                </ol>
+                            </div>
+                        <?php endif; ?>
+                        <div class="code-lab-assignment-submit">
+                            <button type="button" class="btn btn-nv btn-sm" data-action="submit-assignment"
+                                    <?= $canSubmitAssignment ? '' : ' disabled' ?>>
+                                <?= icon('check', 'btn-icon') ?>
+                                <span data-submit-label><?= e(__('code_lab.assignment.submit')) ?></span>
+                            </button>
+                            <p class="code-lab-assignment-hint" data-submit-hint>
+                                <?= e($canSubmitAssignment ? __('code_lab.assignment.submit_hint') : __('code_lab.assignment.submit_closed')) ?>
+                            </p>
+                        </div>
+                    </div>
+                    <script type="application/json" data-lab-assignment-data><?= json_encode($assignmentContext, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+                <?php endif; ?>
+                <?php if (!$isAssignmentMode): ?>
                 <div class="code-lab-side-group">
                     <div class="code-lab-side-head">
                         <h2><?= e(__('code_lab.sidebar.projects')) ?></h2>
@@ -161,6 +304,7 @@ $i18n = [
                         <?= e(__('code_lab.sidebar.no_projects')) ?>
                     </p>
                 </div>
+                <?php endif; ?>
 
                 <div class="code-lab-side-group code-lab-files-group" data-lab-files-group hidden>
                     <div class="code-lab-side-head">
@@ -213,6 +357,9 @@ $i18n = [
                         <button type="button" class="btn btn-ghost btn-sm" data-action="copy" disabled>
                             <?= e(__('code_lab.toolbar.copy')) ?>
                         </button>
+                        <button type="button" class="btn btn-ghost btn-sm code-lab-export-btn" data-action="export-project" disabled>
+                            <?= e(__('code_lab.toolbar.export_zip')) ?>
+                        </button>
                         <button type="button" class="btn btn-ghost btn-sm code-lab-collapse-btn" data-action="toggle-editor"
                                 aria-pressed="false">
                             <span data-label-hide><?= e(__('code_lab.toolbar.hide_editor')) ?></span>
@@ -231,6 +378,51 @@ $i18n = [
                     <div class="code-lab-editor-empty" data-lab-editor-empty>
                         <?= icon('code') ?>
                         <p><?= e(__('code_lab.editor.empty')) ?></p>
+                    </div>
+                </div>
+
+                <?php if ($isAssignmentMode && $assignmentTasks !== []): ?>
+                    <?php $firstTask = $assignmentTasks[0]; $firstTaskState = $assignmentTaskStates[(int) $firstTask['id']] ?? ['complete' => false, 'missing_files' => []]; ?>
+                    <section class="code-lab-task-detail" data-lab-task-detail>
+                        <div class="code-lab-task-detail-head">
+                            <h3 data-task-detail-title><?= e((string) $firstTask['title_ar']) ?></h3>
+                            <span class="code-lab-task-detail-state" data-task-detail-state>
+                                <?= e(!empty($firstTaskState['complete']) ? __('code_lab.assignment.status_complete') : __('code_lab.assignment.status_incomplete')) ?>
+                            </span>
+                        </div>
+                        <?php if (!empty($firstTask['description_html'])): ?>
+                            <div class="assignment-rich" data-task-detail-description><?= (string) $firstTask['description_html'] ?></div>
+                        <?php else: ?>
+                            <div class="assignment-rich" data-task-detail-description hidden></div>
+                        <?php endif; ?>
+                        <?php if (!empty($firstTask['notes_html'])): ?>
+                            <div class="code-lab-task-notes assignment-rich" data-task-detail-notes><?= (string) $firstTask['notes_html'] ?></div>
+                        <?php else: ?>
+                            <div class="code-lab-task-notes assignment-rich" data-task-detail-notes hidden></div>
+                        <?php endif; ?>
+                        <p class="code-lab-task-required" data-task-detail-required>
+                            <?php if (!empty($firstTask['required_list'])): ?>
+                                <?= e(__('student.assignments.task_required_files')) ?>:
+                                <code dir="ltr"><?= e(implode(', ', (array) $firstTask['required_list'])) ?></code>
+                            <?php endif; ?>
+                        </p>
+                    </section>
+                <?php endif; ?>
+
+                <?php
+                $symbolButtons = ['{', '}', '(', ')', '[', ']', ';', ':', "'", '"', '<', '>', '/', '=', '+', '-', '_', '.', ',', '!', '&', '#'];
+                ?>
+                <div class="code-lab-symbols" data-lab-symbols role="toolbar" aria-label="<?= e(__('code_lab.mobile_tools.label')) ?>">
+                    <div class="code-lab-symbols-scroll">
+                        <button type="button" class="code-lab-symbol-btn is-action" data-symbol-action="tab"><?= e(__('code_lab.mobile_tools.tab')) ?></button>
+                        <button type="button" class="code-lab-symbol-btn is-action" data-symbol-action="indent"><?= e(__('code_lab.mobile_tools.indent')) ?></button>
+                        <button type="button" class="code-lab-symbol-btn is-action" data-symbol-action="undo"><?= e(__('code_lab.mobile_tools.undo')) ?></button>
+                        <button type="button" class="code-lab-symbol-btn is-action" data-symbol-action="redo"><?= e(__('code_lab.mobile_tools.redo')) ?></button>
+                        <button type="button" class="code-lab-symbol-btn is-action is-run" data-symbol-action="run"><?= e(__('code_lab.toolbar.run')) ?></button>
+                        <button type="button" class="code-lab-symbol-btn is-action" data-symbol-action="save"><?= e(__('code_lab.toolbar.save')) ?></button>
+                        <?php foreach ($symbolButtons as $symbol): ?>
+                            <button type="button" class="code-lab-symbol-btn" data-symbol="<?= e($symbol) ?>" dir="ltr"><?= e($symbol) ?></button>
+                        <?php endforeach; ?>
                     </div>
                 </div>
             </section>
@@ -256,6 +448,9 @@ $i18n = [
                                 <?= icon('keyboard') ?>
                             </button>
                         </div>
+                        <button type="button" class="btn btn-ghost btn-sm" data-action="reset-preview" title="<?= e(__('code_lab.toolbar.reset_preview')) ?>">
+                            <?= e(__('code_lab.toolbar.reset_preview')) ?>
+                        </button>
                         <button type="button" class="btn btn-ghost btn-sm code-lab-collapse-btn" data-action="toggle-result"
                                 aria-pressed="false">
                             <span data-label-hide><?= e(__('code_lab.toolbar.hide_result')) ?></span>
@@ -386,7 +581,7 @@ $i18n = [
             <p class="code-lab-dialog-lead" data-confirm-message></p>
             <div class="code-lab-dialog-actions">
                 <button type="button" class="btn btn-ghost btn-sm" data-dialog-cancel><?= e(__('code_lab.dialogs.cancel')) ?></button>
-                <button type="submit" class="btn btn-danger btn-sm"><?= e(__('code_lab.dialogs.delete')) ?></button>
+                <button type="submit" class="btn btn-danger btn-sm" data-confirm-button><?= e(__('code_lab.dialogs.delete')) ?></button>
             </div>
         </form>
     </dialog>

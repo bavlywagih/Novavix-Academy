@@ -11,6 +11,7 @@ use App\Core\View;
 use App\Services\AdminCourses;
 use App\Services\Auth;
 use App\Services\PathCatalog;
+use App\Services\PathStages;
 use App\Services\Seo;
 use App\Services\StudentLearning;
 use Throwable;
@@ -124,16 +125,191 @@ final class PathsController extends Controller
             ]),
         ];
 
+        $stageData = $this->buildStages($courses, (int) $path['id']);
+        if ($stageData['progress'] !== null && $owned['owned_count'] > 0) {
+            $owned['start_label'] = (string) __('paths.stages.continue');
+        }
+
         return $this->publicResponse($this->view('paths.show', [
             'seo'            => $seo,
             'path'           => $path,
             'courses'        => $courses,
+            'stages'         => $stageData['stages'],
+            'stageProgress'  => $stageData['progress'],
             'startUrl'       => $owned['start_url'],
             'startLabel'     => $owned['start_label'],
             'ownedCount'     => $owned['owned_count'],
             'completedCount' => $owned['completed_count'],
             'bodyClass'      => 'page-path-detail',
         ]));
+    }
+
+    /**
+     * Builds the staged journey (stations) with real progress derived from
+     * the signed-in student's actual course completion, never from client
+     * supplied state. A stage is completed only when it has at least one
+     * published course and every linked course is completed.
+     *
+     * @param array<int, array<string, mixed>> $courses decorated path courses
+     * @return array{stages: array<int, array<string, mixed>>, progress: array<string, mixed>|null}
+     */
+    private function buildStages(array $courses, int $pathId): array
+    {
+        try {
+            $stages = PathStages::publicStages($pathId);
+        } catch (Throwable $exception) {
+            Logger::error('paths.stages_failed', ['path_id' => $pathId, 'message' => $exception->getMessage()]);
+            $stages = [];
+        }
+
+        if ($stages === []) {
+            return ['stages' => [], 'progress' => null];
+        }
+
+        $byId = [];
+        foreach ($courses as $course) {
+            $byId[(int) $course['id']] = $course;
+        }
+
+        $out = [];
+        $completedStages = 0;
+        $currentIndex = -1;
+        $acquiredSkills = [];
+        $totalStageCourses = 0;
+        $completedStageCourses = 0;
+
+        foreach ($stages as $index => $stage) {
+            $stageCourses = [];
+            $stageCompleted = 0;
+            $stageOwned = 0;
+            $stageInProgress = false;
+
+            foreach ((array) ($stage['courses'] ?? []) as $sc) {
+                $id = (int) $sc['id'];
+                $card = $byId[$id] ?? [
+                    'id'                => $id,
+                    'title'             => (string) ($sc['title'] ?? ''),
+                    'summary'           => (string) ($sc['summary'] ?? ''),
+                    'url'               => (string) ($sc['url'] ?? url('courses')),
+                    'cover_url'         => (string) ($sc['cover_url'] ?? ''),
+                    'level_label'       => (string) ($sc['level_label'] ?? ''),
+                    'is_free'           => !empty($sc['is_free']),
+                    'price_display'     => '',
+                    'lessons_label'     => '',
+                    'total_time'        => '',
+                    'owned'             => false,
+                    'learning_status'   => StudentLearning::LEARNING_NOT_STARTED,
+                    'status_label'      => (string) __('student.status.not_started'),
+                    'percent'           => 0,
+                    'completed_lessons' => 0,
+                    'total_lessons'     => 0,
+                    'continue_url'      => (string) ($sc['url'] ?? url('courses')),
+                    'continue_label'    => (string) __('paths.open_course'),
+                ];
+                $stageCourses[] = $card;
+                if (!empty($card['owned'])) {
+                    $stageOwned++;
+                    if ((string) $card['learning_status'] === StudentLearning::LEARNING_COMPLETED) {
+                        $stageCompleted++;
+                    } elseif ((int) ($card['percent'] ?? 0) > 0
+                        || (string) $card['learning_status'] === StudentLearning::LEARNING_IN_PROGRESS
+                    ) {
+                        $stageInProgress = true;
+                    }
+                }
+            }
+
+            $total = count($stageCourses);
+            $isCompleted = $total > 0 && $stageCompleted === $total;
+            $percent = $total > 0 ? (int) round(($stageCompleted / $total) * 100) : 0;
+
+            if ($isCompleted) {
+                $completedStages++;
+                foreach ((array) $stage['target_skills'] as $skill) {
+                    if (!in_array($skill, $acquiredSkills, true)) {
+                        $acquiredSkills[] = $skill;
+                    }
+                }
+            } elseif ($currentIndex < 0) {
+                $currentIndex = $index;
+            }
+
+            $totalStageCourses += $total;
+            $completedStageCourses += $stageCompleted;
+
+            $out[$index] = $stage;
+            $out[$index]['courses'] = $stageCourses;
+            $out[$index]['total_courses'] = $total;
+            $out[$index]['completed_courses'] = $stageCompleted;
+            $out[$index]['owned_courses'] = $stageOwned;
+            $out[$index]['in_progress'] = $stageInProgress;
+            $out[$index]['percent'] = $percent;
+            $out[$index]['is_completed'] = $isCompleted;
+            $out[$index]['status'] = 'upcoming';
+        }
+
+        $totalStages = count($out);
+        $nextIndex = null;
+        for ($i = $currentIndex + 1; $i < $totalStages; $i++) {
+            $nextIndex = $i;
+            break;
+        }
+
+        foreach ($out as $index => &$stage) {
+            if (!empty($stage['is_completed'])) {
+                $stage['status'] = 'completed';
+            } elseif ($index === $currentIndex) {
+                $stage['status'] = 'current';
+            } else {
+                $stage['status'] = 'upcoming';
+            }
+            $stage['is_next'] = $index === $nextIndex;
+            $stage['blocked'] = !empty($stage['prerequisites'])
+                && $index > 0
+                && empty($out[$index - 1]['is_completed'])
+                && empty($stage['is_completed']);
+        }
+        unset($stage);
+
+        $allCompleted = true;
+        foreach ($courses as $course) {
+            if (empty($course['owned'])
+                || (string) $course['learning_status'] !== StudentLearning::LEARNING_COMPLETED
+            ) {
+                $allCompleted = false;
+                break;
+            }
+        }
+
+        $completedFromCourseList = 0;
+        $totalCourseList = count($courses);
+        foreach ($courses as $course) {
+            if (!empty($course['owned'])
+                && (string) $course['learning_status'] === StudentLearning::LEARNING_COMPLETED
+            ) {
+                $completedFromCourseList++;
+            }
+        }
+
+        $overallPercent = $totalCourseList > 0
+            ? (int) floor(($completedFromCourseList / $totalCourseList) * 100)
+            : 0;
+
+        $progress = [
+            'has_stages'        => true,
+            'stages_count'      => $totalStages,
+            'completed_stages'  => $completedStages,
+            'percent'           => $overallPercent,
+            'completed_courses' => $completedFromCourseList,
+            'total_courses'     => $totalCourseList,
+            'remaining_courses' => max(0, $totalCourseList - $completedFromCourseList),
+            'current_title'     => $currentIndex >= 0 ? (string) $out[$currentIndex]['title'] : '',
+            'next_title'        => $nextIndex !== null ? (string) $out[$nextIndex]['title'] : '',
+            'skills'            => $acquiredSkills,
+            'all_completed'     => $allCompleted,
+        ];
+
+        return ['stages' => $out, 'progress' => $progress];
     }
 
     /**

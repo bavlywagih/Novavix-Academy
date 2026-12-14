@@ -7,6 +7,8 @@ namespace App\Controllers;
 use App\Core\Logger;
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\AssignmentPhase27;
+use App\Services\Assignments;
 use App\Services\Auth;
 use App\Services\CodeLab;
 use App\Services\CodeLabSql;
@@ -34,6 +36,7 @@ final class CodeLabController extends Controller
         'file_too_large'      => 413,
         'project_too_large'   => 413,
         'not_found'           => 404,
+        'assignment_project'  => 422,
         'rate_limited'        => 429,
         'table_limit'         => 422,
         'too_many_rows'       => 422,
@@ -83,6 +86,442 @@ final class CodeLabController extends Controller
             ],
             'summary'    => CodeLab::summary((int) $user['id']),
         ]);
+    }
+
+    /**
+     * Assignment Mode: the workspace is scoped to one assignment's linked
+     * project so the student can solve tasks, keep unsaved work when switching
+     * tasks and submit an immutable snapshot.
+     */
+    public function assignment(array $params): Response
+    {
+        $user = $this->user();
+
+        if ($user === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $assignmentId = $this->positiveId($params['id'] ?? null);
+
+        if ($assignmentId === null) {
+            return $this->redirect(url('student/assignments'));
+        }
+
+        $context = $this->buildAssignmentContext((int) $user['id'], $assignmentId);
+
+        if (($context['ok'] ?? false) !== true) {
+            flash_set('error', 'code_lab.assignment.unavailable');
+
+            return $this->redirect(url('student/assignments'));
+        }
+
+        return $this->privateView('code-lab.index', [
+            'seo'               => $this->seo(__('code_lab.assignment.page_title'), __('code_lab.assignment.lead')),
+            'bodyClass'         => 'page-code-lab page-code-lab-assignment',
+            'installed'         => CodeLab::isInstalled(),
+            'projects'          => [],
+            'languages'         => self::languageStatuses(),
+            'templates'         => array_keys(CodeLab::templates()),
+            'sqlReady'          => CodeLabSql::isAvailable(),
+            'phpReady'          => CodeLabPhp::isAvailable(),
+            'limits'            => [
+                'projects'      => CodeLab::MAX_PROJECTS,
+                'files'         => CodeLab::MAX_FILES,
+                'fileBytes'     => CodeLab::MAX_FILE_BYTES,
+                'projectBytes'  => CodeLab::MAX_PROJECT_BYTES,
+                'sqlRows'       => CodeLabSql::MAX_ROWS,
+                'sqlTables'     => CodeLabSql::MAX_TABLES,
+                'sqlQueryBytes' => CodeLabSql::MAX_QUERY_BYTES,
+            ],
+            'summary'           => CodeLab::summary((int) $user['id']),
+            'assignmentContext' => $context['context'],
+        ]);
+    }
+
+    public function submitAssignment(array $params): Response
+    {
+        $user = $this->user();
+
+        if ($user === null) {
+            return $this->jsonError('guest', __('code_lab.errors.guest'), 401);
+        }
+
+        $assignmentId = $this->positiveId($params['id'] ?? null);
+
+        if ($assignmentId === null) {
+            return $this->jsonError('not_found', __('code_lab.errors.not_found'), 404);
+        }
+
+        if (!$this->limit('code-lab-assignment-submit', (int) $user['id'], 20, 60, 10)) {
+            return $this->jsonError('rate_limited', __('code_lab.errors.rate_limited'), 429);
+        }
+
+        $projectId = $this->positiveId(Request::post('project_id', null));
+
+        if ($projectId === null) {
+            $context = $this->buildAssignmentContext((int) $user['id'], $assignmentId);
+
+            if (($context['ok'] ?? false) === true) {
+                $projectId = (int) $context['context']['project']['id'];
+            }
+        }
+
+        if ($projectId === null) {
+            return $this->jsonError('not_found', __('code_lab.errors.not_found'), 404);
+        }
+
+        $result = AssignmentPhase27::submitFromCodeLab((int) $user['id'], $assignmentId, $projectId);
+
+        if (($result['ok'] ?? false) !== true) {
+            $reason = (string) ($result['reason'] ?? 'server');
+
+            if ($reason === 'validation') {
+                $errors = is_array($result['errors'] ?? null) ? $result['errors'] : [];
+                $first = (string) ($errors['files'] ?? (array_values($errors)[0] ?? 'files_required'));
+
+                return $this->json([
+                    'ok'    => false,
+                    'error' => [
+                        'code'    => 'validation',
+                        'message' => $this->submissionErrorMessage($first),
+                        'detail'  => $first,
+                    ],
+                ], 422);
+            }
+
+            if ($reason === 'forbidden') {
+                return $this->jsonError('forbidden', __('code_lab.assignment.errors.forbidden'), 403);
+            }
+
+            if ($reason === 'not_found') {
+                return $this->jsonError('not_found', __('code_lab.errors.not_found'), 404);
+            }
+
+            if ($reason === 'unavailable') {
+                return $this->jsonError('unavailable', __('code_lab.errors.unavailable'), 503);
+            }
+
+            Logger::error('code_lab.assignment_submit_failed', ['user_id' => (int) $user['id'], 'reason' => $reason]);
+
+            return $this->jsonError('server', __('code_lab.errors.server'), 500);
+        }
+
+        $fresh = $this->buildAssignmentContext((int) $user['id'], $assignmentId);
+
+        return $this->json([
+            'ok'   => true,
+            'data' => [
+                'result'  => $result,
+                'context' => ($fresh['ok'] ?? false) === true ? $fresh['context'] : null,
+                'message' => __('code_lab.assignment.submit_success', ['attempt' => (string) $result['attempt_no']]),
+            ],
+        ]);
+    }
+
+    /**
+     * Download the full project as a real ZIP archive. Students can only
+     * export their own project; nothing internal or from other users is added.
+     */
+    public function exportProject(array $params): Response
+    {
+        $user = $this->user();
+
+        if ($user === null) {
+            return $this->redirect(url('login'));
+        }
+
+        $projectId = $this->positiveId($params['id'] ?? null);
+
+        if ($projectId === null) {
+            return $this->jsonError('not_found', __('code_lab.errors.not_found'), 404);
+        }
+
+        if (!$this->limit('code-lab-export', (int) $user['id'], 30, 90, 10)) {
+            return $this->jsonError('rate_limited', __('code_lab.errors.rate_limited'), 429);
+        }
+
+        $project = CodeLab::projectFor((int) $user['id'], $projectId, true);
+
+        if ($project === null) {
+            return $this->jsonError('not_found', __('code_lab.errors.not_found'), 404);
+        }
+
+        if (!class_exists('ZipArchive')) {
+            return $this->jsonError('export_unavailable', __('code_lab.export.unavailable'), 503);
+        }
+
+        $temp = tempnam(sys_get_temp_dir(), 'nvlab');
+
+        if ($temp === false) {
+            return $this->jsonError('export_failed', __('code_lab.export.failed'), 500);
+        }
+
+        @unlink($temp);
+        $zipPath = $temp . '.zip';
+        $zip = new \ZipArchive();
+
+        if ($zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            return $this->jsonError('export_failed', __('code_lab.export.failed'), 500);
+        }
+
+        $paths = [];
+        $taskFolders = [];
+
+        foreach ($project['files'] as $file) {
+            $path = ltrim(str_replace('\\', '/', (string) $file['path']), '/');
+
+            if ($path === '' || str_contains($path, '..')) {
+                continue;
+            }
+
+            $zip->addFromString($path, (string) ($file['content'] ?? ''));
+            $paths[$path] = true;
+
+            if (preg_match('#^task-([1-9][0-9]*)/#', $path, $match) === 1) {
+                $taskFolders[(int) $match[1]] = true;
+            }
+        }
+
+        if ($paths === []) {
+            $zip->close();
+            @unlink($zipPath);
+
+            return $this->jsonError('empty', __('code_lab.export.empty'), 422);
+        }
+
+        $assignmentsFilter = CodeLab::hasAssignmentColumn() && !empty($project['assignment_id']);
+
+        if ($assignmentsFilter) {
+            $readmeName = isset($paths['README.md']) ? 'README-NOVAVIX.md' : 'README.md';
+            $lines = [];
+            $lines[] = '# ' . (string) $project['name'];
+            $lines[] = '';
+            $lines[] = 'هذا المشروع صادر من Code Lab في Novavix Academy.';
+            $lines[] = '';
+
+            if ($taskFolders !== []) {
+                $lines[] = '## تنظيم المهام';
+                $lines[] = 'كل مهمة داخل مجلد مستقل بالشكل task-<رقم المهمة>/، ويحتوي كل مجلد على ملفات حل المهمة.';
+                $lines[] = '';
+
+                foreach (array_keys($taskFolders) as $taskId) {
+                    $lines[] = '- `task-' . $taskId . '/`';
+                }
+
+                $lines[] = '';
+            }
+
+            $lines[] = '## الملفات';
+            $lines[] = '';
+
+            foreach (array_keys($paths) as $path) {
+                $lines[] = '- `' . $path . '`';
+            }
+
+            $zip->addFromString($readmeName, implode("\n", $lines) . "\n");
+        }
+
+        if (!$zip->close()) {
+            @unlink($zipPath);
+
+            return $this->jsonError('export_failed', __('code_lab.export.failed'), 500);
+        }
+
+        if (!is_file($zipPath) || (int) filesize($zipPath) <= 0) {
+            @unlink($zipPath);
+
+            return $this->jsonError('export_failed', __('code_lab.export.failed'), 500);
+        }
+
+        $baseName = trim((string) preg_replace('/[\x00-\x1F\x7F"\\\\\/]+/u', ' ', (string) $project['name']));
+        $baseName = trim((string) preg_replace('/\s+/u', '-', $baseName));
+
+        if ($baseName === '') {
+            $baseName = 'novavix-project-' . $projectId;
+        }
+
+        $baseName = function_exists('mb_substr') ? mb_substr($baseName, 0, 60) : substr($baseName, 0, 60);
+        $fileName = $baseName . '.zip';
+        $fallback = 'novavix-project-' . $projectId . '.zip';
+
+        register_shutdown_function(static function () use ($zipPath): void {
+            if (is_file($zipPath)) {
+                @unlink($zipPath);
+            }
+        });
+
+        Logger::info('code_lab.project_exported', [
+            'user_id'    => (int) $user['id'],
+            'project_id' => $projectId,
+            'files'      => count($paths),
+        ]);
+
+        return Response::file($zipPath, 'application/zip', 200, [
+            'Content-Disposition' => 'attachment; filename="' . $fallback . '"; filename*=UTF-8\'\'' . rawurlencode($fileName),
+            'Cache-Control'       => 'no-store, private',
+            'X-Content-Type-Options' => 'nosniff',
+            'X-Robots-Tag'        => 'noindex, nofollow',
+        ]);
+    }
+
+    /**
+     * @return array{ok: bool, reason?: string, context?: array<string, mixed>}
+     */
+    private function buildAssignmentContext(int $userId, int $assignmentId): array
+    {
+        if (!AssignmentPhase27::supports() || !Assignments::available()) {
+            return ['ok' => false, 'reason' => 'unavailable'];
+        }
+
+        $ensure = AssignmentPhase27::ensureAssignmentProject($userId, $assignmentId);
+
+        if (($ensure['ok'] ?? false) !== true) {
+            return ['ok' => false, 'reason' => (string) ($ensure['reason'] ?? 'forbidden')];
+        }
+
+        $rawAssignment = is_array($ensure['assignment'] ?? null) ? $ensure['assignment'] : [];
+        $courseId = (int) ($rawAssignment['course_id'] ?? 0);
+
+        if ($courseId <= 0) {
+            return ['ok' => false, 'reason' => 'not_found'];
+        }
+
+        $courseData = Assignments::forCourseStudent($userId, $courseId);
+        $item = null;
+
+        foreach (($courseData['items'] ?? []) as $candidate) {
+            if ((int) ($candidate['id'] ?? 0) === $assignmentId) {
+                $item = $candidate;
+                break;
+            }
+        }
+
+        if ($item === null) {
+            return ['ok' => false, 'reason' => 'forbidden'];
+        }
+
+        if ((int) ($item['allow_code_lab'] ?? 0) !== 1) {
+            return ['ok' => false, 'reason' => 'code_lab_disabled'];
+        }
+
+        $project = CodeLab::projectFor($userId, (int) $ensure['project_id'], true);
+
+        if ($project === null) {
+            return ['ok' => false, 'reason' => 'unavailable'];
+        }
+
+        $tasks = is_array($ensure['tasks'] ?? null) ? $ensure['tasks'] : [];
+        $taskFolderMap = [];
+
+        foreach ($tasks as $task) {
+            $taskFolderMap['task-' . (int) $task['id'] . '/'] = (int) $task['id'];
+        }
+
+        $taskFiles = [];
+
+        foreach ($tasks as $task) {
+            $taskFiles[(int) $task['id']] = [];
+        }
+
+        foreach ($project['files'] as $file) {
+            $path = (string) $file['path'];
+
+            foreach ($taskFolderMap as $prefix => $taskId) {
+                if (strpos($path, $prefix) === 0) {
+                    $taskFiles[$taskId][] = substr($path, strlen($prefix));
+                    break;
+                }
+            }
+        }
+
+        $taskStates = [];
+
+        $item['workflow_label'] = (string) __('student.assignments.statuses.' . (string) ($item['workflow_status'] ?? 'not_started'));
+
+        foreach ($tasks as $task) {
+            $taskId = (int) $task['id'];
+            $relatives = $taskFiles[$taskId] ?? [];
+            $taskStates[] = [
+                'id'            => $taskId,
+                'complete'      => $relatives !== [] && AssignmentPhase27::requiredFilesSatisfied($task, $relatives),
+                'files_count'   => count($relatives),
+                'missing_files' => AssignmentPhase27::requiredFilesSatisfied($task, $relatives)
+                    ? []
+                    : $this->missingRequiredFiles($task, $relatives),
+            ];
+        }
+
+        return [
+            'ok'      => true,
+            'context' => [
+                'assignment' => $item,
+                'project'    => $project,
+                'tasks'      => $tasks,
+                'task_states' => $taskStates,
+                'task_prefix' => 'task-',
+                'submit_hint' => (string) __('code_lab.assignment.submit_hint'),
+                'submit_closed' => (string) __('code_lab.assignment.submit_closed'),
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $task
+     * @param array<int, string> $relativePaths
+     * @return array<int, string>
+     */
+    private function missingRequiredFiles(array $task, array $relativePaths): array
+    {
+        $tokens = AssignmentPhase27::requiredFileTokens((string) ($task['required_files'] ?? ''));
+        $exact = [];
+        $base = [];
+
+        foreach ($relativePaths as $path) {
+            $norm = ltrim(str_replace('\\', '/', (string) $path), '/');
+            $exact[$norm] = true;
+            $base[strtolower(basename($norm))] = true;
+        }
+
+        $missing = [];
+
+        foreach ($tokens as $token) {
+            $norm = ltrim(str_replace('\\', '/', $token), '/');
+
+            if (!isset($exact[$norm]) && !isset($base[strtolower(basename($norm))])) {
+                $missing[] = $token;
+            }
+        }
+
+        return $missing;
+    }
+
+    private function submissionErrorMessage(string $code): string
+    {
+        $map = [
+            'required'             => 'files_required',
+            'too_many'             => 'too_many_files',
+            'too_large'            => 'too_large',
+            'method_not_allowed'   => 'method_not_allowed',
+            'closed'               => 'closed',
+            'too_many_attempts'    => 'too_many_attempts',
+            'resubmission_closed'  => 'resubmission_closed',
+        ];
+
+        if (isset($map[$code])) {
+            return (string) __('code_lab.assignment.errors.' . $map[$code]);
+        }
+
+        if (strpos($code, 'task_empty:') === 0) {
+            return (string) __('code_lab.assignment.errors.task_empty');
+        }
+
+        if (strpos($code, 'missing_required:') === 0) {
+            return (string) __('code_lab.assignment.errors.missing_required', [
+                'files' => '',
+            ]);
+        }
+
+        return (string) __('code_lab.assignment.errors.generic');
     }
 
     public function data(array $params): Response
@@ -517,38 +956,55 @@ final class CodeLabController extends Controller
             . '<body>' . "\n"
             . '<script>' . "\n"
             . '(function () {' . "\n"
-            . '  function send(type, payload) {' . "\n"
-            . '    try { parent.postMessage(Object.assign({ type: type }, payload || {}), "*"); } catch (e) {}' . "\n"
-            . '  }' . "\n"
-            . '  function describe(value) {' . "\n"
-            . '    try {' . "\n"
-            . '      if (typeof value === "string") { return value; }' . "\n"
-            . '      if (value instanceof Error) { return value.message; }' . "\n"
-            . '      if (value === undefined) { return "undefined"; }' . "\n"
-            . '      return JSON.stringify(value);' . "\n"
-            . '    } catch (e) { return String(value); }' . "\n"
-            . '  }' . "\n"
-            . '  ["log", "info", "warn", "error", "debug"].forEach(function (level) {' . "\n"
-            . '    var original = console[level] ? console[level].bind(console) : null;' . "\n"
-            . '    console[level] = function () {' . "\n"
-            . '      var parts = [];' . "\n"
-            . '      for (var i = 0; i < arguments.length; i++) { parts.push(describe(arguments[i])); }' . "\n"
-            . '      send("nv-lab-console", { level: level, message: parts.join(" ") });' . "\n"
-            . '      if (original) { original.apply(null, arguments); }' . "\n"
+            . '  function installBridge() {' . "\n"
+            . '    function post(type, payload) {' . "\n"
+            . '      try { parent.postMessage(Object.assign({ type: type }, payload || {}), "*"); } catch (e) {}' . "\n"
+            . '    }' . "\n"
+            . '    function describeLocal(value) {' . "\n"
+            . '      try {' . "\n"
+            . '        if (typeof value === "string") { return value; }' . "\n"
+            . '        if (value instanceof Error) { return value.message; }' . "\n"
+            . '        if (value === undefined) { return "undefined"; }' . "\n"
+            . '        return JSON.stringify(value);' . "\n"
+            . '      } catch (e) { return String(value); }' . "\n"
+            . '    }' . "\n"
+            . '    ["log", "info", "warn", "error", "debug"].forEach(function (level) {' . "\n"
+            . '      var original = console[level] ? console[level].bind(console) : null;' . "\n"
+            . '      console[level] = function () {' . "\n"
+            . '        var parts = [];' . "\n"
+            . '        for (var i = 0; i < arguments.length; i++) { parts.push(describeLocal(arguments[i])); }' . "\n"
+            . '        post("nv-lab-console", { level: level, message: parts.join(" ") });' . "\n"
+            . '        if (original) { original.apply(null, arguments); }' . "\n"
+            . '      };' . "\n"
+            . '    });' . "\n"
+            . '    window.onerror = function (message, source, line) {' . "\n"
+            . '      post("nv-lab-console", { level: "error", message: String(message) + (line ? " (line " + line + ")" : "") });' . "\n"
+            . '      return false;' . "\n"
             . '    };' . "\n"
-            . '  });' . "\n"
-            . '  window.onerror = function (message, source, line) {' . "\n"
-            . '    send("nv-lab-console", { level: "error", message: String(message) + (line ? " (line " + line + ")" : "") });' . "\n"
-            . '    return false;' . "\n"
-            . '  };' . "\n"
-            . '  window.addEventListener("unhandledrejection", function (event) {' . "\n"
-            . '    var reason = event.reason;' . "\n"
-            . '    send("nv-lab-console", { level: "error", message: reason && reason.message ? reason.message : "Unhandled promise rejection" });' . "\n"
-            . '  });' . "\n"
+            . '    window.addEventListener("unhandledrejection", function (event) {' . "\n"
+            . '      var reason = event.reason;' . "\n"
+            . '      post("nv-lab-console", { level: "error", message: reason && reason.message ? reason.message : "Unhandled promise rejection" });' . "\n"
+            . '    });' . "\n"
+            . '  }' . "\n"
+            . '  installBridge();' . "\n"
             . '  function render(html) {' . "\n"
             . '    if (typeof html !== "string" || !html) { return; }' . "\n"
+            . '    // document.open/write/close replaces the document and drops listeners, so' . "\n"
+            . '    // re-install the console/error bridge inside the newly written document' . "\n"
+            . '    // before any student script can run or throw.' . "\n"
+            . '    var tag = "<scr" + "ipt>(" + installBridge.toString() + ")();</scr" + "ipt>";' . "\n"
+            . '    var out = String(html);' . "\n"
+            . '    var head = out.match(/<head\\b[^>]*>/i);' . "\n"
+            . '    var root = out.match(/<html\\b[^>]*>/i);' . "\n"
+            . '    if (head) {' . "\n"
+            . '      out = out.replace(head[0], head[0] + tag);' . "\n"
+            . '    } else if (root) {' . "\n"
+            . '      out = out.replace(root[0], root[0] + tag);' . "\n"
+            . '    } else {' . "\n"
+            . '      out = tag + out;' . "\n"
+            . '    }' . "\n"
             . '    document.open();' . "\n"
-            . '    document.write(html);' . "\n"
+            . '    document.write(out);' . "\n"
             . '    document.close();' . "\n"
             . '  }' . "\n"
             . '  window.addEventListener("message", function (event) {' . "\n"
@@ -556,7 +1012,7 @@ final class CodeLabController extends Controller
             . '    var data = event.data || {};' . "\n"
             . '    if (data.type === "nv-lab-run") { render(data.html); }' . "\n"
             . '  });' . "\n"
-            . '  send("nv-lab-ready");' . "\n"
+            . '  try { parent.postMessage({ type: "nv-lab-ready" }, "*"); } catch (e) {}' . "\n"
             . '  var hash = window.location.hash.slice(1);' . "\n"
             . '  if (!hash) { return; }' . "\n"
             . '  var html = "";' . "\n"

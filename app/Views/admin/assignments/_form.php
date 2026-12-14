@@ -95,6 +95,43 @@ $oldOptional = array_key_exists('is_optional', $old)
         ? ((int) ($source['is_optional'] ?? 0) === 1 ? '1' : '0')
         : '0');
 $oldLesson = (string) $pick('lesson_id', '');
+$supportsPhase27 = (bool) ($supportsPhase27 ?? false);
+$oldPublishAt = (string) ($source['publish_at'] ?? '');
+$oldPublishDate = '';
+$oldPublishTime = '';
+if ($oldPublishAt !== '') {
+    $pts = strtotime($oldPublishAt);
+    if ($pts !== false) {
+        $oldPublishDate = date('d/m/Y', $pts);
+        $oldPublishTime = date('H:i', $pts);
+    }
+}
+if (array_key_exists('publish_date', $old)) { $oldPublishDate = (string) $old['publish_date']; }
+if (array_key_exists('publish_time', $old)) { $oldPublishTime = (string) $old['publish_time']; }
+$oldAllowZip = array_key_exists('allow_zip', $old)
+    ? (string) $old['allow_zip']
+    : (array_key_exists('allow_zip', $source) ? ((int) $source['allow_zip'] === 1 ? '1' : '0') : '1');
+$oldAllowCodeLab = array_key_exists('allow_code_lab', $old)
+    ? (string) $old['allow_code_lab']
+    : (array_key_exists('allow_code_lab', $source) ? ((int) $source['allow_code_lab'] === 1 ? '1' : '0') : '1');
+$initialTasks = [];
+if (array_key_exists('tasks_json', $old)) {
+    $decodedOldTasks = json_decode((string) $old['tasks_json'], true);
+    $initialTasks = is_array($decodedOldTasks) ? $decodedOldTasks : [];
+} elseif ($isEdit && isset($source['tasks']) && is_array($source['tasks'])) {
+    foreach ($source['tasks'] as $sourceTask) {
+        $initialTasks[] = [
+            'id'             => (int) ($sourceTask['id'] ?? 0),
+            'title_ar'       => (string) ($sourceTask['title_ar'] ?? ''),
+            'description_ar' => (string) ($sourceTask['description_ar'] ?? ''),
+            'required_files' => (string) ($sourceTask['required_files'] ?? ''),
+            'notes_ar'       => (string) ($sourceTask['notes_ar'] ?? ''),
+            'max_score'      => $sourceTask['max_score'] === null || $sourceTask['max_score'] === '' ? '' : (string) $sourceTask['max_score'],
+        ];
+    }
+}
+$tasksJsonValue = json_encode(array_values($initialTasks), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+if ($tasksJsonValue === false) { $tasksJsonValue = '[]'; }
 $oldMaxAttempts = (string) ($pick('max_attempts', \App\Services\Assignments::MAX_ATTEMPTS));
 $oldLatePolicy = (string) ($pick('late_policy', 'block'));
 $oldBatchSize = (int) ($pick('max_attempts', \App\Services\Assignments::MAX_ATTEMPTS));
@@ -227,7 +264,10 @@ $typeLabels = array_map(
             <label for="<?= e($formId) ?>-instructions-ar"><?= e(__('admin.assignments.form.instructions_ar')) ?></label>
             <textarea id="<?= e($formId) ?>-instructions-ar"
                       name="instructions_ar"
-                      rows="4"><?= e($val('instructions_ar', (string) ($source['instructions_ar'] ?? ''))) ?></textarea>
+                      rows="5"
+                      data-assignment-rte
+                      data-rte-placeholder="<?= e(__('admin.assignments.form.instructions_placeholder')) ?>"><?= e($val('instructions_ar', (string) ($source['instructions_ar'] ?? ''))) ?></textarea>
+            <span class="admin-create-hint"><?= e(__('admin.assignments.form.instructions_hint')) ?></span>
             <?php if (isset($errors['instructions_ar'])): ?>
                 <span class="field-error" role="alert"><?= e($errors['instructions_ar']) ?></span>
             <?php endif; ?>
@@ -250,8 +290,35 @@ $typeLabels = array_map(
     <fieldset class="assign-fieldset" data-deadline-editor>
         <legend><?= e(__('admin.assignments.form.section_deadline')) ?></legend>
         <div class="admin-create-grid">
-            <div class="field-nv">
-                <label for="<?= e($formId) ?>-preset"><?= e(__('admin.assignments.form.deadline_preset')) ?></label>
+        <?php if ($supportsPhase27): ?>
+            <div class="admin-create-grid">
+                <div class="field-nv">
+                    <label for="<?= e($formId) ?>-publish-date"><?= e(__('admin.assignments.form.publish_date')) ?></label>
+                    <input type="text"
+                           id="<?= e($formId) ?>-publish-date"
+                           name="publish_date"
+                           dir="ltr"
+                           inputmode="numeric"
+                           placeholder="dd/mm/yyyy"
+                           maxlength="10"
+                           value="<?= e($oldPublishDate) ?>">
+                </div>
+                <div class="field-nv">
+                    <label for="<?= e($formId) ?>-publish-time"><?= e(__('admin.assignments.form.publish_time')) ?></label>
+                    <input type="time"
+                           id="<?= e($formId) ?>-publish-time"
+                           name="publish_time"
+                           dir="ltr"
+                           value="<?= e($oldPublishTime) ?>">
+                    <span class="admin-create-hint"><?= e(__('admin.assignments.form.publish_hint')) ?></span>
+                    <?php if (isset($errors['publish_at'])): ?>
+                        <span class="field-error" role="alert"><?= e($errors['publish_at']) ?></span>
+                    <?php endif; ?>
+                </div>
+            </div>
+        <?php endif; ?>
+        <div class="field-nv">
+            <label for="<?= e($formId) ?>-preset"><?= e(__('admin.assignments.form.deadline_preset')) ?></label>
                 <select id="<?= e($formId) ?>-preset" name="deadline_preset" data-deadline-preset>
                     <?php foreach ($presets as $preset): ?>
                         <option value="<?= e($preset) ?>" <?= $oldPreset === $preset ? 'selected' : '' ?>>
@@ -318,6 +385,24 @@ $typeLabels = array_map(
                 </div>
                 <?php if (isset($errors['allow_files'])): ?>
                     <span class="field-error" role="alert"><?= e($errors['allow_files']) ?></span>
+                <?php endif; ?>
+                <?php if ($supportsPhase27): ?>
+                    <div class="assign-toggle-grid">
+                        <div>
+                            <input type="hidden" name="allow_zip" value="0">
+                            <label class="check-nv">
+                                <input type="checkbox" name="allow_zip" value="1" <?= $oldAllowZip === '1' ? 'checked' : '' ?>>
+                                <span><?= e(__('admin.assignments.form.allow_zip')) ?></span>
+                            </label>
+                        </div>
+                        <div>
+                            <input type="hidden" name="allow_code_lab" value="0">
+                            <label class="check-nv">
+                                <input type="checkbox" name="allow_code_lab" value="1" <?= $oldAllowCodeLab === '1' ? 'checked' : '' ?>>
+                                <span><?= e(__('admin.assignments.form.allow_code_lab')) ?></span>
+                            </label>
+                        </div>
+                    </div>
                 <?php endif; ?>
             </div>
         <?php endif; ?>
@@ -410,6 +495,67 @@ $typeLabels = array_map(
             </div>
         <?php endif; ?>
     </fieldset>
+
+    <?php if ($supportsPhase27): ?>
+        <fieldset class="assign-fieldset assignment-tasks-fieldset" data-task-builder
+                  data-max-score="<?= e($val('max_score', '100')) ?>"
+                  data-sum-label="<?= e(__('admin.assignments.tasks.sum_label')) ?>"
+                  data-sum-exceeds="<?= e(__('admin.assignments.tasks.sum_exceeds')) ?>"
+                  data-task-label="<?= e(__('admin.assignments.tasks.task_label')) ?>"
+                  data-title-required="<?= e(__('admin.assignments.tasks.title_required')) ?>"
+                  data-score-invalid="<?= e(__('admin.assignments.tasks.score_invalid')) ?>"
+                  data-score-max="<?= e(__('admin.assignments.tasks.score_max')) ?>">
+            <legend><?= e(__('admin.assignments.tasks.builder_title')) ?></legend>
+            <p class="admin-create-hint"><?= e(__('admin.assignments.tasks.builder_hint')) ?></p>
+            <input type="hidden" name="tasks_json" value="<?= e($tasksJsonValue) ?>" data-tasks-json>
+            <div class="assignment-task-builder-list" data-task-rows></div>
+            <p class="field-error" data-task-error role="alert" hidden></p>
+            <div class="assignment-task-builder-actions">
+                <button type="button" class="btn btn-ghost btn-sm" data-task-add>
+                    <?= icon('plus', 'btn-icon') ?><?= e(__('admin.assignments.tasks.add_task')) ?>
+                </button>
+                <span class="admin-create-hint" data-task-sum></span>
+            </div>
+            <template data-task-template>
+                <div class="assignment-task-row" data-task-row>
+                    <div class="assignment-task-row-head">
+                        <strong data-task-row-title><?= e(__('admin.assignments.tasks.task_label')) ?></strong>
+                        <div class="assignment-task-row-tools">
+                            <button type="button" class="btn btn-ghost btn-sm" data-task-move="up" aria-label="<?= e(__('admin.assignments.tasks.move_up')) ?>">↑</button>
+                            <button type="button" class="btn btn-ghost btn-sm" data-task-move="down" aria-label="<?= e(__('admin.assignments.tasks.move_down')) ?>">↓</button>
+                            <button type="button" class="btn btn-ghost btn-sm" data-task-remove><?= e(__('admin.assignments.tasks.remove_task')) ?></button>
+                        </div>
+                    </div>
+                    <input type="hidden" data-task-id>
+                    <div class="admin-create-grid">
+                        <div class="field-nv">
+                            <label><?= e(__('admin.assignments.tasks.field_title')) ?></label>
+                            <input type="text" maxlength="160" data-task-field="title_ar">
+                        </div>
+                        <div class="field-nv">
+                            <label><?= e(__('admin.assignments.tasks.field_max_score')) ?></label>
+                            <input type="text" inputmode="decimal" dir="ltr" maxlength="8" data-task-field="max_score" placeholder="<?= e(__('admin.assignments.tasks.optional')) ?>">
+                        </div>
+                    </div>
+                    <div class="field-nv">
+                        <label><?= e(__('admin.assignments.tasks.field_description')) ?></label>
+                        <textarea rows="2" maxlength="5000" data-task-field="description_ar"></textarea>
+                    </div>
+                    <div class="admin-create-grid">
+                        <div class="field-nv">
+                            <label><?= e(__('admin.assignments.tasks.field_required_files')) ?></label>
+                            <input type="text" dir="ltr" maxlength="500" data-task-field="required_files" placeholder="index.html, style.css">
+                            <span class="admin-create-hint"><?= e(__('admin.assignments.tasks.field_required_files_hint')) ?></span>
+                        </div>
+                        <div class="field-nv">
+                            <label><?= e(__('admin.assignments.tasks.field_notes')) ?></label>
+                            <textarea rows="2" maxlength="5000" data-task-field="notes_ar"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </template>
+        </fieldset>
+    <?php endif; ?>
 
     <fieldset class="assign-fieldset assign-fieldset-compact">
         <legend><?= e(__('admin.assignments.form.section_publish')) ?></legend>

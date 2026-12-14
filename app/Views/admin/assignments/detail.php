@@ -24,6 +24,8 @@ $exemptions = $exemptions ?? [];
 $supportsOptional = (bool) ($supportsOptional ?? false);
 $supportsExemptions = (bool) ($supportsExemptions ?? false);
 $supportsWorkspace = (bool) ($supportsWorkspace ?? false);
+$supportsPhase27 = (bool) ($supportsPhase27 ?? false);
+$tasks = (array) ($assignment['tasks'] ?? []);
 
 $title = (string) ($assignment['title_ar'] ?? '');
 $courseTitle = (string) ($assignment['course_title_ar'] ?? '');
@@ -95,6 +97,16 @@ $hasErrors = $errors !== [];
 
         <div class="admin-assignment-meta">
             <p>
+                <strong><?= e(__('admin.assignments.columns.lesson')) ?>:</strong>
+                <span><?= e((string) ($assignment['lesson_title_ar'] ?? '') !== '' ? (string) $assignment['lesson_title_ar'] : __('admin.assignments.form.no_lesson')) ?></span>
+            </p>
+            <?php if ($supportsPhase27): ?>
+                <p>
+                    <strong><?= e(__('admin.assignments.form.publish_date')) ?>:</strong>
+                    <span dir="ltr"><?= e($fmtDate($assignment['publish_at'] ?? null) ?: '—') ?></span>
+                </p>
+            <?php endif; ?>
+            <p>
                 <strong><?= e(__('admin.assignments.columns.due')) ?>:</strong>
                 <span dir="ltr"><?= e($fmtDate($assignment['due_at'] ?? null) ?: __('admin.assignments.no_due')) ?></span>
             </p>
@@ -140,9 +152,17 @@ $hasErrors = $errors !== [];
                             (int) ($assignment['allow_text'] ?? 1) === 1 ? __('admin.assignments.form.allow_text') : '',
                             (int) ($assignment['allow_files'] ?? 1) === 1 ? __('admin.assignments.form.allow_files') : '',
                             (int) ($assignment['allow_links'] ?? 0) === 1 ? __('admin.assignments.form.allow_links') : '',
+                            ($supportsPhase27 && (int) ($assignment['allow_zip'] ?? 1) === 1) ? __('admin.assignments.form.allow_zip') : '',
+                            ($supportsPhase27 && (int) ($assignment['allow_code_lab'] ?? 1) === 1) ? __('admin.assignments.form.allow_code_lab') : '',
                         ]))) ?>
                     </span>
                 </p>
+                <?php if ($supportsPhase27): ?>
+                    <p>
+                        <strong><?= e(__('admin.assignments.tasks.title')) ?>:</strong>
+                        <span dir="ltr"><?= count($tasks) ?></span>
+                    </p>
+                <?php endif; ?>
             <?php endif; ?>
             <?php if ($supportsPolicy): ?>
                 <p>
@@ -178,7 +198,36 @@ $hasErrors = $errors !== [];
         <?php if ($instructions !== ''): ?>
             <div class="admin-assignment-instructions">
                 <h2 class="section-title"><?= e(__('admin.assignments.form.instructions')) ?></h2>
-                <p><?= nl2br(e($instructions)) ?></p>
+                <?php if ((string) ($assignment['instructions_html'] ?? '') !== ''): ?>
+                    <div class="assignment-rich"><?= (string) $assignment['instructions_html'] ?></div>
+                <?php else: ?>
+                    <p><?= nl2br(e($instructions)) ?></p>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($supportsPhase27 && $tasks !== []): ?>
+            <div class="admin-assignment-instructions admin-assignment-tasks">
+                <h2 class="section-title"><?= e(__('admin.assignments.tasks.title')) ?> <span dir="ltr">(<?= count($tasks) ?>)</span></h2>
+                <ol class="assignment-task-list">
+                    <?php foreach ($tasks as $taskIndex => $task): ?>
+                        <li class="assignment-task-item">
+                            <strong><?= e(__('student.assignments.task_number', ['number' => $taskIndex + 1])) ?>: <?= e((string) ($task['title_ar'] ?? '')) ?></strong>
+                            <?php if ($task['max_score'] !== null && $task['max_score'] !== ''): ?>
+                                <span class="badge-nv muted" dir="ltr"><?= e($num($task['max_score'])) ?></span>
+                            <?php endif; ?>
+                            <?php if ((string) ($task['description_html'] ?? '') !== ''): ?>
+                                <div class="assignment-rich"><?= (string) $task['description_html'] ?></div>
+                            <?php endif; ?>
+                            <?php if ((array) ($task['required_list'] ?? []) !== []): ?>
+                                <p class="muted"><strong><?= e(__('admin.assignments.tasks.field_required_files')) ?>:</strong> <span dir="ltr"><?= e(implode('، ', (array) $task['required_list'])) ?></span></p>
+                            <?php endif; ?>
+                            <?php if ((string) ($task['notes_html'] ?? '') !== ''): ?>
+                                <div class="assignment-rich"><strong><?= e(__('admin.assignments.tasks.field_notes')) ?>:</strong> <?= (string) $task['notes_html'] ?></div>
+                            <?php endif; ?>
+                        </li>
+                    <?php endforeach; ?>
+                </ol>
             </div>
         <?php endif; ?>
 
@@ -304,7 +353,7 @@ $hasErrors = $errors !== [];
                             <th scope="col"><?= e(__('admin.assignments.columns.submitted')) ?></th>
                             <th scope="col"><?= e(__('admin.assignments.columns.files')) ?></th>
                             <th scope="col"><?= e(__('admin.assignments.columns.score')) ?></th>
-                            <th scope="col"><?= e(__('admin.assignments.columns.feedback')) ?></th>
+                            <th scope="col"><?= e(__('admin.assignments.columns.actions')) ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -315,6 +364,12 @@ $hasErrors = $errors !== [];
                             $rawStatus = (string) ($attempt['status'] ?? 'submitted');
                             $workflow = (string) ($attempt['workflow_status'] ?? $rawStatus);
                             $attemptFiles = (array) ($attempt['files'] ?? []);
+                            $snapshotFiles = (array) ($attempt['snapshot_files'] ?? []);
+                            $submissionTasks = (array) ($attempt['submission_tasks'] ?? []);
+                            $feedbackEntries = (array) ($attempt['feedback_entries'] ?? []);
+                            $attemptHistory = (array) ($attempt['history'] ?? []);
+                            $zipEntries = (array) ($attempt['zip_entries'] ?? []);
+                            $hasSentCorrection = !empty($attempt['correction_sent_at']);
                             ?>
                             <tr>
                                 <td>
@@ -324,9 +379,15 @@ $hasErrors = $errors !== [];
                                 </td>
                                 <td>
                                     <?= (int) ($attempt['attempt_no'] ?? 0) ?>
-                                    <span class="badge-nv <?= $workflow === 'reviewed' ? 'ok' : ($workflow === 'late' || $workflow === 'resubmission_requested' ? 'fail' : 'warn') ?>">
+                                    <span class="badge-nv <?= $workflow === 'reviewed' || $workflow === 'graded' ? 'ok' : ($workflow === 'late' || $workflow === 'resubmission_requested' ? 'fail' : 'warn') ?>">
                                         <?= e($workflowLabel($workflow)) ?>
                                     </span>
+                                    <?php if ((string) ($attempt['source'] ?? '') === 'code_lab'): ?>
+                                        <span class="badge-nv muted"><?= e(__('student.assignments.source_code_lab')) ?></span>
+                                    <?php endif; ?>
+                                    <?php if ($hasSentCorrection): ?>
+                                        <span class="badge-nv ok"><?= e(__('admin.assignments.correction.sent_badge')) ?></span>
+                                    <?php endif; ?>
                                 </td>
                                 <td dir="ltr"><?= e($fmtDate($attempt['submitted_at'] ?? null)) ?></td>
                                 <td>
@@ -343,9 +404,7 @@ $hasErrors = $errors !== [];
                                             </a>
                                         </p>
                                     <?php endif; ?>
-                                    <?php if ($attemptFiles === [] && (string) ($attempt['text_answer'] ?? '') === '' && (string) ($attempt['link_url'] ?? '') === ''): ?>
-                                        <span class="muted"><?= e(__('admin.assignments.no_files')) ?></span>
-                                    <?php elseif ($attemptFiles !== []): ?>
+                                    <?php if ($attemptFiles !== []): ?>
                                         <ul class="admin-assignment-files">
                                             <?php foreach ($attemptFiles as $file): ?>
                                                 <li>
@@ -356,34 +415,39 @@ $hasErrors = $errors !== [];
                                             <?php endforeach; ?>
                                         </ul>
                                     <?php endif; ?>
+                                    <?php if ($snapshotFiles !== []): ?>
+                                        <details class="assign-snapshot-files" open>
+                                            <summary><?= e(__('admin.assignments.correction.snapshot_files', ['count' => count($snapshotFiles)])) ?></summary>
+                                            <ul class="assign-code-list">
+                                                <?php foreach ($snapshotFiles as $snapFile): ?>
+                                                    <li>
+                                                        <strong dir="ltr"><?= e((string) ($snapFile['path'] ?? '')) ?></strong>
+                                                        <span class="muted" dir="ltr">(<?= e($fmtSize((int) ($snapFile['size_bytes'] ?? 0))) ?>)</span>
+                                                    </li>
+                                                <?php endforeach; ?>
+                                            </ul>
+                                        </details>
+                                    <?php endif; ?>
+                                    <?php if ($zipEntries !== []): ?>
+                                        <details class="assign-snapshot-files">
+                                            <summary><?= e(__('student.assignments.zip_contents', ['count' => count($zipEntries)])) ?></summary>
+                                            <ul class="assign-code-list">
+                                                <?php foreach ($zipEntries as $zipEntry): ?>
+                                                    <li><code dir="ltr"><?= e((string) ($zipEntry['name'] ?? '')) ?></code></li>
+                                                <?php endforeach; ?>
+                                            </ul>
+                                        </details>
+                                    <?php endif; ?>
+                                    <?php if ($attemptFiles === [] && $snapshotFiles === [] && (string) ($attempt['text_answer'] ?? '') === '' && (string) ($attempt['link_url'] ?? '') === ''): ?>
+                                        <span class="muted"><?= e(__('admin.assignments.no_files')) ?></span>
+                                    <?php endif; ?>
                                 </td>
-                                <td colspan="2">
+                                <td dir="ltr"><?= e($score !== '' ? $score : '—') ?></td>
+                                <td>
                                     <?php if ($canManage): ?>
-                                        <form class="admin-assignment-grade"
-                                              method="post"
-                                              action="<?= e(url($base . '/' . $assignmentId . '/submissions/' . $submissionId . '/grade')) ?>">
-                                            <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
-                                            <label class="visually-hidden" for="admin-grade-score-<?= $submissionId ?>">
-                                                <?= e(__('admin.assignments.columns.score')) ?>
-                                            </label>
-                                            <input type="text"
-                                                   id="admin-grade-score-<?= $submissionId ?>"
-                                                   name="score"
-                                                   inputmode="decimal"
-                                                   dir="ltr"
-                                                   value="<?= e($score) ?>"
-                                                   placeholder="<?= e(__('admin.assignments.grade.score')) ?>">
-                                            <label class="visually-hidden" for="admin-grade-feedback-<?= $submissionId ?>">
-                                                <?= e(__('admin.assignments.columns.feedback')) ?>
-                                            </label>
-                                            <textarea id="admin-grade-feedback-<?= $submissionId ?>"
-                                                      name="feedback"
-                                                      rows="2"
-                                                      placeholder="<?= e(__('admin.assignments.grade.feedback')) ?>"><?= e((string) ($attempt['feedback'] ?? '')) ?></textarea>
-                                            <button class="btn btn-nv" type="submit">
-                                                <?= e(__('admin.assignments.grade.submit')) ?>
-                                            </button>
-                                        </form>
+                                        <button type="button" class="btn btn-nv btn-sm" data-assignment-review-open="<?= $submissionId ?>">
+                                            <?= e(__('admin.assignments.correction.open')) ?>
+                                        </button>
                                         <div class="assign-attempt-actions">
                                             <?php if (in_array($rawStatus, ['submitted', 'late'], true)): ?>
                                                 <form method="post"
@@ -418,9 +482,6 @@ $hasErrors = $errors !== [];
                                         </div>
                                     <?php else: ?>
                                         <span dir="ltr"><?= e($score !== '' ? $score : '—') ?></span>
-                                        <?php if ((string) ($attempt['feedback'] ?? '') !== ''): ?>
-                                            <p><?= nl2br(e((string) $attempt['feedback'])) ?></p>
-                                        <?php endif; ?>
                                     <?php endif; ?>
                                 </td>
                             </tr>
@@ -428,6 +489,227 @@ $hasErrors = $errors !== [];
                     </tbody>
                 </table>
             </div>
+
+            <?php if ($canManage): ?>
+                <?php foreach ($attempts as $attempt): ?>
+                    <?php
+                    $submissionId = (int) ($attempt['id'] ?? 0);
+                    $score = $attempt['score'] === null ? '' : (string) $attempt['score'];
+                    $snapshotFiles = (array) ($attempt['snapshot_files'] ?? []);
+                    $submissionTasks = (array) ($attempt['submission_tasks'] ?? []);
+                    $feedbackEntries = (array) ($attempt['feedback_entries'] ?? []);
+                    $attemptHistory = (array) ($attempt['history'] ?? []);
+                    $attemptFiles = (array) ($attempt['files'] ?? []);
+                    $studentLabel = (string) ($attempt['student_name'] ?? '');
+                    ?>
+                    <dialog class="assignment-review-dialog" id="assignment-review-<?= $submissionId ?>" data-assignment-review-dialog="<?= $submissionId ?>"
+                            aria-labelledby="assignment-review-title-<?= $submissionId ?>">
+                        <div class="assignment-dialog-card assignment-review-card">
+                            <header class="assignment-dialog-head">
+                                <div>
+                                    <span class="eyebrow"><?= e(__('admin.assignments.correction.workspace')) ?></span>
+                                    <h2 id="assignment-review-title-<?= $submissionId ?>"><?= e($title) ?> — <?= e($studentLabel) ?></h2>
+                                    <p class="muted">
+                                        <?= e($courseTitle) ?>
+                                        · <?= e((string) ($assignment['lesson_title_ar'] ?? '') ?: __('admin.assignments.form.no_lesson')) ?>
+                                        · <?= e(__('student.assignments.attempt_no', ['number' => (int) ($attempt['attempt_no'] ?? 0)])) ?>
+                                        · <span dir="ltr"><?= e($fmtDate($attempt['submitted_at'] ?? null)) ?></span>
+                                    </p>
+                                </div>
+                                <button type="button" class="assignment-dialog-close" data-assignment-review-close
+                                        aria-label="<?= e(__('student.assignments.close')) ?>"><?= icon('x') ?></button>
+                            </header>
+
+                            <div class="assignment-dialog-body">
+                                <section class="assignment-dialog-section">
+                                    <h3><?= e(__('admin.assignments.correction.student_files')) ?></h3>
+                                    <?php if ($snapshotFiles !== []): ?>
+                                        <p><?= e(__('admin.assignments.correction.snapshot_note')) ?></p>
+                                        <?php foreach ($snapshotFiles as $snapFile): ?>
+                                            <details class="assign-code-file">
+                                                <summary>
+                                                    <span dir="ltr"><?= e((string) ($snapFile['path'] ?? '')) ?></span>
+                                                    <span class="muted" dir="ltr">(<?= e($fmtSize((int) ($snapFile['size_bytes'] ?? 0))) ?>)</span>
+                                                </summary>
+                                                <pre class="assign-code-preview" dir="ltr"><?= e((string) ($snapFile['content'] ?? '')) ?></pre>
+                                            </details>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                    <?php if ($attemptFiles !== []): ?>
+                                        <ul class="admin-assignment-files">
+                                            <?php foreach ($attemptFiles as $file): ?>
+                                                <li>
+                                                    <a href="<?= e((string) ($file['url'] ?? '')) ?>" target="_blank" rel="noopener">
+                                                        <?= e((string) ($file['original_name'] ?? '')) ?>
+                                                    </a>
+                                                    <?php if ((string) ($file['original_name'] ?? '') !== '' && str_ends_with(strtolower((string) $file['original_name']), '.zip')): ?>
+                                                        <span class="muted">— <?= e(__('admin.assignments.correction.zip_never_extracted')) ?></span>
+                                                    <?php endif; ?>
+                                                </li>
+                                            <?php endforeach; ?>
+                                        </ul>
+                                    <?php endif; ?>
+                                    <?php if ((string) ($attempt['text_answer'] ?? '') !== ''): ?>
+                                        <div class="student-assignment-answer">
+                                            <strong><?= e(__('admin.assignments.columns.text_answer')) ?>:</strong>
+                                            <p><?= nl2br(e((string) $attempt['text_answer'])) ?></p>
+                                        </div>
+                                    <?php endif; ?>
+                                    <?php if ((string) ($attempt['link_url'] ?? '') !== ''): ?>
+                                        <p><a href="<?= e((string) $attempt['link_url']) ?>" target="_blank" rel="noopener nofollow"><?= e((string) $attempt['link_url']) ?></a></p>
+                                    <?php endif; ?>
+                                    <?php if ($snapshotFiles === [] && $attemptFiles === [] && (string) ($attempt['text_answer'] ?? '') === '' && (string) ($attempt['link_url'] ?? '') === ''): ?>
+                                        <p class="muted"><?= e(__('admin.assignments.no_files')) ?></p>
+                                    <?php endif; ?>
+                                </section>
+
+                                <form class="assignment-correction-form" method="post"
+                                      action="<?= e(url($base . '/' . $assignmentId . '/submissions/' . $submissionId . '/correction')) ?>"
+                                      data-confirm="<?= e(__('admin.assignments.correction.confirm_send')) ?>"
+                                      data-confirm-title="<?= e(__('admin.assignments.correction.confirm_title')) ?>"
+                                      data-confirm-yes="<?= e(__('admin.assignments.correction.send')) ?>"
+                                      data-correction-form>
+                                    <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
+
+                                    <section class="assignment-dialog-section">
+                                        <h3><?= e(__('admin.assignments.correction.task_review')) ?></h3>
+                                        <?php if ($submissionTasks === []): ?>
+                                            <div class="field-nv">
+                                                <label><?= e(__('admin.assignments.correction.final_score')) ?></label>
+                                                <input type="text" name="score" inputmode="decimal" dir="ltr" value="<?= e($score) ?>" required>
+                                            </div>
+                                        <?php else: ?>
+                                            <div class="assignment-review-tasks">
+                                                <?php foreach ($submissionTasks as $taskRow): ?>
+                                                    <?php
+                                                    $rowId = (int) ($taskRow['id'] ?? 0);
+                                                    $rowMax = $taskRow['max_score'] !== null ? (float) $taskRow['max_score'] : (float) $assignment['max_score'];
+                                                    $rowFiles = (array) ($taskRow['files'] ?? []);
+                                                    ?>
+                                                    <div class="assignment-review-task">
+                                                        <strong><?= e((string) ($taskRow['task_title'] ?? '')) ?></strong>
+                                                        <span class="muted" dir="ltr">(<?= e($num($rowMax)) ?>)</span>
+                                                        <?php if ($rowFiles !== []): ?>
+                                                            <ul class="assign-code-list">
+                                                                <?php foreach ($rowFiles as $rowFile): ?>
+                                                                    <li><code dir="ltr"><?= e((string) ($rowFile['path'] ?? '')) ?></code></li>
+                                                                <?php endforeach; ?>
+                                                            </ul>
+                                                        <?php endif; ?>
+                                                        <?php if ((string) ($taskRow['required_files'] ?? '') !== ''): ?>
+                                                            <p class="muted"><strong><?= e(__('admin.assignments.tasks.field_required_files')) ?>:</strong> <span dir="ltr"><?= e((string) $taskRow['required_files']) ?></span></p>
+                                                        <?php endif; ?>
+                                                        <div class="admin-create-grid">
+                                                            <div class="field-nv">
+                                                                <label><?= e(__('admin.assignments.correction.task_score')) ?></label>
+                                                                <input type="text" name="task_scores[<?= $rowId ?>]" inputmode="decimal" dir="ltr"
+                                                                       value="<?= e($taskRow['score'] === null ? '' : (string) $taskRow['score']) ?>">
+                                                            </div>
+                                                            <div class="field-nv">
+                                                                <label><?= e(__('admin.assignments.correction.task_feedback')) ?></label>
+                                                                <textarea name="task_feedback[<?= $rowId ?>]" rows="2"><?= e((string) ($taskRow['feedback'] ?? '')) ?></textarea>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                <?php endforeach; ?>
+                                            </div>
+                                            <div class="field-nv">
+                                                <label><?= e(__('admin.assignments.correction.final_score')) ?></label>
+                                                <input type="text" name="score" inputmode="decimal" dir="ltr" value="<?= e($score) ?>" required>
+                                                <span class="admin-create-hint"><?= e(__('admin.assignments.correction.final_score_hint', ['max' => $num($assignment['max_score'] ?? 0)])) ?></span>
+                                            </div>
+                                        <?php endif; ?>
+                                    </section>
+
+                                    <section class="assignment-dialog-section">
+                                        <h3><?= e(__('admin.assignments.correction.details_title')) ?></h3>
+                                        <div class="field-nv">
+                                            <label><?= e(__('admin.assignments.grade.feedback')) ?></label>
+                                            <textarea name="feedback" rows="3" maxlength="2000"><?= e((string) ($attempt['feedback'] ?? '')) ?></textarea>
+                                        </div>
+                                        <div class="field-nv">
+                                            <label><?= e(__('admin.assignments.correction.deductions')) ?></label>
+                                            <textarea name="deductions" rows="2" placeholder="<?= e(__('admin.assignments.correction.lines_hint')) ?>"></textarea>
+                                        </div>
+                                        <div class="field-nv">
+                                            <label><?= e(__('admin.assignments.correction.mistakes')) ?></label>
+                                            <textarea name="mistakes" rows="2" placeholder="<?= e(__('admin.assignments.correction.lines_hint')) ?>"></textarea>
+                                        </div>
+                                        <div class="field-nv">
+                                            <label><?= e(__('admin.assignments.correction.solutions')) ?></label>
+                                            <textarea name="solutions" rows="2" placeholder="<?= e(__('admin.assignments.correction.lines_hint')) ?>"></textarea>
+                                        </div>
+                                        <div class="field-nv">
+                                            <label><?= e(__('admin.assignments.correction.tips')) ?></label>
+                                            <textarea name="tips" rows="2" placeholder="<?= e(__('admin.assignments.correction.lines_hint')) ?>"></textarea>
+                                        </div>
+                                        <div class="assignment-notes-editor" data-note-editor>
+                                            <strong><?= e(__('admin.assignments.correction.notes_title')) ?></strong>
+                                            <div data-note-rows>
+                                                <?php foreach ($feedbackEntries as $entry): ?>
+                                                    <?php if ((string) ($entry['kind'] ?? '') === 'note'): ?>
+                                                        <div class="assignment-note-row" data-note-row>
+                                                            <textarea name="note_body[]" rows="2" placeholder="<?= e(__('admin.assignments.correction.note_placeholder')) ?>"><?= e((string) ($entry['body'] ?? '')) ?></textarea>
+                                                            <select name="note_task[]">
+                                                                <option value=""><?= e(__('admin.assignments.correction.note_general')) ?></option>
+                                                                <?php foreach ($tasks as $task): ?>
+                                                                    <option value="<?= (int) $task['id'] ?>" <?= (int) ($entry['task_id'] ?? 0) === (int) $task['id'] ? 'selected' : '' ?>>
+                                                                        <?= e((string) $task['title_ar']) ?>
+                                                                    </option>
+                                                                <?php endforeach; ?>
+                                                            </select>
+                                                        </div>
+                                                    <?php endif; ?>
+                                                <?php endforeach; ?>
+                                            </div>
+                                            <button type="button" class="btn btn-ghost btn-sm" data-note-add>
+                                                <?= icon('plus', 'btn-icon') ?><?= e(__('admin.assignments.correction.add_note')) ?>
+                                            </button>
+                                            <template data-note-template>
+                                                <div class="assignment-note-row" data-note-row>
+                                                    <textarea name="note_body[]" rows="2" placeholder="<?= e(__('admin.assignments.correction.note_placeholder')) ?>"></textarea>
+                                                    <select name="note_task[]">
+                                                        <option value=""><?= e(__('admin.assignments.correction.note_general')) ?></option>
+                                                        <?php foreach ($tasks as $task): ?>
+                                                            <option value="<?= (int) $task['id'] ?>"><?= e((string) $task['title_ar']) ?></option>
+                                                        <?php endforeach; ?>
+                                                    </select>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </section>
+
+                                    <div class="assignment-correction-submit">
+                                        <button type="submit" class="btn btn-nv">
+                                            <?= icon('check', 'btn-icon') ?>
+                                            <?= e(__('admin.assignments.correction.send')) ?>
+                                        </button>
+                                    </div>
+                                </form>
+
+                                <?php if ($feedbackEntries !== []): ?>
+                                    <section class="assignment-dialog-section">
+                                        <h3><?= e(__('admin.assignments.correction.history')) ?></h3>
+                                        <ul class="assignment-history-list">
+                                            <?php foreach ($feedbackEntries as $entry): ?>
+                                                <li>
+                                                    <span class="badge-nv muted"><?= e((string) __('admin.assignments.correction.kinds.' . (string) ($entry['kind'] ?? 'note'))) ?></span>
+                                                    <?= nl2br(e((string) ($entry['body'] ?? ''))) ?>
+                                                    <?php if (empty($entry['is_visible'])): ?>
+                                                        <span class="badge-nv warn"><?= e(__('admin.assignments.correction.not_sent')) ?></span>
+                                                    <?php else: ?>
+                                                        <span class="muted" dir="ltr"><?= e($fmtDate($entry['sent_at'] ?? null)) ?></span>
+                                                    <?php endif; ?>
+                                                </li>
+                                            <?php endforeach; ?>
+                                        </ul>
+                                    </section>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </dialog>
+                <?php endforeach; ?>
+            <?php endif; ?>
         <?php endif; ?>
 
         <?php if ($canManage): ?>

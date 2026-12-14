@@ -57,6 +57,39 @@ $proofStatusTone = static fn (string $status): string => match ($status) {
     'rejected' => 'warn',
     default    => 'muted',
 };
+$viewer = \App\Services\Auth::user() ?? [];
+$invoiceCustomer = trim((string) ($viewer['first_name'] ?? '') . ' ' . (string) ($viewer['last_name'] ?? ''));
+$invoiceData = [
+    'number'       => (string) $order['number'],
+    'status'       => (string) $order['status_label'],
+    'course'       => (string) $order['course']['title'],
+    'amount'       => (string) $order['amount_display'],
+    'currency'     => (string) ($order['currency'] ?? 'EGP'),
+    'coupon_code'  => (string) ($order['coupon']['code'] ?? ''),
+    'discount'     => (string) ($order['coupon']['discount_display'] ?? ''),
+    'method'       => (string) ($order['method_name'] ?? ''),
+    'created_at'   => $dateLabel((string) $order['created_at']),
+    'paid_at'      => $dateLabel((string) ($order['paid_at'] ?? '')),
+    'customer'     => $invoiceCustomer !== '' ? $invoiceCustomer : (string) ($viewer['email'] ?? ''),
+    'email'        => (string) ($viewer['email'] ?? ''),
+    'brand'        => (string) setting('brand.name', 'Novavix Academy'),
+    'labels'       => [
+        'title'    => __('student.invoice.title'),
+        'number'   => __('student.orders.number'),
+        'status'   => __('student.invoice.status'),
+        'customer' => __('student.invoice.customer'),
+        'email'    => __('student.invoice.email'),
+        'course'   => __('student.invoice.course'),
+        'method'   => __('student.orders.method'),
+        'created'  => __('student.orders.created_at'),
+        'paid'     => __('student.orders.paid_at'),
+        'coupon'   => __('student.orders.coupon'),
+        'total'    => __('student.invoice.total'),
+        'discount' => __('student.invoice.discount'),
+        'date'     => __('student.invoice.invoice_date'),
+        'footer'   => __('student.invoice.footer'),
+    ],
+];
 ?>
 <section class="section student-page student-order-page">
     <div class="nv-container">
@@ -92,7 +125,10 @@ $proofStatusTone = static fn (string $status): string => match ($status) {
              data-label-uploading="<?= e(__('student.orders.proof_uploading')) ?>"
              data-label-canceling="<?= e(__('student.orders.canceling')) ?>"
              data-label-proof-pending="<?= e(__('student.orders.proof_status.pending')) ?>"
-             data-label-uncertain="<?= e(__('admin.orders.actions.result_uncertain')) ?>">
+             data-label-uncertain="<?= e(__('admin.orders.actions.result_uncertain')) ?>"
+             data-invoice="<?= e(json_encode($invoiceData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>"
+             data-invoice-label="<?= e(__('student.invoice.save_png')) ?>"
+             data-invoice-error="<?= e(__('student.invoice.error')) ?>">
 
             <input type="hidden" name="_token" value="<?= e(csrf_token()) ?>">
 
@@ -164,6 +200,12 @@ $proofStatusTone = static fn (string $status): string => match ($status) {
                             <p><?= e($rejectionReason) ?></p>
                         </div>
                     <?php endif; ?>
+
+                    <div class="order-actions-row">
+                        <button class="btn btn-ghost btn-sm" type="button" data-invoice-export>
+                            <?= icon('receipt', 'btn-icon') ?><?= e(__('student.invoice.save_png')) ?>
+                        </button>
+                    </div>
 
                     <?php if ((bool) $order['can_cancel']): ?>
                         <div class="order-summary-actions">

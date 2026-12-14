@@ -120,18 +120,20 @@ final class CourseCatalog
         );
 
         $ids = array_map(static fn (array $row): int => (int) $row['category_id'], $categoryIds);
-        $match = '0';
+        $match = '';
+        $order = 'c.views_count DESC, c.id DESC';
 
         if ($ids !== []) {
             $match = 'EXISTS (SELECT 1 FROM nv_course_category cc
                       WHERE cc.course_id = c.id AND cc.category_id IN ('
                 . implode(',', array_fill(0, count($ids), '?')) . '))';
+            $order = $match . ' DESC, ' . $order;
         }
 
         return Database::fetchAll(
             self::cardSelect() . '
              WHERE c.status = ? AND c.id <> ?
-             ORDER BY ' . $match . ' DESC, c.views_count DESC, c.id DESC
+             ORDER BY ' . $order . '
              LIMIT ' . $limit,
             array_merge([AdminCourses::STATUS_PUBLISHED, $courseId], $ids)
         );

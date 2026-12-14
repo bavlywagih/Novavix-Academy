@@ -9,10 +9,17 @@ $isIn      = App\Services\Auth::check();
 $isStudent = $isIn && App\Services\Auth::hasRole('student');
 $canAdmin  = $isIn && App\Services\Auth::can('admin.access');
 $unread    = $isIn ? App\Services\Notifications::unread((int) App\Services\Auth::id()) : 0;
+$nvThemeKey = (string) ($nvTheme['key'] ?? 'base');
+$nvIsFestive = $nvThemeKey === 'newyear2027';
 ?>
 <header class="site-header" id="top">
     <div class="nv-container header-inner">
-        <?= nv_brand_lockup(true) ?>
+        <div class="nv-brand-wrap">
+            <?= nv_brand_lockup(true) ?>
+            <?php if ($nvIsFestive): ?>
+                <span class="ny-logo-badge" aria-hidden="true">2027</span>
+            <?php endif; ?>
+        </div>
 
         <nav class="nv-nav" aria-label="<?= e(__('common.nav_label')) ?>">
             <a class="nav-link-nv" href="<?= e(url()) ?>"><?= e(__('nav.home')) ?></a>
@@ -69,6 +76,13 @@ $unread    = $isIn ? App\Services\Notifications::unread((int) App\Services\Auth:
                 <?= icon('sun', 'theme-icon theme-icon-to-light') ?>
                 <?= icon('moon', 'theme-icon theme-icon-to-dark') ?>
             </button>
+
+            <?php if ($nvIsFestive): ?>
+                <button class="icon-btn ny-toggle" type="button" data-ny-toggle aria-pressed="true"
+                        aria-label="<?= e(__('theme2027.toggle')) ?>" title="<?= e(__('theme2027.toggle')) ?>">
+                    <?= icon('spark', 'ny-toggle-icon') ?>
+                </button>
+            <?php endif; ?>
 
             <button class="icon-btn nav-toggle" type="button" data-bs-toggle="collapse"
                     data-bs-target="#nvNav" aria-controls="nvNav" aria-expanded="false"

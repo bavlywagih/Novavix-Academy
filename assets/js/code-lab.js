@@ -16,6 +16,9 @@
     var text = parseJson(root.getAttribute('data-i18n'), {});
     var sqlReady = root.getAttribute('data-sql-ready') === '1';
     var installed = root.getAttribute('data-installed') !== '0';
+    var assignmentMode = root.getAttribute('data-assignment-mode') === '1';
+    var assignmentDataEl = root.querySelector('[data-lab-assignment-data]');
+    var initialAssignment = assignmentDataEl ? parseJson(assignmentDataEl.textContent, null) : null;
 
     var csrfInput = document.getElementById('code-lab-csrf');
     var csrf = csrfInput ? csrfInput.value : '';
@@ -64,6 +67,16 @@
     var consoleClear = root.querySelector('[data-action="clear-console"]');
     var banner = root.querySelector('[data-lab-banner]');
     var bannerText = root.querySelector('[data-lab-banner-text]');
+    var exportButton = root.querySelector('[data-action="export-project"]');
+    var symbolsBar = root.querySelector('[data-lab-symbols]');
+    var taskDetailTitle = root.querySelector('[data-task-detail-title]');
+    var taskDetailState = root.querySelector('[data-task-detail-state]');
+    var taskDetailDescription = root.querySelector('[data-task-detail-description]');
+    var taskDetailNotes = root.querySelector('[data-task-detail-notes]');
+    var taskDetailRequired = root.querySelector('[data-task-detail-required]');
+    var submitAssignmentButton = root.querySelector('[data-action="submit-assignment"]');
+    var submitLabelEl = root.querySelector('[data-submit-label]');
+    var submitHintEl = root.querySelector('[data-submit-hint]');
     var tabs = {
         editor: root.querySelector('[data-action="tab-editor"]'),
         result: root.querySelector('[data-action="tab-result"]')
@@ -87,7 +100,12 @@
         running: false,
         resetArmed: false,
         resetTimer: null,
-        previewSize: 'desktop'
+        previewSize: 'desktop',
+        previewTimer: null,
+        previewActive: false,
+        assignment: assignmentMode ? initialAssignment : null,
+        currentTaskId: null,
+        submitting: false
     };
 
     /* ---------------------------------------------------------------- utils */
@@ -200,18 +218,20 @@
         });
     }
 
-    function showBanner(message) {
+    function showBanner(message, kind) {
         if (!banner) {
             return;
         }
 
         bannerText.textContent = message;
+        banner.classList.toggle('is-success', kind === 'success');
         banner.hidden = false;
     }
 
     function hideBanner() {
         if (banner) {
             banner.hidden = true;
+            banner.classList.remove('is-success');
         }
     }
 
@@ -355,6 +375,7 @@
         state.dirty = true;
         setSaveState('unsaved');
         scheduleSave();
+        scheduleAutoPreview();
     }
 
     function getEditorValue() {
@@ -515,6 +536,10 @@
     }
 
     function renderProjects() {
+        if (!projectsList || !projectsEmpty) {
+            return;
+        }
+
         clear(projectsList);
 
         state.projects.forEach(function (project) {
@@ -577,7 +602,9 @@
         filesTitle.textContent = (text.files_for || 'الملفات').replace(':name', state.project.name);
         clear(filesList);
 
-        state.project.files.forEach(function (file) {
+        var visibleFiles = assignmentVisibleFiles();
+
+        visibleFiles.forEach(function (file) {
             var item = el('li', 'code-lab-file');
 
             if (Number(state.activeFileId) === Number(file.id)) {
@@ -602,7 +629,7 @@
             filesList.appendChild(item);
         });
 
-        filesEmpty.hidden = state.project.files.length > 0;
+        filesEmpty.hidden = visibleFiles.length > 0;
     }
 
     function renderTables(tables) {
@@ -702,6 +729,17 @@
             renderSqlEmpty();
             hideEditorEmpty(false);
 
+            if (exportButton) {
+                exportButton.disabled = false;
+            }
+
+            if (assignmentMode && state.assignment) {
+                if (state.currentTaskId === null && assignmentTasks().length) {
+                    state.currentTaskId = Number(assignmentTasks()[0].id);
+                }
+                updateAssignmentTaskStates();
+            }
+
             var picked = null;
 
             if (preferredFileId) {
@@ -730,6 +768,29 @@
     function pickDefaultFile(files) {
         var i;
         var wanted = ['index.html'];
+
+        if (assignmentMode && state.currentTaskId) {
+            var prefix = 'task-' + state.currentTaskId + '/';
+            for (i = 0; i < files.length; i++) {
+                if (String(files[i].path).toLowerCase() === prefix + 'index.html') {
+                    return files[i];
+                }
+            }
+            for (i = 0; i < files.length; i++) {
+                if (String(files[i].path).indexOf(prefix) === 0) {
+                    return files[i];
+                }
+            }
+        }
+
+        if (assignmentMode && assignmentTasks().length) {
+            var firstPrefix = 'task-' + Number(assignmentTasks()[0].id) + '/';
+            for (i = 0; i < files.length; i++) {
+                if (String(files[i].path).toLowerCase() === firstPrefix + 'index.html') {
+                    return files[i];
+                }
+            }
+        }
 
         for (i = 0; i < files.length; i++) {
             if (wanted.indexOf(String(files[i].path).toLowerCase()) !== -1) {
@@ -771,6 +832,7 @@
         state.activeFileId = Number(fileId);
         state.dirty = false;
         state.lastSqlResult = null;
+        clearAutoPreview();
         setSaveState('', '');
 
         var language = languages[file.language] || {};
@@ -928,6 +990,7 @@
 
         state.frameReady = false;
         state.pendingHtml = null;
+        state.previewActive = false;
         clearPreviewError();
         previewEmpty.hidden = false;
         if (consolePanel) {
@@ -973,6 +1036,40 @@
 
     /* ----------------------------------------------------------- preview */
 
+    function clearAutoPreview() {
+        if (state.previewTimer) {
+            window.clearTimeout(state.previewTimer);
+            state.previewTimer = null;
+        }
+    }
+
+    function scheduleAutoPreview() {
+        clearAutoPreview();
+        var language = currentLanguage();
+
+        if (!language || language.run !== 'preview') {
+            return;
+        }
+
+        state.previewTimer = window.setTimeout(function () {
+            state.previewTimer = null;
+            var latest = currentLanguage();
+
+            if (latest && latest.run === 'preview' && !state.running) {
+                runPreview(true);
+            }
+        }, 600);
+    }
+
+    function forceAutoPreviewNow() {
+        clearAutoPreview();
+        var language = currentLanguage();
+
+        if (language && language.run === 'preview' && !state.running) {
+            runPreview(true);
+        }
+    }
+
     function escapeClosing(code, tag) {
         return String(code).replace(new RegExp('</' + tag, 'gi'), '<\\/' + tag);
     }
@@ -985,18 +1082,34 @@
         var html = null;
         var styles = [];
         var scripts = [];
+        var activeFile = findFile(state.activeFileId);
+        var activeHtmlId = (assignmentMode && activeFile && activeFile.language === 'html')
+            ? Number(activeFile.id)
+            : null;
+        var taskPrefix = (assignmentMode && state.currentTaskId)
+            ? assignmentTaskPrefix(state.currentTaskId)
+            : '';
 
         state.project.files.forEach(function (file) {
             var content = state.contents[file.id] !== undefined ? state.contents[file.id] : (file.content || '');
+            var inTask = taskPrefix === '' || String(file.path).indexOf(taskPrefix) === 0;
 
             if (file.language === 'html') {
-                if (html === null || String(file.path).toLowerCase() === 'index.html') {
+                if (activeHtmlId !== null) {
+                    if (Number(file.id) === activeHtmlId) {
+                        html = content;
+                    }
+                } else if (html === null || String(file.path).toLowerCase() === 'index.html') {
                     html = content;
                 }
             } else if (file.language === 'css') {
-                styles.push(content);
+                if (inTask) {
+                    styles.push(content);
+                }
             } else if (file.language === 'js') {
-                scripts.push(content);
+                if (inTask) {
+                    scripts.push(content);
+                }
             }
         });
 
@@ -1113,7 +1226,8 @@
         return frame;
     }
 
-    function runPreview() {
+    function runPreview(isAuto) {
+        clearAutoPreview();
         var document_ = buildPreviewDocument();
 
         if (!document_) {
@@ -1127,14 +1241,48 @@
 
         clearPreviewError();
         clearConsole();
-        teardownFrame();
 
         if (consolePanel) {
             consolePanel.hidden = false;
         }
 
+        state.previewActive = true;
+        previewEmpty.hidden = true;
+
+        var frame = state.frame;
+
+        if (frame
+            && frame.contentWindow
+            && (frame.getAttribute('src') || '').indexOf('/preview') !== -1
+        ) {
+            // document.open/write/close inside the shell replaces its document and
+            // drops the shell's message listener, so every run reloads the shell
+            // (same iframe element) and delivers the pending HTML on its load event.
+            state.frameReady = false;
+            state.pendingHtml = document_;
+            frame.hidden = false;
+            previewEmpty.hidden = true;
+            frame.setAttribute('src', base + '/preview?run=' + Date.now());
+            if (!isAuto) {
+                state.lastPreviewManual = true;
+            }
+            return;
+        }
+
         state.pendingHtml = document_;
         ensurePreviewFrame();
+    }
+
+    function resetPreview() {
+        clearAutoPreview();
+        teardownFrame();
+        clearConsole();
+        clearPreviewError();
+        previewEmpty.hidden = false;
+        if (consolePanel) {
+            consolePanel.hidden = true;
+        }
+        state.previewActive = false;
     }
 
     function clearPreviewError() {
@@ -1450,6 +1598,498 @@
         }
     }
 
+    /* -------------------------------------------------------- assignment mode */
+
+    function assignmentTasks() {
+        return state.assignment && Array.isArray(state.assignment.tasks) ? state.assignment.tasks : [];
+    }
+
+    function assignmentItem() {
+        return state.assignment && state.assignment.assignment ? state.assignment.assignment : null;
+    }
+
+    function assignmentTaskPrefix(taskId) {
+        return 'task-' + Number(taskId) + '/';
+    }
+
+    function assignmentTaskFiles(taskId) {
+        if (!state.project) {
+            return [];
+        }
+
+        var prefix = assignmentTaskPrefix(taskId);
+
+        return state.project.files.filter(function (file) {
+            return String(file.path).indexOf(prefix) === 0;
+        });
+    }
+
+    function assignmentVisibleFiles() {
+        if (!state.project) {
+            return [];
+        }
+
+        if (!assignmentMode) {
+            return state.project.files;
+        }
+
+        if (!assignmentTasks().length || !state.currentTaskId) {
+            return state.project.files;
+        }
+
+        return assignmentTaskFiles(state.currentTaskId);
+    }
+
+    function isTaskComplete(task) {
+        if (!state.project || !task) {
+            return false;
+        }
+
+        var prefix = assignmentTaskPrefix(task.id);
+        var files = assignmentTaskFiles(task.id);
+
+        if (!files.length) {
+            return false;
+        }
+
+        var tokens = Array.isArray(task.required_list) ? task.required_list : [];
+
+        if (!tokens.length) {
+            return true;
+        }
+
+        var exact = {};
+        var base = {};
+
+        files.forEach(function (file) {
+            var rel = String(file.path).slice(prefix.length).replace(/\\/g, '/').replace(/^\/+/, '');
+            exact[rel] = true;
+            var parts = rel.split('/');
+            base[(parts[parts.length - 1] || '').toLowerCase()] = true;
+        });
+
+        for (var i = 0; i < tokens.length; i++) {
+            var norm = String(tokens[i]).replace(/\\/g, '/').replace(/^\/+/, '');
+            var parts2 = norm.split('/');
+            var baseName = (parts2[parts2.length - 1] || '').toLowerCase();
+
+            if (!exact[norm] && !base[baseName]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    function updateAssignmentTaskStates() {
+        if (!assignmentMode) {
+            return;
+        }
+
+        assignmentTasks().forEach(function (task) {
+            var complete = isTaskComplete(task);
+            var stateEl = root.querySelector('[data-task-state="' + Number(task.id) + '"]');
+
+            if (stateEl) {
+                stateEl.textContent = complete
+                    ? (text.task_complete || 'مكتملة')
+                    : (text.task_incomplete || 'غير مكتملة');
+                stateEl.classList.toggle('is-complete', complete);
+                stateEl.classList.toggle('is-incomplete', !complete);
+            }
+        });
+
+        updateTaskDetail();
+    }
+
+    function updateTaskActiveButtons() {
+        root.querySelectorAll('[data-action="select-task"]').forEach(function (button) {
+            var active = Number(button.getAttribute('data-task-id')) === Number(state.currentTaskId);
+            button.classList.toggle('is-active', active);
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+
+    function updateTaskDetail() {
+        if (!taskDetailTitle || !assignmentMode) {
+            return;
+        }
+
+        var task = null;
+        var tasks = assignmentTasks();
+
+        for (var i = 0; i < tasks.length; i++) {
+            if (Number(tasks[i].id) === Number(state.currentTaskId)) {
+                task = tasks[i];
+                break;
+            }
+        }
+
+        if (!task) {
+            return;
+        }
+
+        taskDetailTitle.textContent = task.title_ar || '';
+
+        if (taskDetailDescription) {
+            taskDetailDescription.innerHTML = task.description_html || '';
+            taskDetailDescription.hidden = !(task.description_html || '');
+        }
+
+        if (taskDetailNotes) {
+            taskDetailNotes.innerHTML = task.notes_html || '';
+            taskDetailNotes.hidden = !(task.notes_html || '');
+        }
+
+        if (taskDetailRequired) {
+            clear(taskDetailRequired);
+            var tokens = Array.isArray(task.required_list) ? task.required_list : [];
+
+            if (tokens.length) {
+                taskDetailRequired.appendChild(document.createTextNode((text.task_required_label || 'الملفات المطلوبة') + ': '));
+                taskDetailRequired.appendChild(el('code', '', tokens.join(', ')));
+            }
+        }
+
+        if (taskDetailState) {
+            var complete = isTaskComplete(task);
+            taskDetailState.textContent = complete
+                ? (text.task_complete || 'مكتملة')
+                : (text.task_incomplete || 'غير مكتملة');
+            taskDetailState.classList.toggle('is-complete', complete);
+            taskDetailState.classList.toggle('is-incomplete', !complete);
+        }
+    }
+
+    function selectTask(taskId) {
+        if (!assignmentMode) {
+            return;
+        }
+
+        state.currentTaskId = Number(taskId);
+        updateTaskActiveButtons();
+        updateTaskDetail();
+        renderFiles();
+        updateAssignmentTaskStates();
+
+        var files = assignmentTaskFiles(state.currentTaskId);
+
+        if (!files.length) {
+            clearActiveFile();
+            return;
+        }
+
+        var preferred = null;
+        var wanted = 'task-' + state.currentTaskId + '/index.html';
+
+        for (var i = 0; i < files.length; i++) {
+            if (String(files[i].path).toLowerCase() === wanted) {
+                preferred = files[i];
+                break;
+            }
+        }
+
+        if (!preferred) {
+            preferred = files[0];
+        }
+
+        if (Number(state.activeFileId) === Number(preferred.id)) {
+            return;
+        }
+
+        openFile(preferred.id);
+    }
+
+    function assignmentValidationErrors() {
+        var errors = [];
+        var tasks = assignmentTasks();
+
+        if (!state.project || !state.project.files.length) {
+            errors.push(text.submit_no_files || '');
+            return errors;
+        }
+
+        if (tasks.length) {
+            tasks.forEach(function (task) {
+                if (!isTaskComplete(task)) {
+                    errors.push(String(task.title_ar || ''));
+                }
+            });
+        }
+
+        return errors;
+    }
+
+    function applyAssignmentContext(context) {
+        if (!context || !context.assignment) {
+            return;
+        }
+
+        state.assignment = context;
+        var item = context.assignment;
+        var badge = root.querySelector('.code-lab-assignment-badge');
+
+        if (badge) {
+            badge.className = 'code-lab-assignment-badge is-' + (item.workflow_status || 'not_started');
+            badge.textContent = item.workflow_label || '';
+        }
+
+        if (submitAssignmentButton) {
+            submitAssignmentButton.disabled = !item.can_submit || state.submitting;
+        }
+
+        if (submitHintEl) {
+            submitHintEl.textContent = item.can_submit
+                ? (context.submit_hint || '')
+                : (context.submit_closed || '');
+        }
+
+        updateAssignmentTaskStates();
+    }
+
+    function submitAssignment() {
+        if (!assignmentMode || !state.assignment || !state.project || state.submitting) {
+            return;
+        }
+
+        hideBanner();
+        var item = assignmentItem();
+
+        if (item && !item.can_submit) {
+            showBanner(text.submit_closed || '');
+            return;
+        }
+
+        var missing = assignmentValidationErrors();
+
+        if (missing.length) {
+            showBanner((text.submit_incomplete || 'أكمل جميع المهام المطلوبة قبل التسليم:') + ' ' + missing.join('، '));
+            return;
+        }
+
+        var paths = state.project.files.map(function (file) { return String(file.path); });
+        var message = (text.submit_confirm_text || '') + '\n' + paths.join('\n');
+
+        confirmAction(
+            text.submit_confirm_title || '',
+            message,
+            doSubmitAssignment,
+            text.submit_confirm_button || text.submit || ''
+        );
+    }
+
+    function doSubmitAssignment() {
+        if (!state.assignment || !state.project || state.submitting) {
+            return;
+        }
+
+        var item = assignmentItem();
+
+        if (!item) {
+            return;
+        }
+
+        state.submitting = true;
+
+        if (submitLabelEl) {
+            submitLabelEl.textContent = text.submitting || '';
+        }
+
+        if (submitAssignmentButton) {
+            submitAssignmentButton.disabled = true;
+        }
+
+        flushSave()
+            .catch(function () { return null; })
+            .then(function () {
+                return api('POST', '/assignment/' + Number(item.id) + '/submit', {
+                    project_id: state.project.id
+                });
+            })
+            .then(function (payload) {
+                state.submitting = false;
+
+                if (submitLabelEl) {
+                    submitLabelEl.textContent = text.submit || '';
+                }
+
+                var data = payload.data || {};
+                showBanner(data.message || '', 'success');
+
+                if (data.context) {
+                    applyAssignmentContext(data.context);
+                } else if (submitAssignmentButton) {
+                    submitAssignmentButton.disabled = false;
+                }
+            })
+            .catch(function (error) {
+                state.submitting = false;
+
+                if (submitLabelEl) {
+                    submitLabelEl.textContent = text.submit || '';
+                }
+
+                if (submitAssignmentButton) {
+                    submitAssignmentButton.disabled = false;
+                }
+
+                showBanner((error && error.message) || text.network || '');
+            });
+    }
+
+    /* ----------------------------------------------------- mobile toolbar */
+
+    function focusActiveEditor() {
+        if (!state.activeFileId) {
+            return;
+        }
+
+        if (cm) {
+            cm.focus();
+        } else if (fallback) {
+            fallback.focus();
+        }
+    }
+
+    function insertSymbol(symbol) {
+        if (!state.activeFileId || typeof symbol !== 'string') {
+            return;
+        }
+
+        if (cm) {
+            var doc = cm.getDoc();
+            doc.replaceSelection(symbol);
+            cm.focus();
+            return;
+        }
+
+        if (fallback) {
+            var start = typeof fallback.selectionStart === 'number' ? fallback.selectionStart : fallback.value.length;
+            var end = typeof fallback.selectionEnd === 'number' ? fallback.selectionEnd : start;
+            fallback.setRangeText(symbol, start, end, 'end');
+            handleFallbackInput();
+            fallback.focus();
+        }
+    }
+
+    function indentFallbackLines() {
+        if (!fallback) {
+            return;
+        }
+
+        var value = fallback.value;
+        var start = fallback.selectionStart;
+        var end = fallback.selectionEnd;
+        var lineStart = value.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+        var lineEnd = value.indexOf('\n', end);
+
+        if (lineEnd === -1) {
+            lineEnd = value.length;
+        }
+
+        var block = value.slice(lineStart, lineEnd);
+        var next = '  ' + block.replace(/\n/g, '\n  ');
+        fallback.setRangeText(next, lineStart, lineEnd, 'end');
+        fallback.selectionStart = start + 2;
+        fallback.selectionEnd = end + 2;
+        handleFallbackInput();
+        fallback.focus();
+    }
+
+    function handleSymbolAction(action) {
+        if (action === 'run') {
+            run();
+            return;
+        }
+
+        if (action === 'save') {
+            saveNow(true).catch(handleFailure);
+            focusActiveEditor();
+            return;
+        }
+
+        if (!state.activeFileId) {
+            return;
+        }
+
+        if (action === 'tab') {
+            insertSymbol('  ');
+            return;
+        }
+
+        if (action === 'indent') {
+            if (cm) {
+                cm.indentSelection('add');
+                cm.focus();
+            } else {
+                indentFallbackLines();
+            }
+            return;
+        }
+
+        if (action === 'undo') {
+            if (cm) {
+                cm.undo();
+                cm.focus();
+            } else if (fallback) {
+                fallback.focus();
+                try { document.execCommand('undo'); } catch (e) {}
+                handleFallbackInput();
+            }
+            return;
+        }
+
+        if (action === 'redo') {
+            if (cm) {
+                cm.redo();
+                cm.focus();
+            } else if (fallback) {
+                fallback.focus();
+                try { document.execCommand('redo'); } catch (e) {}
+                handleFallbackInput();
+            }
+        }
+    }
+
+    function setupSymbols() {
+        if (!symbolsBar) {
+            return;
+        }
+
+        on(symbolsBar, 'pointerdown', function (event) {
+            if (event.target.closest('button')) {
+                event.preventDefault();
+            }
+        });
+
+        on(symbolsBar, 'mousedown', function (event) {
+            if (event.target.closest('button')) {
+                event.preventDefault();
+            }
+        });
+
+        on(symbolsBar, 'click', function (event) {
+            var button = event.target.closest('button');
+
+            if (!button) {
+                return;
+            }
+
+            var symbol = button.getAttribute('data-symbol');
+
+            if (symbol !== null) {
+                insertSymbol(symbol);
+                return;
+            }
+
+            var action = button.getAttribute('data-symbol-action');
+
+            if (action) {
+                handleSymbolAction(action);
+            }
+        });
+    }
+
     /* -------------------------------------------------------------- dialogs */
 
     var dialogs = {};
@@ -1520,7 +2160,7 @@
         }
     }
 
-    function confirmAction(title, message, callback) {
+    function confirmAction(title, message, callback, buttonLabel) {
         var node = dialog('confirm');
 
         if (!node) {
@@ -1530,6 +2170,12 @@
 
         node.querySelector('[data-confirm-title]').textContent = title;
         node.querySelector('[data-confirm-message]').textContent = message;
+        var button = node.querySelector('[data-confirm-button]');
+
+        if (button && buttonLabel) {
+            button.textContent = buttonLabel;
+        }
+
         openDialog('confirm', { onConfirm: callback });
     }
 
@@ -1604,6 +2250,13 @@
 
             if (!context.projectId) {
                 return;
+            }
+
+            if (assignmentMode && state.currentTaskId) {
+                var taskPrefix = 'task-' + state.currentTaskId + '/';
+                if (path.indexOf(taskPrefix) !== 0) {
+                    path = taskPrefix + path.replace(/^\/+/, '');
+                }
             }
 
             api('POST', '/projects/' + context.projectId + '/files', { path: path })
@@ -1828,6 +2481,14 @@
                 run();
             } else if (action === 'reset-file') {
                 resetFile();
+            } else if (action === 'reset-preview') {
+                resetPreview();
+            } else if (action === 'export-project') {
+                exportProjectZip();
+            } else if (action === 'select-task') {
+                selectTask(target.getAttribute('data-task-id'));
+            } else if (action === 'submit-assignment') {
+                submitAssignment();
             } else if (action === 'clear-console') {
                 clearConsole();
             } else if (action === 'copy') {
@@ -1862,6 +2523,18 @@
                 scheduleSave();
             });
         });
+    }
+
+    function exportProjectZip() {
+        if (!state.project) {
+            return;
+        }
+
+        flushSave()
+            .then(function () {
+                window.location.href = base + '/projects/' + encodeURIComponent(state.project.id) + '/export';
+            })
+            .catch(handleFailure);
     }
 
     function copyEditor() {
@@ -1959,9 +2632,52 @@
     function boot() {
         setupDialogs();
         setupActions();
+        setupSymbols();
         initEditor();
         applyPreviewSize(storageGet('nv-lab-preview-size') || 'desktop');
         setPreviewSizesVisible(false);
+
+        if (assignmentMode && state.assignment && state.assignment.project && state.assignment.project.id) {
+            var tasks = assignmentTasks();
+            state.currentTaskId = tasks.length ? Number(tasks[0].id) : null;
+            updateTaskActiveButtons();
+            updateTaskDetail();
+
+            if (submitAssignmentButton) {
+                var item = assignmentItem();
+                submitAssignmentButton.disabled = !(item && item.can_submit);
+            }
+
+            var preferredId = null;
+            var prefix = state.currentTaskId ? assignmentTaskPrefix(state.currentTaskId) : '';
+            var initialFiles = Array.isArray(state.assignment.project.files) ? state.assignment.project.files : [];
+
+            for (var i = 0; i < initialFiles.length; i++) {
+                if (prefix && String(initialFiles[i].path).toLowerCase() === prefix + 'index.html') {
+                    preferredId = initialFiles[i].id;
+                    break;
+                }
+            }
+
+            if (!preferredId && initialFiles.length) {
+                if (prefix) {
+                    for (var j = 0; j < initialFiles.length; j++) {
+                        if (String(initialFiles[j].path).indexOf(prefix) === 0) {
+                            preferredId = initialFiles[j].id;
+                            break;
+                        }
+                    }
+                } else {
+                    preferredId = initialFiles[0].id;
+                }
+            }
+
+            loadData().then(function () {
+                return openProject(Number(state.assignment.project.id), preferredId);
+            }).catch(handleFailure);
+
+            return;
+        }
 
         loadData().then(function () {
             var restoreProject = parseInt(storageGet('nv-lab-project') || '0', 10);

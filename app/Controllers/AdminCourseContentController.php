@@ -461,6 +461,7 @@ final class AdminCourseContentController extends Controller
             'content'          => Request::post('content', ''),
             'content_type'     => Request::post('content_type', 'text'),
             'duration_seconds' => Request::post('duration_seconds', ''),
+            'attendance_mode'  => Request::post('attendance_mode', 'none'),
             'is_free'          => Request::post('is_free', '0'),
             'is_visible'       => Request::post('is_visible', '1'),
         ];

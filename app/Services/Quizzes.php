@@ -609,10 +609,10 @@ final class Quizzes
              FROM nv_quizzes q
              INNER JOIN nv_courses c ON c.id = q.course_id
              INNER JOIN nv_course_enrollments e
-                 ON e.course_id = q.course_id AND e.user_id = ? AND e.status = ?
+                 ON e.course_id = q.course_id AND e.user_id = ? AND e.status IN (?, ?)
              WHERE q.is_published = 1 AND c.status = ?
              ORDER BY q.id DESC',
-            [$userId, 'active', 'published']
+            [$userId, 'active', 'completed', 'published']
         );
 
         $items = [];
@@ -675,14 +675,14 @@ final class Quizzes
                  FROM nv_quizzes q
                  INNER JOIN nv_courses c ON c.id = q.course_id
                  INNER JOIN nv_course_enrollments e
-                     ON e.course_id = q.course_id AND e.user_id = ? AND e.status = ?
+                     ON e.course_id = q.course_id AND e.user_id = ? AND e.status IN (?, ?)
                  WHERE q.is_published = 1 AND c.status = ?
                    AND (SELECT COUNT(*) FROM nv_quiz_questions qq WHERE qq.quiz_id = q.id) > 0
                    AND (SELECT COUNT(*) FROM nv_quiz_attempts qa
                         WHERE qa.quiz_id = q.id AND qa.user_id = ?) < q.max_attempts
                  ORDER BY q.id DESC
                  LIMIT ' . $limit,
-                [$userId, $userId, 'active', 'published', $userId]
+                [$userId, $userId, 'active', 'completed', 'published', $userId]
             );
 
             $results = Database::fetchAll(
@@ -1299,8 +1299,8 @@ final class Quizzes
     {
         return (int) Database::scalar(
             'SELECT COUNT(*) FROM nv_course_enrollments
-             WHERE user_id = ? AND course_id = ? AND status = ?',
-            [$userId, $courseId, 'active']
+             WHERE user_id = ? AND course_id = ? AND status IN (?, ?)',
+            [$userId, $courseId, 'active', 'completed']
         ) === 1;
     }
 
@@ -1316,10 +1316,10 @@ final class Quizzes
              FROM nv_quizzes q
              INNER JOIN nv_courses c ON c.id = q.course_id
              INNER JOIN nv_course_enrollments e
-                 ON e.course_id = q.course_id AND e.user_id = ? AND e.status = ?
+                 ON e.course_id = q.course_id AND e.user_id = ? AND e.status IN (?, ?)
              WHERE q.id = ? AND q.is_published = 1 AND c.status = ?
              LIMIT 1',
-            [$userId, 'active', $quizId, 'published']
+            [$userId, 'active', 'completed', $quizId, 'published']
         );
 
         return $row === null ? null : $row;
